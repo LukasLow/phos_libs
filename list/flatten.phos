@@ -1,0 +1,12 @@
+# Move each element in one level of nested owned lists, preserving order.
+def flatten[Item](items List[List[Item]]!take) -> List[Item]:
+    result List[Item] := []
+    for part in items!take:
+        for value in part!take:
+            result.append(value!take)
+    return result
+
+test "Eine Ebene abflachen":
+    items List[List[Int]] := [[1, 2], [], [3]]
+    result := flatten(items!take)
+    assert result == [1, 2, 3]

@@ -1,0 +1,24 @@
+from .iter import RangeIter
+
+def next(cursor RangeIter!mut) -> Int?:
+    value := cursor.current
+    # The successor fits here. Keep checked arithmetic local to the cursor.
+    if value < cursor.last:
+        cursor.current = value.checked_add(1)?
+        return value
+    if value > cursor.last:
+        return None
+    # Mark exhausted without stepping beyond Int.MAX.
+    cursor.current = 1
+    cursor.last = 0
+    return value
+
+test "Nach dem größten Int bleibt der Cursor erschöpft":
+    highest := 9223372036854775807
+    cursor := RangeIter(highest, highest)
+    value := next(cursor!mut) || 0
+    end := next(cursor!mut)
+    again := next(cursor!mut)
+    assert value == highest
+    assert end == None
+    assert again == None

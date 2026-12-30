@@ -1,0 +1,75 @@
+type Deque[Item] all:
+    items std:collections:VecDeque[Item]
+    limit Int
+
+def new[Item]() -> Deque[Item]:
+    return bounded(9223372036854775807)
+
+# Non-positive bounds reject every insertion. No allocation based on the limit.
+def!rs bounded[Item](limit Int) -> Deque[Item]:
+    return rs(limit) -> Deque[Item] { Deque { items: std::collections::VecDeque::new(), limit } }
+
+def!rs buffer_size[Item](queue Deque[Item]) -> Int:
+    return rs(queue) -> Int { queue.items.len() as i64 }
+
+def Deque.size(self) -> Int:
+    return buffer_size(self)
+
+def Deque.push_front(self!mut, value Item!take) -> Item?:
+    if self.size() >= self.limit:
+        return value!take
+    self.items.push_front(value!take)
+    return None
+
+def Deque.push_back(self!mut, value Item!take) -> Item?:
+    if self.size() >= self.limit:
+        return value!take
+    self.items.push_back(value!take)
+    return None
+
+def Deque.pop_front(self!mut) -> Item?:
+    return self.items.pop_front()?
+
+def Deque.pop_back(self!mut) -> Item?:
+    return self.items.pop_back()?
+
+# Inspect the physical runs without exposing a split view to callers.
+def!rs first_run[Item](queue Deque[Item]) -> Int:
+    return rs(queue) -> Int { queue.items.as_slices().0.len() as i64 }
+
+def!rs free_slots[Item](queue Deque[Item]) -> Int:
+    return rs(queue) -> Int {
+        i64::try_from(queue.items.capacity() - queue.items.len()).unwrap_or(i64::MAX)
+    }
+
+def Deque.make_contiguous(self!mut) -> Slice[Item]!read:
+    count := self.size()
+    prefix := first_run(self)
+    # When a prepend wraps, move the entire sequence one lap backwards.
+    # This preserves order and leaves free_slots - prefix positions in front.
+    if prefix < count and prefix <= free_slots(self):
+        for _step in 0..count:
+            item := self.items.pop_back()
+            match item!take:
+                Some(value):
+                    self.items.push_front(value!take)
+                None:
+                    break
+    return self.items.make_contiguous()
+
+test "Abweisung und Wiederverwendung einer begrenzten Deque":
+    queue Deque[Int] := bounded(2)
+    accepted := queue.push_front(2)
+    assert accepted == None
+    queue.push_front(1)
+    rejected := queue.push_back(3) || -1
+    assert rejected == 3
+    last := queue.pop_back() || -1
+    assert last == 2
+    queue.push_back(4)
+    first := queue.pop_front() || -1
+    assert first == 1
+    remaining := queue.pop_front() || -1
+    assert remaining == 4
+    empty := queue.pop_back()
+    assert empty == None

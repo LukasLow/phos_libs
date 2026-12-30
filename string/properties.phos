@@ -1,0 +1,13 @@
+from .unicode_word import unicode_word
+
+def properties(point Int) -> Int:
+    data := 0
+    left := 0
+    right := 2902
+    while right - left > 1:
+        middle := left + (right - left) // 2
+        if unicode_word(data, middle * 8) <= point:
+            left = middle
+        else:
+            right = middle
+    return unicode_word(data, left * 8 + 4)

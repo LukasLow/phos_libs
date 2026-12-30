@@ -1,0 +1,4 @@
+from .replace_n import replace_n
+
+def replace(value Str, pattern Str, replacement Str) -> Result[Str, Str]:
+    return replace_n(value, pattern, replacement, 9223372036854775807)?

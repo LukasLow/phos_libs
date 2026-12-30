@@ -1,0 +1,2 @@
+def!rs encode(points List[Int]) -> Str:
+    return rs(points) -> Str { points.iter().filter_map(|&point| u32::try_from(point).ok().and_then(char::from_u32)).collect() }

@@ -1,0 +1,5 @@
+from .view import View
+from .from_utf8 import from_utf8
+
+def view_to_text(state View) -> Result[Str, Str]:
+    return from_utf8(state.data)?

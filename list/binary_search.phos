@@ -1,0 +1,18 @@
+from .lower_bound import lower_bound
+
+# Ascending sorted input: None if absent, first equivalent index otherwise.
+def binary_search[Item Ord](items Slice[Item], target Item) -> Int?:
+    position := lower_bound(items, target)
+    if position in 0..len(items):
+        if not (target < items[position]!read):
+            return position
+    return None
+
+test "Binäre Suche mit Duplikaten":
+    items := [1, 2, 2, 4]
+    first_match := binary_search(items, 2) || -1
+    absent := binary_search(items, 3) || -1
+    relative := binary_search(items[2..4], 2) || -1
+    assert first_match == 1
+    assert absent == -1
+    assert relative == 0

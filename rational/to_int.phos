@@ -1,0 +1,7 @@
+from .ratio import Rational, RationalErr, ratio
+
+def to_int(value Rational) -> Result[Int, RationalErr]:
+    reduced := ratio(value.numerator, value.denominator)?
+    if reduced.denominator != 1:
+        return Err(RationalErr.NotInteger)
+    return reduced.numerator

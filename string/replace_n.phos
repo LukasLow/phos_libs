@@ -1,0 +1,35 @@
+from .byte_len import byte_len
+
+def!rs replace_n(value Str, pattern Str, replacement Str, limit Int) -> Result[Str, Str]:
+    if limit < 0:
+        return Err("Negatives Limit")
+    width := byte_len(pattern)
+    if width == 0:
+        return Err("Leeres Muster")
+    size := byte_len(value)
+    if limit == 0 or width > size or pattern == replacement:
+        return value!copy
+    # Each non-overlapping match consumes exactly width bytes. For a
+    # non-shrinking result Rust's replace can reserve the input size up front
+    # and specialize single-byte substitutions.
+    if limit >= size // width and byte_len(replacement) >= width:
+        return rs(value, pattern, replacement) -> Str {
+            value.replace(pattern.as_str(), replacement.as_str())
+        }
+    return rs(value, pattern, replacement, limit) -> Str {
+        // Preserve the original split_n part cap even when usize is narrower.
+        let parts = usize::try_from(limit).unwrap_or(usize::MAX).saturating_add(1);
+        let count = parts.saturating_sub(1);
+        value.replacen(pattern.as_str(), replacement.as_str(), count)
+    }
+
+test "Owned results survive reassignment of the input":
+    source := "ééé"
+    unchanged := replace_n(source, "é", "x", 0) || ""
+    limited := replace_n(source, "é", "é!", 2) || ""
+    all_matches := replace_n(source, "é", "é!", 3) || ""
+    source = "other"
+    assert unchanged == "ééé"
+    assert limited == "é!é!é"
+    assert all_matches == "é!é!é!"
+    assert source == "other"

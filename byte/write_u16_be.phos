@@ -1,0 +1,9 @@
+def!rs write_u16_be(data List[U8], offset Int, value U16) -> Result[List[U8], Str]:
+    if offset < 0 or offset > len(data) - 2:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset, value) -> List[U8] {
+        let start = offset as usize;
+        let mut output = data.to_vec();
+        output[start..start + 2].copy_from_slice(&value.to_be_bytes());
+        output
+    }

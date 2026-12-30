@@ -1,0 +1,21 @@
+# Read-only search and one explicit copy of the first maximum.
+def max[Item Ord & Clone](items Slice[Item]) -> Item?:
+    best := 0
+    if not (best in 0..len(items)):
+        return None
+    for position in 1..len(items):
+        if position in 0..len(items):
+            if best in 0..len(items):
+                if items[best]!read < items[position]!read:
+                    best = position
+    if best in 0..len(items):
+        return items[best]!copy
+    return None
+
+test "Größtes Element":
+    items := [2, 3, -1, 3]
+    value := max(items) || 0
+    empty := max(items[0..0]) || 0
+    assert value == 3
+    assert empty == 0
+    assert items == [2, 3, -1, 3]

@@ -1,0 +1,7 @@
+from .access import _at
+from .view import View
+
+def view_get(state View, index Int) -> U8?:
+    if index < 0 or index >= len(state.data):
+        return None
+    return _at(state.data, index)

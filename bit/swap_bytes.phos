@@ -1,0 +1,9 @@
+def swap_bytes(value U64) -> U64:
+    width := 64
+    result U64 := 0
+    count := width // 8
+    for index in 0..count:
+        offset := index * 8
+        octet := (value >> offset) & 255
+        result = result | (octet << (width - 8 - offset))
+    return result

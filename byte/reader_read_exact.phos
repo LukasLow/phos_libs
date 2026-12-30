@@ -1,0 +1,9 @@
+from .reader import Reader
+from .copy_range import copy_range
+
+def reader_read_exact(state Reader!mut, count Int) -> Result[List[U8], Str]:
+    if state.offset < 0 or count < 0 or count > len(state.data) - state.offset:
+        return Err("Ungültige Länge oder zu wenig Daten")
+    output := copy_range(state.data, state.offset, state.offset + count)?
+    state.offset += count
+    return output

@@ -1,0 +1,8 @@
+from .ratio import Rational, RationalErr, wide, reduce
+
+def divide(left Rational, right Rational) -> Result[Rational, RationalErr]:
+    if left.denominator == 0 or right.denominator == 0:
+        return Err(RationalErr.ZeroDenominator)
+    if right.numerator == 0:
+        return Err(RationalErr.ZeroDivisor)
+    return reduce(wide(left.numerator) * wide(right.denominator), wide(left.denominator) * wide(right.numerator))?

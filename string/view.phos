@@ -1,0 +1,6 @@
+type View all:
+    data List[U8]
+
+def!rs view(data Str) -> View:
+    owned := rs(data) -> List[U8] { data.as_bytes().to_vec() }
+    return View(data=owned!take)

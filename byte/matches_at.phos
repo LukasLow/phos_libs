@@ -1,0 +1,9 @@
+from .access import _at
+
+def matches_at(data List[U8], pattern List[U8], offset Int) -> Bool:
+    if offset < 0 or offset > len(data) - len(pattern):
+        return false
+    for index in 0..len(pattern):
+        if _at(data, offset + index) != _at(pattern, index):
+            return false
+    return true

@@ -1,0 +1,9 @@
+def!rs read_u16_le(data List[U8], offset Int) -> Result[U16, Str]:
+    if offset < 0 or offset > len(data) - 2:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> U16 {
+        let start = offset as usize;
+        let mut bytes = [0; 2];
+        bytes.copy_from_slice(&data[start..start + 2]);
+        u16::from_le_bytes(bytes)
+    }

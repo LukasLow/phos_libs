@@ -1,0 +1,5 @@
+type UuidErr one:
+    InvalidTextLength(actual Int)
+    InvalidSeparator(offset Int)
+    InvalidHex(offset Int)
+    InvalidByteLength(actual Int)

@@ -1,0 +1,26 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_peek import utf8_validate, utf8_peek, utf8_eof
+from .utf8_next import utf8_next, utf8_step
+
+def utf8_advance(source Str, state Utf8Cursor!mut, count Int) -> Result[Bool, Utf8Err]:
+    if count < 0:
+        return Err(Utf8Err.InvalidCount(count))
+    _ := utf8_validate(source, state)?
+    pending := Utf8Cursor(byte_offset=state.byte_offset, line=state.line, column=state.column)
+    for _index in 0..count:
+        _ := utf8_next(source, pending!mut)?
+    state.byte_offset = pending.byte_offset
+    state.line = pending.line
+    state.column = pending.column
+    return true
+
+def utf8_consume_if(source Str, state Utf8Cursor!mut, expected U32) -> Result[Bool, Utf8Err]:
+    at_end := utf8_eof(source, state)?
+    if at_end:
+        return false
+    point := utf8_peek(source, state)?
+    if point != expected:
+        return false
+    _ := utf8_step(state!mut, point)?
+    return true

@@ -1,0 +1,8 @@
+from .range import Range
+from .view import view
+
+def intersect(left Range, right Range) -> Range?:
+    overlap := view(left, right)
+    if overlap.first > overlap.last:
+        return None
+    return overlap

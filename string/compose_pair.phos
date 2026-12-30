@@ -1,0 +1,23 @@
+from .unicode_word import unicode_word
+
+def compose_pair(first Int, second Int) -> Int:
+    if first >= 4352 and first < 4371 and second >= 4449 and second < 4470:
+        return 44032 + ((first - 4352) * 21 + second - 4449) * 28
+    if first >= 44032 and first < 55204 and (first - 44032) % 28 == 0:
+        if second > 4519 and second < 4547:
+            return first + second - 4519
+    data := 3
+    left := 0
+    right := 961
+    while left < right:
+        middle := left + (right - left) // 2
+        offset := middle * 12
+        head := unicode_word(data, offset)
+        tail := unicode_word(data, offset + 4)
+        if head == first and tail == second:
+            return unicode_word(data, offset + 8)
+        if head < first or (head == first and tail < second):
+            left = middle + 1
+        else:
+            right = middle
+    return -1

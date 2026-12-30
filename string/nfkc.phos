@@ -1,0 +1,4 @@
+from .normalize import normalize
+
+def nfkc(value Str) -> Str:
+    return normalize(value, true, true)

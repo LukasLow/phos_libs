@@ -1,0 +1,11 @@
+from .range import Range
+
+# Clip in value coordinates, retaining an iterable view even if empty.
+def view(source Range, window Range) -> Range:
+    first := source.first
+    last := source.last
+    if window.first > first:
+        first = window.first
+    if window.last < last:
+        last = window.last
+    return Range(first, last)

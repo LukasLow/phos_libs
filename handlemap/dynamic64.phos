@@ -1,0 +1,13 @@
+from .table import HandleMap, Slot, Parts
+
+def!rs encode64(index Int, generation Int) -> U64:
+    return rs(index, generation) -> U64 { (generation as u64) << 32 | index as u64 }
+
+def!rs decode64(word U64!read) -> Parts:
+    return rs(word) -> Parts {
+        Parts { index: (word & 4294967295) as i64, generation: (word >> 32) as i64 }
+    }
+
+def dynamic64[Item]() -> HandleMap[Item, U64]:
+    slots List[Slot[Item]] := []
+    return HandleMap(slots!take, -1, 0, 0, 4294967296, 4294967295, encode64, decode64)

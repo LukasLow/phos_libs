@@ -1,0 +1,23 @@
+# Ascending sorted input: first index whose value is > target, or len(items).
+def upper_bound[Item Ord](items Slice[Item], target Item) -> Int:
+    begin := 0
+    end := len(items)
+    while begin < end:
+        middle := begin + (end - begin) // 2
+        if middle in 0..len(items):
+            if target < items[middle]!read:
+                end = middle
+            else:
+                begin = middle + 1
+    return begin
+
+test "Obere Einfügeposition":
+    empty List[Int] := []
+    assert upper_bound(empty, 0) == 0
+    items := [-2, 1, 1, 3]
+    assert upper_bound(items, -4) == 0
+    assert upper_bound(items, 1) == 3
+    assert upper_bound(items, 2) == 3
+    assert upper_bound(items, 3) == 4
+    assert upper_bound(items[1..3], 1) == 2
+    assert upper_bound(["a", "b", "b", "z"], "b") == 3

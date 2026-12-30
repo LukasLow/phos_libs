@@ -1,0 +1,7 @@
+from .bit_reader import BitReader
+
+def bit_reader_limit(state BitReader!mut, count Int) -> Result[None, Str]:
+    if count < 0 or count > state.end - state.offset:
+        return Err("Ungültiges Bitlimit")
+    state.end = state.offset + count
+    return None

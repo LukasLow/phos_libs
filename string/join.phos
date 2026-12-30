@@ -1,0 +1,2 @@
+def!rs join(pieces List[Str], separator Str) -> Str:
+    return rs(pieces, separator) -> Str { pieces.join(separator) }

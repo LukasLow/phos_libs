@@ -1,0 +1,17 @@
+from .access import _at
+from .decode import decode
+from .properties import properties
+from .encode import encode
+
+def trim_whitespace(value Str) -> Str:
+    points := decode(value)
+    begin := 0
+    end := len(points)
+    while begin < end and (properties(_at(points, begin)) & 512) != 0:
+        begin += 1
+    while begin < end and (properties(_at(points, end - 1)) & 512) != 0:
+        end -= 1
+    output List[Int] := []
+    for index in begin..end:
+        output.append(_at(points, index))
+    return encode(output)

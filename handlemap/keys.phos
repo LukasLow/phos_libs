@@ -1,0 +1,16 @@
+from .table import HandleMap, Slot, Key, pack
+
+def!rs keys[Item, Word](table HandleMap[Item, Word]) -> List[Key[Word]]:
+    # Retired slots can leave a large but entirely empty backing store.
+    if table.count == 0:
+        return []
+    result List[Key[Word]] := rs(table) -> List[Key[Word]] { Vec::with_capacity(table.count as usize) }
+    slots Slice[Slot[Item]] := table.slots[0..len(table.slots)]!read
+    for index in 0..len(slots):
+        if index in 0..len(slots):
+            match slots[index].entry:
+                Ok(_value):
+                    result.append(pack(table, index, slots[index].generation))
+                Err(_next):
+                    continue
+    return result

@@ -1,0 +1,6 @@
+from .view import View
+from .copy_range import copy_range
+
+def view_slice(state View, begin Int, end Int) -> Result[View, Str]:
+    owned := copy_range(state.data, begin, end)?
+    return View(data=owned!take)

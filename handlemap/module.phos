@@ -1,0 +1,26 @@
+from .table import HandleMap, Key
+from .dynamic16 import dynamic16
+from .dynamic32 import dynamic32
+from .dynamic64 import dynamic64
+from .fixed16 import fixed16
+from .fixed32 import fixed32
+from .fixed64 import fixed64
+from .insert import insert
+from .valid import valid
+from .get import get
+from .remove import remove
+from .size import size
+from .capacity import capacity
+from .remaining import remaining
+from .keys import keys
+from .visit import visit
+
+test "Freier Platz erhält eine neue Generation":
+    table HandleMap[Int, U16] := dynamic16()
+    zero U16 := 0
+    original := insert(table!mut, 42) || Key(zero)
+    removed := remove(table!mut, original) || -1
+    current := insert(table!mut, 43) || Key(zero)
+    assert removed == 42
+    assert not valid(table, original)
+    assert valid(table, current)

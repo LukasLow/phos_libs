@@ -1,0 +1,45 @@
+from .base64_mode import Base64Mode
+from .base64_limit_err import Base64LimitErr
+from .base64_encode import base64_encode_limited
+from .base64_decode import encoded_byte
+
+# Explicit MIME transfer encoding: standard padded alphabet, CRLF between
+# 76-character lines, no final CRLF. Strict RFC-4648 decoders are unchanged.
+def!rs base64_encode_mime(data Slice[U8], max_bytes Int) -> Result[Str, Base64LimitErr]:
+    if max_bytes < 0:
+        return Err(Base64LimitErr.InvalidLimit(max_bytes))
+    full := len(data) // 3
+    tail := 0
+    if len(data) % 3 != 0:
+        tail = 4
+    if tail > max_bytes or full > (max_bytes - tail) // 4:
+        return Err(Base64LimitErr.OutputLimitExceeded(max_bytes))
+    plain := full * 4 + tail
+    breaks := 0
+    if plain > 0:
+        breaks = (plain - 1) // 76
+    if breaks > (max_bytes - plain) // 2:
+        return Err(Base64LimitErr.OutputLimitExceeded(max_bytes))
+    if breaks == 0:
+        return base64_encode_limited(data, Base64Mode.Standard, max_bytes)?
+    encoded := base64_encode_limited(data, Base64Mode.Standard, plain)?
+    capacity := plain + breaks * 2
+    reservation := rs(capacity) -> Result[List[U8], Base64LimitErr] {
+        let capacity = usize::try_from(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    for index in 0..plain:
+        if index != 0 and index % 76 == 0:
+            output.append(13)
+            output.append(10)
+        glyph := encoded_byte(encoded, index)
+        byte := rs(glyph) -> U8 { glyph as u8 }
+        output.append(byte)
+    result := rs(output) -> Result[Str, Base64LimitErr] {
+        String::from_utf8(output).map_err(|error| Base64LimitErr::InvalidCharacter(error.utf8_error().valid_up_to() as i64))
+    }
+    return result?

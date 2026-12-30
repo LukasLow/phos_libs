@@ -1,0 +1,9 @@
+from .starts_with import starts_with
+from .byte_len import byte_len
+from .slice_bytes import slice_bytes
+
+def strip_prefix(value Str, pattern Str) -> Str?:
+    if not starts_with(value, pattern):
+        return None
+    part := slice_bytes(value, byte_len(pattern), byte_len(value)) || ""
+    return part

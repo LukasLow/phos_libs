@@ -1,0 +1,13 @@
+from .decode_err import DecodeErr
+
+def!rs from_utf8_typed(data List[U8]) -> Result[Str, DecodeErr]:
+    result := rs(data) -> Result[Str, DecodeErr] {
+        std::str::from_utf8(data).map(str::to_owned).map_err(|err| {
+            let byte_offset = err.valid_up_to() as i64;
+            match err.error_len() {
+                Some(_) => DecodeErr::InvalidUtf8(byte_offset),
+                None => DecodeErr::IncompleteUtf8(byte_offset),
+            }
+        })
+    }
+    return result?

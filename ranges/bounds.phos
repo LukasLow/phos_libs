@@ -1,0 +1,35 @@
+from .range import Range
+
+type Bound one:
+    Unbounded
+    Included(value Int)
+    Excluded(value Int)
+
+def bounds(lower Bound, upper Bound) -> Range:
+    lowest := -9223372036854775807 - 1
+    highest := 9223372036854775807
+    first := match lower:
+        Bound.Included(value):
+            value
+        Bound.Excluded(value):
+            if value == highest:
+                return Range(1, 0)
+            value + 1
+        Bound.Unbounded:
+            lowest
+    last := match upper:
+        Bound.Included(value):
+            value
+        Bound.Excluded(value):
+            if value == lowest:
+                return Range(1, 0)
+            value - 1
+        Bound.Unbounded:
+            highest
+    return Range(first, last)
+
+test "Ausgeschlossene Int-Ränder sind leer":
+    above := bounds(Bound.Excluded(9223372036854775807), Bound.Unbounded)
+    below := bounds(Bound.Unbounded, Bound.Excluded(-9223372036854775807 - 1))
+    assert above.first > above.last
+    assert below.first > below.last

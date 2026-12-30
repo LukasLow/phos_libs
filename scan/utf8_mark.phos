@@ -1,0 +1,30 @@
+from .position import Position
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_position import utf8_position
+
+def utf8_mark(state Utf8Cursor) -> Position:
+    return utf8_position(state)
+
+def!rs utf8_valid_mark(source Str, mark Position) -> Bool:
+    return rs(source, mark) -> Bool {
+        let Some(prefix) = usize::try_from(mark.byte_offset).ok().and_then(|end| source.get(..end)) else { return false; };
+        if mark.line < 1 || mark.column < 1 { return false; }
+        // Fixed blocks let the compiler vectorize the reduction even under
+        // checked arithmetic. The inner sum cannot exceed 32.
+        let (blocks, tail) = prefix.as_bytes().as_chunks::<32>();
+        let breaks = blocks.iter().map(|block| {
+            block.iter().map(|&b| u8::from(b == b'\n')).sum::<u8>() as usize
+        }).sum::<usize>() + tail.iter().filter(|&&b| b == b'\n').count();
+        if mark.line - 1 != breaks as i64 { return false; }
+        let last = if breaks == 0 { prefix } else { prefix.rsplit('\n').next().unwrap_or("") };
+        mark.column - 1 == last.chars().count() as i64
+    }
+
+def utf8_reset(source Str, state Utf8Cursor!mut, mark Position) -> Result[Bool, Utf8Err]:
+    if not utf8_valid_mark(source, mark):
+        return Err(Utf8Err.InvalidMark(Position(byte_offset=mark.byte_offset, line=mark.line, column=mark.column)))
+    state.byte_offset = mark.byte_offset
+    state.line = mark.line
+    state.column = mark.column
+    return true

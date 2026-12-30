@@ -1,0 +1,4 @@
+from .bit_writer import BitWriter
+
+def bit_writer_position(state BitWriter) -> Int:
+    return len(state.data) * 8 + state.used

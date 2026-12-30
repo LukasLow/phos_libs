@@ -1,0 +1,58 @@
+type Rational all:
+    numerator Int
+    denominator Int
+
+type RationalErr one:
+    ZeroDenominator
+    ZeroDivisor
+    Overflow
+    NotInteger
+    NonFinite
+
+# Stdlib calls require matching widths. Keep only the casts native.
+def!rs wide(value Int) -> I128:
+    return rs(value) -> I128 { i128::from(value) }
+
+def!rs narrow(value I128) -> Int?:
+    return rs(value) -> Int? { i64::try_from(value).ok() }
+
+# Only called with Int components, products or sums that fit in signed I128
+# with room for sign reversal. Reduce before checking either output field.
+def reduce(top I128, bottom I128) -> Result[Rational, RationalErr]:
+    if bottom == 0:
+        return Err(RationalErr.ZeroDenominator)
+    if top == 0:
+        return Rational(0, 1)
+    common := top
+    rest := bottom
+    while rest != 0:
+        remainder := common % rest
+        common = rest
+        rest = remainder
+    if (bottom < 0) != (common < 0):
+        common = -common
+    numerator := narrow(top // common)
+    denominator := narrow(bottom // common)
+    if numerator == None:
+        return Err(RationalErr.Overflow)
+    if denominator == None:
+        return Err(RationalErr.Overflow)
+    return Rational(numerator!take, denominator!take)
+
+def ratio(numerator Int, denominator Int) -> Result[Rational, RationalErr]:
+    return reduce(wide(numerator), wide(denominator))?
+
+test "Kürzen vor Vorzeichenwechsel und Bereichsprüfung":
+    lowest := -9223372036854775807 - 1
+    value := ratio(lowest, lowest) || Rational(0, 1)
+    assert value.numerator == 1
+    assert value.denominator == 1
+    zero := ratio(0, lowest) || Rational(1, 0)
+    assert zero.numerator == 0
+    assert zero.denominator == 1
+    invalid := ratio(1, 0)
+    match invalid!take:
+        Ok(_unexpected):
+            assert false
+        Err(error):
+            assert error == RationalErr.ZeroDenominator

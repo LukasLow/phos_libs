@@ -1,0 +1,8 @@
+from .position import Position
+
+type ScanErr one:
+    EndOfInput(position Position)
+    InvalidIndex(index Int)
+    InvalidPosition(position Position)
+    InvalidScalar(index Int)
+    PositionOverflow(position Position)

@@ -1,0 +1,4 @@
+from .matches_at import matches_at
+
+def ends_with(data List[U8], pattern List[U8]) -> Bool:
+    return matches_at(data, pattern, len(data) - len(pattern))

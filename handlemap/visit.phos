@@ -1,0 +1,14 @@
+from .table import HandleMap, Slot, Key, pack
+
+def visit[Item, Word](table HandleMap[Item, Word], callback def(Key[Word], Item)):
+    if table.count == 0:
+        return
+    slots Slice[Slot[Item]] := table.slots[0..len(table.slots)]!read
+    for index in 0..len(slots):
+        if index in 0..len(slots):
+            match slots[index].entry:
+                Ok(value):
+                    key := pack(table, index, slots[index].generation)
+                    callback(key, value)
+                Err(_next):
+                    continue

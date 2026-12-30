@@ -1,0 +1,7 @@
+from .access import _at
+from .reader import Reader
+
+def reader_peek(state Reader) -> U8?:
+    if state.offset >= len(state.data) or state.offset < 0:
+        return None
+    return _at(state.data, state.offset)

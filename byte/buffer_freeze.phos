@@ -1,0 +1,4 @@
+from .buffer import Buffer
+
+def!rs buffer_freeze(state Buffer!mut) -> List[U8]:
+    return rs(state) -> List[U8] { std::mem::take(&mut state.data) }

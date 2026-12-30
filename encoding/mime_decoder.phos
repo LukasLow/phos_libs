@@ -1,0 +1,190 @@
+from .base64_decode import limited_value
+
+# Dedicated conservative MIME transfer profile. Positions are raw wire bytes,
+# not offsets in a stripped copy; the existing RFC-4648 mode is unchanged.
+type MimeDecodeErr one:
+    InvalidLimit(limit Int)
+    InvalidLength(byte_offset Int)
+    InvalidCharacter(byte_offset Int)
+    InvalidPadding(byte_offset Int)
+    NonZeroRestBits(byte_offset Int)
+    InvalidLineEnding(byte_offset Int)
+    LineTooLong(byte_offset Int)
+    OutputLimitExceeded(limit Int)
+    Capacity
+    Overflow
+    InvalidState
+
+type MimeDecodeStep one:
+    Progress(consumed Int, written Int)
+    Finished(written Int)
+    Failed(consumed Int, written Int, cause MimeDecodeErr)
+
+type MimeDecoder all:
+    limit Int
+    total Int
+    offset Int
+    column Int
+    pending_cr Bool
+    accumulator U64
+    used Int
+    group Int
+    pads Int
+    last_symbol Int
+    first_pad Int
+    finished Bool
+    failed Bool
+
+def base64_mime_decoder(limit Int) -> Result[MimeDecoder, MimeDecodeErr]:
+    if limit < 0:
+        return Err(MimeDecodeErr.InvalidLimit(limit))
+    return MimeDecoder(limit=limit, total=0, offset=0, column=0, pending_cr=false, accumulator=0, used=0, group=0, pads=0, last_symbol=-1, first_pad=-1, finished=false, failed=false)
+
+def mime_valid(state MimeDecoder) -> Bool:
+    if state.limit < 0 or state.total < 0 or state.total > state.limit or state.offset < 0 or state.column < 0 or state.column > 76 or state.used < 0 or state.used >= 8 or state.group < 0 or state.group > 3 or state.pads < 0 or state.pads > 4 - state.group:
+        return false
+    if state.pending_cr and state.offset == 0:
+        return false
+    if state.last_symbol < -1 or state.last_symbol >= state.offset or state.first_pad < -1 or state.first_pad >= state.offset or (state.pads > 0 and state.first_pad < 0):
+        return false
+    one U64 := 1
+    return state.accumulator < (one << state.used)
+
+def!rs mime_update_pass(state MimeDecoder!mut, data Slice[U8], destination Slice[U8]!mut, write Bool) -> MimeDecodeStep:
+    consumed := 0
+    written := 0
+    one U64 := 1
+    if not mime_valid(state) or state.failed or state.finished:
+        return MimeDecodeStep.Failed(0, 0, MimeDecodeErr.InvalidState)
+    while true:
+        item U8 := 0
+        if consumed in 0..len(data):
+            item = data[consumed]
+        else:
+            break
+        if state.offset == 9223372036854775807:
+            state.failed = true
+            return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.Overflow)
+        if state.pending_cr:
+            if item != 10:
+                state.failed = true
+                return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.InvalidLineEnding(state.offset - 1))
+            state.pending_cr = false
+            state.column = 0
+        elseif item == 13:
+            state.pending_cr = true
+        elseif item == 10:
+            state.failed = true
+            return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.InvalidLineEnding(state.offset))
+        else:
+            if state.column == 76:
+                state.failed = true
+                return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.LineTooLong(state.offset))
+            if item == 32 or item == 9:
+                # Only ASCII SP/HTAB and paired CRLF are ignored.
+                _ignored := true
+            elseif item == 61:
+                if (state.group != 2 and state.group != 3) or state.pads >= 4 - state.group:
+                    state.failed = true
+                    return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.InvalidPadding(state.offset))
+                if state.accumulator != 0:
+                    state.failed = true
+                    return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.NonZeroRestBits(state.last_symbol))
+                if state.pads == 0:
+                    state.first_pad = state.offset
+                state.pads += 1
+            else:
+                if state.pads != 0:
+                    state.failed = true
+                    return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.InvalidPadding(state.first_pad))
+                raw := rs(item) -> Int { i64::from(item) }
+                value_result := limited_value(raw, state.offset, false)
+                match value_result!take:
+                    Err(_cause):
+                        state.failed = true
+                        return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.InvalidCharacter(state.offset))
+                    Ok(value):
+                        if state.used + 6 >= 8:
+                            if write and written >= len(destination):
+                                break
+                            if state.total == state.limit:
+                                state.failed = true
+                                return MimeDecodeStep.Failed(consumed, written, MimeDecodeErr.OutputLimitExceeded(state.limit))
+                        wide := rs(value) -> U64 { u64::from(value) }
+                        state.accumulator = (state.accumulator << 6) | wide
+                        state.used += 6
+                        if state.used >= 8:
+                            state.used -= 8
+                            if write:
+                                item_out := rs(state) -> U8 { ((state.accumulator >> state.used) & 255) as u8 }
+                                if written in 0..len(destination):
+                                    destination[written] = item_out
+                            written += 1
+                            state.total += 1
+                        state.accumulator = state.accumulator & ((one << state.used) - one)
+                        state.group = (state.group + 1) % 4
+                        state.last_symbol = state.offset
+            state.column += 1
+        consumed += 1
+        state.offset += 1
+    return MimeDecodeStep.Progress(consumed, written)
+
+def mime_decoder_update(state MimeDecoder!mut, data Slice[U8], destination Slice[U8]!mut) -> MimeDecodeStep:
+    return mime_update_pass(state!mut, data, destination!mut, true)
+
+def mime_decoder_finish(state MimeDecoder!mut) -> MimeDecodeStep:
+    if not mime_valid(state) or state.failed:
+        return MimeDecodeStep.Failed(0, 0, MimeDecodeErr.InvalidState)
+    if state.finished:
+        return MimeDecodeStep.Finished(0)
+    if state.pending_cr:
+        state.failed = true
+        return MimeDecodeStep.Failed(0, 0, MimeDecodeErr.InvalidLineEnding(state.offset - 1))
+    if (state.pads == 0 and state.group != 0) or (state.pads != 0 and state.pads != 4 - state.group):
+        state.failed = true
+        return MimeDecodeStep.Failed(0, 0, MimeDecodeErr.InvalidLength(state.offset))
+    if state.accumulator != 0:
+        state.failed = true
+        return MimeDecodeStep.Failed(0, 0, MimeDecodeErr.NonZeroRestBits(state.last_symbol))
+    state.finished = true
+    return MimeDecodeStep.Finished(0)
+
+# Both traversal modes use the same raw policy and state machine. The first
+# pass validates and counts without producing any bytes; reserve only after
+# successful finish, then write exactly the counted bytes on a second pass.
+def mime_check_pass(state MimeDecoder!mut, data Slice[U8], destination Slice[U8]!mut, write Bool) -> Result[Int, MimeDecodeErr]:
+    progress := mime_update_pass(state!mut, data, destination!mut, write)
+    match progress!take:
+        Failed(_consumed, _written, cause):
+            return Err(cause!take)
+        Finished(_written):
+            return Err(MimeDecodeErr.InvalidState)
+        Progress(consumed, written):
+            if consumed != len(data):
+                return Err(MimeDecodeErr.InvalidState)
+            ending := mime_decoder_finish(state!mut)
+            match ending!take:
+                Failed(_consumed, _written, cause):
+                    return Err(cause!take)
+                Progress(_consumed, _written):
+                    return Err(MimeDecodeErr.InvalidState)
+                Finished(_written):
+                    return written
+
+def!rs base64_decode_mime(data Slice[U8], limit Int) -> Result[List[U8], MimeDecodeErr]:
+    state := base64_mime_decoder(limit)?
+    empty List[U8] := []
+    required := mime_check_pass(state!mut, data, empty!mut, false)?
+    reserved := rs(required) -> Result[List[U8], MimeDecodeErr] {
+        let amount = usize::try_from(required).map_err(|_| MimeDecodeErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(amount).map_err(|_| MimeDecodeErr::Capacity)?;
+        bytes.resize(amount, 0);
+        Ok(bytes)
+    }
+    output := reserved?
+    second := base64_mime_decoder(limit)?
+    written := mime_check_pass(second!mut, data, output!mut, true)?
+    if written != required:
+        return Err(MimeDecodeErr.InvalidState)
+    return output

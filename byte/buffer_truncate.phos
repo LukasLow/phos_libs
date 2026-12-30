@@ -1,0 +1,7 @@
+from .buffer import Buffer
+
+def!rs buffer_truncate(state Buffer!mut, length Int) -> Result[None, Str]:
+    if length < 0 or length > len(state.data):
+        return Err("Ungültige Länge")
+    rs(state, length) { state.data.truncate(length as usize) }
+    return None

@@ -1,0 +1,4 @@
+from .range import Range
+
+def contains(span Range, value Int) -> Bool:
+    return span.first <= value and value <= span.last

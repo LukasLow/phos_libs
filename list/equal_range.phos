@@ -1,0 +1,22 @@
+from .lower_bound import lower_bound
+from .upper_bound import upper_bound
+
+type Bounds all:
+    lower Int
+    upper Int
+
+# Ascending sorted input: half-open range [lower, upper).
+# Absent value gives an empty range at its insertion position.
+def equal_range[Item Ord](items Slice[Item], target Item) -> Bounds:
+    lower := lower_bound(items, target)
+    upper := upper_bound(items, target)
+    return Bounds(lower=lower, upper=upper)
+
+test "Halboffene Grenzpositionen":
+    items := [1, 2, 2, 4]
+    found := equal_range(items, 2)
+    absent := equal_range(items, 3)
+    empty := equal_range(items[0..0], 2)
+    assert found.lower == 1 and found.upper == 3
+    assert absent.lower == 3 and absent.upper == 3
+    assert empty.lower == 0 and empty.upper == 0

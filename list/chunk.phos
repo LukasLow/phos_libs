@@ -1,0 +1,21 @@
+from .shape_error import ListShapeErr
+
+# Consume input, preserve order, last chunk may be short. No eager reserve by size.
+def chunk[Item](items List[Item]!take, size Int) -> Result[List[List[Item]], ListShapeErr]:
+    if size <= 0:
+        return Err(ListShapeErr.InvalidSize)
+    result List[List[Item]] := []
+    current List[Item] := []
+    for item in items!take:
+        current.append(item!take)
+        if len(current) == size:
+            result.append(current!take)
+            current = []
+    if len(current) > 0:
+        result.append(current!take)
+    return result
+
+test "Nicht überlappende Blöcke":
+    items := [1, 2, 3, 4, 5]
+    result := chunk(items!take, 2) || []
+    assert result == [[1, 2], [3, 4], [5]]

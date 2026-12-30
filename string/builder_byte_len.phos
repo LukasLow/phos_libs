@@ -1,0 +1,5 @@
+from .builder import Builder
+from .byte_len import byte_len
+
+def builder_byte_len(state Builder) -> Int:
+    return byte_len(state.data)

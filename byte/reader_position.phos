@@ -1,0 +1,4 @@
+from .reader import Reader
+
+def reader_position(state Reader) -> Int:
+    return state.offset

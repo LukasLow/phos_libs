@@ -1,0 +1,11 @@
+from .buffer import Buffer
+
+def!rs buffer_reserve(state Buffer!mut, capacity Int) -> Result[None, Str]:
+    if capacity < 0:
+        return Err("Negative Kapazität")
+    result := rs(state, capacity) -> Result[None, Str] {
+        let total = usize::try_from(capacity).map_err(|_| "Kapazität zu groß".to_owned())?;
+        let extra = total.saturating_sub(state.data.len());
+        state.data.try_reserve(extra).map_err(|_| "Kapazität zu groß".to_owned())
+    }
+    return result?

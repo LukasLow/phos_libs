@@ -1,0 +1,18 @@
+# The last Ord-equivalent value, relative to the beginning of the view.
+def last_index_of[Item Ord](items Slice[Item], target Item) -> Int?:
+    position := len(items) - 1
+    while position >= 0:
+        if position in 0..len(items):
+            if not (items[position]!read < target) and not (target < items[position]!read):
+                return position
+        position -= 1
+    return None
+
+test "Letzte passende Position":
+    items := [2, 1, 2]
+    found := last_index_of(items, 2) || -1
+    absent := last_index_of(items, 9) || -1
+    relative := last_index_of(items[0..2], 2) || -1
+    assert found == 2
+    assert absent == -1
+    assert relative == 0

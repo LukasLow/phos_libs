@@ -1,0 +1,6 @@
+from .view import View
+
+def!rs view_get(state View, index Int) -> Int?:
+    if index < 0 or index >= len(state.data):
+        return None
+    return rs(state, index) -> Int { i64::from(state.data[index as usize]) }

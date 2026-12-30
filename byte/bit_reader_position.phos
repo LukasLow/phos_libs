@@ -1,0 +1,4 @@
+from .bit_reader import BitReader
+
+def bit_reader_position(state BitReader) -> Int:
+    return state.offset

@@ -1,0 +1,8 @@
+from .table import HandleMap
+
+# Usable slots before the next allocation. Retired slots stay in storage.
+def!rs capacity[Item, Word](table HandleMap[Item, Word]) -> Int:
+    allocated := rs(table) -> Int { table.slots.capacity() as i64 }
+    if allocated > table.limit:
+        allocated = table.limit
+    return allocated - table.retired

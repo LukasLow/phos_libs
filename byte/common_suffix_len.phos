@@ -1,0 +1,12 @@
+# Reverse each borrowed slice before pairing to align unequal lengths.
+def!rs common_suffix_len(left List[U8], right List[U8]) -> Int:
+    return rs(left, right) -> Int {
+        let mut pairs = left.iter().rev().zip(right.iter().rev());
+        // Only enter the loop after matching the last byte.
+        let count = match pairs.next() {
+            Some((a, b)) if a == b => pairs.take_while(|(a, b)| a == b)
+                .fold(1usize, |n, _| n + 1),
+            _ => 0,
+        };
+        i64::try_from(count).expect("byte suffix length fits Int")
+    }

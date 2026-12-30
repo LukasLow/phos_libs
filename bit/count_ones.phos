@@ -1,0 +1,49 @@
+api def count_ones:
+    version "0.1.0"
+    docs:
+        summary "Zählt die gesetzten Bits eines 64-Bit-Werts."
+        example:
+            word U64 := 13
+            print(count_ones(word))
+    input:
+        value U64
+    output Int
+    errors None
+    permission None
+    test "Kein oder mehrere gesetzte Bits":
+        empty U64 := 0
+        value U64 := 13
+        assert count_ones(empty) == 0
+        assert count_ones(value) == 3
+
+def count_ones(value U64) -> Int:
+    if value == 0:
+        return 0
+    if (value & (value - 1)) == 0:
+        return 1
+    width := 64
+    one U64 := 1
+    high := one << (width - 1)
+    full := high | (high - 1)
+    # Wiederhole die Masken 01010101, 00110011 und 00001111.
+    pairs := full // 3
+    groups := full // 5
+    halves := full // 17
+    counts := (value & pairs) + ((value >> 1) & pairs)
+    counts = (counts & groups) + ((counts >> 2) & groups)
+    counts = (counts & halves) + ((counts >> 4) & halves)
+    # Pro Byte sind höchstens acht Bits gesetzt. Alle Teilsummen
+    # bleiben auch bei 128 Bit kleiner als 256.
+    distance := 8
+    while distance < width:
+        counts = counts + (counts >> distance)
+        distance = distance * 2
+    result := 0
+    for index in 0..8:
+        if ((counts >> index) & 1) != 0:
+            result = result | (1 << index)
+    return result
+
+test "Höchstes und niedrigstes Bit":
+    word U64 := 1
+    assert count_ones((word << 63) | word) == 2

@@ -1,0 +1,58 @@
+from .deque import Deque, bounded, free_slots
+
+# Only a full ring can change the logical head without moving any values.
+def!rs move_head[Item](queue Deque[Item]!mut, right Int):
+    rs(queue, right) { queue.items.rotate_right(right as usize) }
+
+# Positive steps move the back to the front. Reduce before negating.
+api def rotate[Item]:
+    version "0.1.0"
+    docs:
+        summary "Dreht die Einträge um steps Plätze nach rechts, bei negativen Werten nach links."
+    input:
+        queue Deque[Item]!mut
+        steps Int
+    output None
+    errors None
+    permission None
+    test "Drehung einer leeren Deque":
+        queue Deque[Int] := bounded(2)
+        rotate(queue!mut, 3)
+        assert queue.size() == 0
+
+def rotate[Item](queue Deque[Item]!mut, steps Int):
+    size := queue.size()
+    if size > 1:
+        right := steps % size
+        if right < 0:
+            right += size
+        if free_slots(queue) == 0:
+            move_head(queue!mut, right)
+        elseif right <= size // 2:
+            for _step in 0..right:
+                item := queue.pop_back()
+                match item!take:
+                    Some(value):
+                        queue.items.push_front(value!take)
+                    None:
+                        break
+        else:
+            left := size - right
+            for _step in 0..left:
+                item := queue.pop_front()
+                match item!take:
+                    Some(value):
+                        queue.items.push_back(value!take)
+                    None:
+                        break
+
+test "Drehung über beide Grenzen":
+    queue Deque[Int] := bounded(4)
+    for value in 1..5:
+        queue.push_back(value)
+    rotate(queue!mut, 5)
+    first := queue.pop_front() || -1
+    assert first == 4
+    rotate(queue!mut, -4)
+    last := queue.pop_back() || -1
+    assert last == 1

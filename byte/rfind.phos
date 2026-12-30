@@ -1,0 +1,9 @@
+from .matches_at import matches_at
+
+def rfind(data List[U8], pattern List[U8]) -> Int?:
+    last := len(data) - len(pattern)
+    for step in 0..=last:
+        offset Int := last - step
+        if matches_at(data, pattern, offset):
+            return offset
+    return None

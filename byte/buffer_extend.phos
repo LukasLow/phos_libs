@@ -1,0 +1,6 @@
+from .access import _at
+from .buffer import Buffer
+
+def buffer_extend(state Buffer!mut, data List[U8]):
+    for index in 0..len(data):
+        state.data.append(_at(data, index))

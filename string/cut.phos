@@ -1,0 +1,15 @@
+from .byte_len import byte_len
+from .find import find
+from .slice_bytes import slice_bytes
+
+type Cut all:
+    before Str
+    after Str
+
+def cut(value Str, pattern Str) -> Cut?:
+    offset := find(value, pattern) || -1
+    if offset < 0:
+        return None
+    before := slice_bytes(value, 0, offset) || ""
+    after := slice_bytes(value, offset + byte_len(pattern), byte_len(value)) || ""
+    return Cut(before=before!take, after=after!take)

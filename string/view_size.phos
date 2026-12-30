@@ -1,0 +1,4 @@
+from .view import View
+
+def view_size(state View) -> Int:
+    return len(state.data)

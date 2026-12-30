@@ -1,0 +1,4 @@
+from .bit_len import bit_len
+
+def leading_zeros(value U64) -> Int:
+    return 64 - bit_len(value)

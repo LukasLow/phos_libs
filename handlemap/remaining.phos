@@ -1,0 +1,5 @@
+from .table import HandleMap
+
+# Number of further inserts allowed by the key space, including growth.
+def remaining[Item, Word](table HandleMap[Item, Word]) -> Int:
+    return table.limit - table.retired - table.count

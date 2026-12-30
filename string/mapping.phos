@@ -1,0 +1,15 @@
+from .unicode_word import unicode_word
+
+def mapping(data Int, point Int) -> Int:
+    left := 0
+    right := unicode_word(data, 0)
+    while left < right:
+        middle := left + (right - left) // 2
+        key := unicode_word(data, 4 + middle * 8)
+        if key == point:
+            return unicode_word(data, 8 + middle * 8)
+        if key < point:
+            left = middle + 1
+        else:
+            right = middle
+    return 0

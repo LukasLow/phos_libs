@@ -1,0 +1,15 @@
+# ASCII-only predicates; no grammar, Unicode category or locale inference.
+def utf8_ascii_whitespace(point U32) -> Bool:
+    return point == 32 or (point >= 9 and point <= 13)
+
+def utf8_ascii_digit(point U32) -> Bool:
+    return point >= 48 and point <= 57
+
+def utf8_ascii_alpha(point U32) -> Bool:
+    return (point >= 65 and point <= 90) or (point >= 97 and point <= 122)
+
+def utf8_ascii_alnum(point U32) -> Bool:
+    return utf8_ascii_alpha(point) or utf8_ascii_digit(point)
+
+def utf8_ascii_hex(point U32) -> Bool:
+    return utf8_ascii_digit(point) or (point >= 65 and point <= 70) or (point >= 97 and point <= 102)

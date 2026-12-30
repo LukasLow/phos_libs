@@ -1,0 +1,14 @@
+# Owned optional, consistent with get: clone only the selected element.
+def first[Item Clone](items Slice[Item]) -> Item?:
+    index := 0
+    if index in 0..len(items):
+        return items[index]!copy
+    return None
+
+test "Erstes Element lesen":
+    data List[Str] := ["a", "b"]
+    value := first(data) || ""
+    empty := first(data[1..1]) || ""
+    assert value == "a"
+    assert empty == ""
+    assert data == ["a", "b"]

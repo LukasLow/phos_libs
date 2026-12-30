@@ -1,0 +1,62 @@
+from .uuid_err import UuidErr
+
+# Native code only provides borrowed UTF-8 byte access.
+def!rs byte_len(value Str) -> Int:
+    return rs(value) -> Int { value.len() as i64 }
+
+def!rs byte_at(value Str, index Int) -> U8?:
+    return rs(value, index) -> U8? { value.as_bytes().get(index as usize).copied() }
+
+def hex_value(value U8) -> U8?:
+    if value >= 48 and value <= 57:
+        return value - 48
+    if value >= 65 and value <= 70:
+        return value - 55
+    if value >= 97 and value <= 102:
+        return value - 87
+    return None
+
+# RFC 9562 section 4 textual form, accepting both hex cases.
+api def parse:
+    version "0.1.0"
+    docs:
+        summary "Liest eine UUID im Format 8-4-4-4-12 als 16 Bytes."
+    input:
+        value Str
+    output List[U8]
+    errors UuidErr
+    permission None
+    test "Ungültige Textlänge":
+        bytes := parse("keine-uuid") || [7]
+        assert len(bytes) == 1
+
+def parse(value Str) -> Result[List[U8], UuidErr]:
+    length := byte_len(value)
+    if length != 36:
+        return Err(UuidErr.InvalidTextLength(length))
+    output List[U8] := []
+    high U8 := 0
+    half := false
+    for index in 0..36:
+        current := byte_at(value, index) || 0
+        if index == 8 or index == 13 or index == 18 or index == 23:
+            if current != 45:
+                return Err(UuidErr.InvalidSeparator(index))
+            continue
+        if current == 45:
+            return Err(UuidErr.InvalidSeparator(index))
+        digit := hex_value(current)
+        if digit == None:
+            return Err(UuidErr.InvalidHex(index))
+        if half:
+            output.append((high << 4) | digit)
+        else:
+            high = digit
+        half = not half
+    return output
+
+test "Nil UUID":
+    value := parse("00000000-0000-0000-0000-000000000000") || [255]
+    assert len(value) == 16
+    for item in value:
+        assert item == 0

@@ -1,0 +1,43 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_span import Utf8Span
+from .utf8_token_err import Utf8TokenErr
+from .utf8_position import utf8_position
+from .utf8_peek import utf8_validate, utf8_len, utf8_scalar_at
+from .utf8_next import utf8_step
+from .utf8_classes import utf8_ascii_whitespace
+
+def utf8_copy_cursor(state Utf8Cursor) -> Utf8Cursor:
+    return Utf8Cursor(byte_offset=state.byte_offset, line=state.line, column=state.column)
+
+def utf8_commit_cursor(state Utf8Cursor!mut, pending Utf8Cursor):
+    state.byte_offset = pending.byte_offset
+    state.line = pending.line
+    state.column = pending.column
+
+# Does not copy the source. Commit coordinates only on success.
+# A matching next scalar that would exceed max_bytes is an error,
+# not a truncated token. The first nonmatching scalar is not consumed.
+def utf8_take_while(source Str, state Utf8Cursor!mut, predicate def(U32) -> Bool, max_bytes Int) -> Result[Utf8Span, Utf8TokenErr]:
+    if max_bytes < 0:
+        return Err(Utf8TokenErr.InvalidLimit(max_bytes))
+    _ := utf8_validate(source, state)?
+    begin := state.byte_offset
+    pending := utf8_copy_cursor(state)
+    size := utf8_len(source)
+    while pending.byte_offset < size:
+        point := utf8_scalar_at(source, pending.byte_offset) || 0
+        if not predicate(point):
+            break
+        position := utf8_position(pending)
+        _ := utf8_step(pending!mut, point)?
+        if pending.byte_offset - begin > max_bytes:
+            return Err(Utf8TokenErr.LimitExceeded(position!take, max_bytes))
+    utf8_commit_cursor(state!mut, pending)
+    return Utf8Span(begin=begin, end=pending.byte_offset)
+
+def utf8_skip_while(source Str, state Utf8Cursor!mut, predicate def(U32) -> Bool, max_bytes Int) -> Result[Int, Utf8TokenErr]:
+    span := utf8_take_while(source, state!mut, predicate, max_bytes)?
+    return span.end - span.begin
+
+def utf8_skip_whitespace(source Str, state Utf8Cursor!mut, max_bytes Int) -> Result[Int, Utf8TokenErr]:
+    return utf8_skip_while(source, state!mut, utf8_ascii_whitespace, max_bytes)?

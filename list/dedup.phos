@@ -1,0 +1,11 @@
+# Remove only consecutive Ord-equivalent elements, preserving the first.
+# Vec::dedup_by moves in place and drops duplicates, avoiding repeated shifts.
+def!rs dedup[Item Ord](items List[Item]!mut):
+    rs(items) { items.dedup_by(|later, earlier| (*later).cmp(&*earlier).is_eq()); }
+
+test "Benachbarte Duplikate verdichten":
+    items := [2, 2, 1, 2, 2]
+    dedup(items!mut)
+    assert items == [2, 1, 2]
+    dedup(items!mut)
+    assert items == [2, 1, 2]

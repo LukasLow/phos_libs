@@ -1,0 +1,35 @@
+from .shape_error import ListShapeErr
+
+# Move original elements; clone only separator cells between groups (including empty groups).
+# Preflight the logical output budget before constructing output.
+def join[Item Clone](pieces List[List[Item]]!take, separator Slice[Item], max_items Int) -> Result[List[Item], ListShapeErr]:
+    if max_items < 0:
+        return Err(ListShapeErr.InvalidLimit)
+    remaining := max_items
+    seen := false
+    for piece in pieces:
+        if seen:
+            if len(separator) > remaining:
+                return Err(ListShapeErr.OutputLimit)
+            remaining -= len(separator)
+        if len(piece) > remaining:
+            return Err(ListShapeErr.OutputLimit)
+        remaining -= len(piece)
+        seen = true
+    result List[Item] := []
+    seen = false
+    for piece in pieces!take:
+        if seen:
+            for position in 0..len(separator):
+                if position in 0..len(separator):
+                    value := separator[position]!copy
+                    result.append(value!take)
+        for value in piece!take:
+            result.append(value!take)
+        seen = true
+    return result
+
+test "Gruppen mit Trennwert verbinden":
+    pieces List[List[Int]] := [[1], [], [2, 3]]
+    result := join(pieces!take, [0], 5) || []
+    assert result == [1, 0, 0, 2, 3]

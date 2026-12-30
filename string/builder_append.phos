@@ -1,0 +1,4 @@
+from .builder import Builder
+
+def!rs builder_append(state Builder!mut, value Str):
+    rs(state, value) { state.data.push_str(value) }

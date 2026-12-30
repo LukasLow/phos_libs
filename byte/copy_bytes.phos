@@ -1,0 +1,2 @@
+def!rs copy_bytes(data List[U8]) -> List[U8]:
+    return rs(data) -> List[U8] { data.to_vec() }

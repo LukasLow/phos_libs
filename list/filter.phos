@@ -1,0 +1,15 @@
+# Move accepted items into a stable result; rejected input items are released.
+def filter[Item](items List[Item]!take, predicate def(Item) -> Bool) -> List[Item]:
+    result List[Item] := []
+    for item in items!take:
+        if predicate(item):
+            result.append(item!take)
+    return result
+
+def positive(value Int!read) -> Bool:
+    return value > 0
+
+test "Liste auswählen":
+    items := [1, 0, 2, -1, 2]
+    found := filter(items!take, positive)
+    assert found == [1, 2, 2]

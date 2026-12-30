@@ -1,0 +1,9 @@
+def is_empty[Item](items Slice[Item]) -> Bool:
+    return len(items) == 0
+
+test "Leere Ansichten":
+    data List[Int] := [1]
+    empty List[Int] := []
+    assert not is_empty(data)
+    assert is_empty(data[0..0])
+    assert is_empty(empty)

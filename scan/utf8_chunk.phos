@@ -1,0 +1,281 @@
+from .position import Position
+from .utf8_span import Utf8Span
+from .utf8_take_line import Utf8LineEnding
+
+# Caller owns each input chunk. Only an incomplete UTF-8 scalar (at
+# most three bytes) is retained. byte_offset marks the last complete
+# scalar boundary, not the end of the pending raw prefix.
+type Utf8ChunkCursor all:
+    byte_offset Int
+    line Int
+    column Int
+    byte_limit Int
+    carry List[U8]
+    finished Bool
+
+type Utf8ChunkErr one:
+    InvalidLimit(limit Int)
+    InvalidState(position Position)
+    InvalidUtf8(position Position)
+    TruncatedUtf8(position Position, missing_offset Int)
+    InputLimit(position Position, byte_offset Int, limit Int)
+    PositionOverflow(position Position)
+    AfterEnd(position Position)
+    LineLimit(position Position, limit Int)
+
+type Utf8ChunkOutcome one:
+    NeedInput
+    EndOfInput
+    Scalar(point U32, span Utf8Span, position Position)
+
+type Utf8ChunkResult all:
+    consumed Int
+    outcome Utf8ChunkOutcome
+
+def utf8_chunk_cursor(byte_limit Int) -> Result[Utf8ChunkCursor, Utf8ChunkErr]:
+    if byte_limit < 0:
+        return Err(Utf8ChunkErr.InvalidLimit(byte_limit))
+    carry List[U8] := []
+    return Utf8ChunkCursor(0,1,1,byte_limit,carry!take,false)
+
+def utf8_chunk_position(state Utf8ChunkCursor) -> Position:
+    return Position(byte_offset=state.byte_offset,line=state.line,column=state.column)
+
+# Internal native UTF-8 probe. It reads no more than four scalar bytes
+# including carry. Contiguous input is decoded in place.
+# 0 empty, 1 incomplete, 2 complete, 3 invalid, 4 input budget.
+type ChunkProbe all:
+    kind Int
+    point U32
+    width Int
+    consumed Int
+
+def!rs valid_chunk_carry(carry List[U8]) -> Bool:
+    return rs(carry) -> Bool {
+        carry.is_empty() || (carry.len() <= 3 &&
+            std::str::from_utf8(carry).is_err_and(|e| e.valid_up_to() == 0 && e.error_len().is_none()))
+    }
+
+def!rs probe_chunk(carry Slice[U8], data Slice[U8], remaining Int) -> ChunkProbe:
+    return rs(carry,data,remaining) -> ChunkProbe {
+        let simple = |kind, point, width, consumed| ChunkProbe {
+            kind, point, width, consumed
+        };
+        if carry.is_empty() && data.is_empty() { return simple(0,0,0,0); }
+        if remaining == 0 && !data.is_empty() { return simple(4,0,0,0); }
+        let first = carry.first().copied().or_else(|| data.first().copied()).unwrap_or(0);
+        let width = match first {
+            0x00..=0x7f => return simple(2,u32::from(first),1,1),
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => return simple(3,0,0,0),
+        };
+        // Caller validated that carry is an incomplete valid prefix.
+        let need = width - carry.len();
+        let budget = usize::try_from(remaining).unwrap_or(usize::MAX);
+        let consumed = need.min(data.len()).min(budget);
+        let mut bytes = [0u8;4];
+        let used = carry.len() + consumed;
+        let scalar = if carry.is_empty() {
+            &data[..consumed]
+        } else {
+            bytes[..carry.len()].copy_from_slice(carry);
+            bytes[carry.len()..used].copy_from_slice(&data[..consumed]);
+            &bytes[..used]
+        };
+        match std::str::from_utf8(scalar) {
+            Ok(text) if used == width => simple(2,text.chars().next().map(u32::from).unwrap_or(0),width as i64,consumed as i64),
+            Err(error) if error.error_len().is_some() => simple(3,0,0,0),
+            _ if consumed < need && data.len() > consumed => simple(4,0,0,consumed as i64),
+            _ => simple(1,0,width as i64,consumed as i64),
+        }
+    }
+
+def validate_chunk_state(state Utf8ChunkCursor) -> Result[Bool, Utf8ChunkErr]:
+    if state.byte_limit < 0 or state.byte_offset < 0 or state.byte_offset > state.byte_limit or state.line < 1 or state.column < 1:
+        return Err(Utf8ChunkErr.InvalidState(utf8_chunk_position(state)))
+    if len(state.carry) > state.byte_limit - state.byte_offset or not valid_chunk_carry(state.carry) or (state.finished and len(state.carry) != 0):
+        return Err(Utf8ChunkErr.InvalidState(utf8_chunk_position(state)))
+    return true
+
+# Consume at most one scalar, report bytes accepted from this chunk.
+# Errors return no partial success and never mutate the current call's
+# state. Accepted earlier incomplete prefixes remain available for retry.
+def utf8_chunk_next(state Utf8ChunkCursor!mut, data Slice[U8], last Bool) -> Result[Utf8ChunkResult, Utf8ChunkErr]:
+    _ := validate_chunk_state(state)?
+    if state.finished and len(data) != 0:
+        return Err(Utf8ChunkErr.AfterEnd(utf8_chunk_position(state)))
+    prefix := len(state.carry)
+    if prefix == 0 and len(data) == 0:
+        if state.finished or last:
+            state.finished = true
+            return Utf8ChunkResult(0,Utf8ChunkOutcome.EndOfInput)
+        return Utf8ChunkResult(0,Utf8ChunkOutcome.NeedInput)
+    probe := probe_chunk(state.carry, data, state.byte_limit - state.byte_offset - prefix)
+    position := utf8_chunk_position(state)
+    _ := check_probe(position, probe, prefix, state.byte_limit, last)?
+    if probe.kind == 1:
+        for index in 0..probe.consumed:
+            if index in 0..len(data):
+                state.carry.append(data[index])
+        return Utf8ChunkResult(probe.consumed,Utf8ChunkOutcome.NeedInput)
+    _ := advance_position(position!mut, probe.width, probe.point == 10)?
+    if prefix != 0:
+        state.carry.clear()
+    begin := utf8_chunk_position(state)
+    commit_position(state!mut, position)
+    span := Utf8Span(begin.byte_offset,state.byte_offset)
+    return Utf8ChunkResult(probe.consumed,Utf8ChunkOutcome.Scalar(probe.point,span!take,begin!take))
+
+def commit_position(state Utf8ChunkCursor!mut, position Position):
+    state.byte_offset = position.byte_offset
+    state.line = position.line
+    state.column = position.column
+
+# Validate one nonempty probe before consuming any bytes.
+def check_probe(position Position, probe ChunkProbe, prefix Int, limit Int, last Bool) -> Result[Bool, Utf8ChunkErr]:
+    if probe.kind == 3:
+        return Err(Utf8ChunkErr.InvalidUtf8(position!copy))
+    if probe.kind == 4:
+        return Err(Utf8ChunkErr.InputLimit(position!copy,limit,limit))
+    if probe.kind == 1 and last:
+        missing := position.byte_offset + prefix + probe.consumed
+        return Err(Utf8ChunkErr.TruncatedUtf8(position!copy, missing))
+    return true
+
+# Both decoders have already checked width against the remaining budget.
+def advance_position(position Position!mut, width Int, lf Bool) -> Result[Bool, Utf8ChunkErr]:
+    ceiling := 9223372036854775807
+    if (lf and position.line == ceiling) or (not lf and position.column == ceiling):
+        return Err(Utf8ChunkErr.PositionOverflow(position!copy))
+    position.byte_offset += width
+    if lf:
+        position.line += 1
+        position.column = 1
+    else:
+        position.column += 1
+    return true
+
+# Line scanner returns absolute byte spans, not borrowed text or a stored
+# line. The caller retains/chunks the original data if materialization is
+# wanted. A CR is held until the next complete scalar or EOF decides CRLF.
+type Utf8ChunkLineCursor all:
+    input Utf8ChunkCursor
+    line_begin Int
+    max_line_bytes Int
+    held_cr Bool
+    cr_position Position
+
+type Utf8ChunkLineOutcome one:
+    NeedInput
+    EndOfInput
+    Line(content Utf8Span, ending Utf8LineEnding)
+
+type Utf8ChunkLineResult all:
+    consumed Int
+    outcome Utf8ChunkLineOutcome
+
+def utf8_chunk_line_cursor(byte_limit Int, max_line_bytes Int) -> Result[Utf8ChunkLineCursor, Utf8ChunkErr]:
+    if max_line_bytes < 0:
+        return Err(Utf8ChunkErr.InvalidLimit(max_line_bytes))
+    input := utf8_chunk_cursor(byte_limit)?
+    return Utf8ChunkLineCursor(input!take,0,max_line_bytes,false,Position(byte_offset=0,line=1,column=1))
+
+def utf8_chunk_line_position(state Utf8ChunkLineCursor) -> Position:
+    return utf8_chunk_position(state.input)
+
+# Keep only coordinates while scanning. The original prefix stays
+# borrowed until a line or an incomplete suffix can be committed.
+def commit_chunk_line(state Utf8ChunkLineCursor!mut, position Position, cr Position!take, held Bool, suffix Slice[U8]):
+    if state.input.byte_offset != position.byte_offset:
+        state.input.carry.clear()
+    for index in 0..len(suffix):
+        if index in 0..len(suffix):
+            state.input.carry.append(suffix[index])
+    commit_position(state.input!mut, position)
+    state.cr_position = cr!take
+    state.held_cr = held
+
+def validate_chunk_line(state Utf8ChunkLineCursor) -> Result[Bool, Utf8ChunkErr]:
+    _ := validate_chunk_state(state.input)?
+    if state.max_line_bytes < 0 or state.line_begin < 0 or state.line_begin > state.input.byte_offset:
+        return Err(Utf8ChunkErr.InvalidState(utf8_chunk_line_position(state)))
+    content_end := state.input.byte_offset
+    if state.held_cr:
+        if state.input.byte_offset == 0 or state.cr_position.byte_offset != state.input.byte_offset - 1 or state.cr_position.byte_offset < state.line_begin or state.cr_position.line != state.input.line or state.cr_position.column < 1 or state.input.column <= state.cr_position.column or state.input.column - state.cr_position.column != 1:
+            return Err(Utf8ChunkErr.InvalidState(utf8_chunk_line_position(state)))
+        content_end -= 1
+    if content_end - state.line_begin > state.max_line_bytes or (state.input.finished and (state.held_cr or state.line_begin != state.input.byte_offset)):
+        return Err(Utf8ChunkErr.InvalidState(utf8_chunk_line_position(state)))
+    return true
+
+# NeedInput commits the accepted prefix of this call; an error rolls back
+# the whole call (earlier successful calls stay committed). LF/CRLF
+# delimiters do not count toward line content bytes; lone CR does.
+def utf8_chunk_take_line(state Utf8ChunkLineCursor!mut, data Slice[U8], last Bool) -> Result[Utf8ChunkLineResult, Utf8ChunkErr]:
+    _ := validate_chunk_line(state)?
+    if state.input.finished:
+        if len(data) != 0:
+            return Err(Utf8ChunkErr.AfterEnd(utf8_chunk_line_position(state)))
+        return Utf8ChunkLineResult(0,Utf8ChunkLineOutcome.EndOfInput)
+    position := utf8_chunk_line_position(state)
+    cr := state.cr_position!copy
+    held := state.held_cr
+    consumed := 0
+    prefix := len(state.input.carry)
+    begin := state.line_begin
+    limit := state.input.byte_limit
+    while consumed < len(data) or prefix != 0:
+        remaining := limit - position.byte_offset - prefix
+        width := 1
+        lf := false
+        carriage := false
+        # With a pending prefix, even ASCII must go through the decoder.
+        # Only a one-byte scalar can be LF or CR. A zero budget still
+        # goes through the probe so InputLimit wins before decoding.
+        next_byte U8 := 128
+        if consumed in 0..len(data):
+            next_byte = data[consumed]
+        if prefix == 0 and remaining > 0 and next_byte < 128:
+            lf = next_byte == 10
+            carriage = next_byte == 13
+            consumed += 1
+        else:
+            probe := probe_chunk(state.input.carry[0..prefix], data[consumed..len(data)], remaining)
+            _ := check_probe(position, probe, prefix, limit, last)?
+            if probe.kind == 1:
+                commit_chunk_line(state!mut, position, cr!take, held, data[consumed..len(data)])
+                return Utf8ChunkLineResult(len(data),Utf8ChunkLineOutcome.NeedInput)
+            width = probe.width
+            consumed += probe.consumed
+            prefix = 0
+        before := position!copy
+        _ := advance_position(position!mut, width, lf)?
+        if lf:
+            end := before.byte_offset
+            ending := Utf8LineEnding.Lf
+            if held:
+                end = cr.byte_offset
+                ending = Utf8LineEnding.CrLf
+            commit_chunk_line(state!mut, position, cr!take, false, [])
+            state.line_begin = position.byte_offset
+            return Utf8ChunkLineResult(consumed,Utf8ChunkLineOutcome.Line(Utf8Span(begin=begin,end=end),ending!take))
+        if held and cr.byte_offset - begin >= state.max_line_bytes:
+            return Err(Utf8ChunkErr.LineLimit(cr!take,state.max_line_bytes))
+        held = carriage
+        if held:
+            cr = before!take
+        elseif position.byte_offset - begin > state.max_line_bytes:
+            return Err(Utf8ChunkErr.LineLimit(before!take,state.max_line_bytes))
+    if not last:
+        commit_chunk_line(state!mut, position, cr!take, held, [])
+        return Utf8ChunkLineResult(consumed,Utf8ChunkLineOutcome.NeedInput)
+    if held and cr.byte_offset - begin >= state.max_line_bytes:
+        return Err(Utf8ChunkErr.LineLimit(cr!take,state.max_line_bytes))
+    commit_chunk_line(state!mut, position, cr!take, false, [])
+    state.input.finished = true
+    state.line_begin = position.byte_offset
+    if position.byte_offset == begin:
+        return Utf8ChunkLineResult(consumed,Utf8ChunkLineOutcome.EndOfInput)
+    return Utf8ChunkLineResult(consumed,Utf8ChunkLineOutcome.Line(Utf8Span(begin=begin,end=position.byte_offset),Utf8LineEnding.Unterminated))

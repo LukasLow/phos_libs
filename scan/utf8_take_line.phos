@@ -1,0 +1,49 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_span import Utf8Span
+from .utf8_token_err import Utf8TokenErr
+from .utf8_position import utf8_position
+from .utf8_peek import utf8_validate, utf8_len, utf8_scalar_at
+from .utf8_next import utf8_step
+from .utf8_take_while import utf8_copy_cursor, utf8_commit_cursor
+
+type Utf8LineEnding one:
+    Lf
+    CrLf
+    Unterminated
+
+type Utf8Line one:
+    EndOfInput
+    Line(content Utf8Span, ending Utf8LineEnding)
+
+# Exclude delimiter bytes from content/limit but consume LF or CRLF.
+# A lone CR is ordinary content; no normalization is applied.
+def utf8_take_line(source Str, state Utf8Cursor!mut, max_bytes Int) -> Result[Utf8Line, Utf8TokenErr]:
+    if max_bytes < 0:
+        return Err(Utf8TokenErr.InvalidLimit(max_bytes))
+    _ := utf8_validate(source, state)?
+    if state.byte_offset == utf8_len(source):
+        return Utf8Line.EndOfInput
+    begin := state.byte_offset
+    pending := utf8_copy_cursor(state)
+    size := utf8_len(source)
+    while pending.byte_offset < size:
+        point := utf8_scalar_at(source, pending.byte_offset) || 0
+        if point == 10:
+            end := pending.byte_offset
+            _ := utf8_step(pending!mut, point)?
+            utf8_commit_cursor(state!mut, pending)
+            return Utf8Line.Line(Utf8Span(begin=begin, end=end), Utf8LineEnding.Lf)
+        if point == 13:
+            next := utf8_scalar_at(source, pending.byte_offset + 1) || 0
+            if next == 10:
+                end := pending.byte_offset
+                _ := utf8_step(pending!mut, point)?
+                _ := utf8_step(pending!mut, next)?
+                utf8_commit_cursor(state!mut, pending)
+                return Utf8Line.Line(Utf8Span(begin=begin, end=end), Utf8LineEnding.CrLf)
+        position := utf8_position(pending)
+        _ := utf8_step(pending!mut, point)?
+        if pending.byte_offset - begin > max_bytes:
+            return Err(Utf8TokenErr.LimitExceeded(position!take, max_bytes))
+    utf8_commit_cursor(state!mut, pending)
+    return Utf8Line.Line(Utf8Span(begin=begin, end=pending.byte_offset), Utf8LineEnding.Unterminated)

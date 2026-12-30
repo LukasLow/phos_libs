@@ -1,0 +1,18 @@
+from .byte_len import byte_len
+
+api def is_ascii:
+    version "0.1.0"
+    docs:
+        summary "Prüft, ob der Text ausschließlich ASCII-Zeichen enthält."
+    input:
+        value Str
+    output Bool
+    errors None
+    permission None
+    test "Leerer Text, ASCII und Umlaute":
+        assert is_ascii("")
+        assert is_ascii("Phos")
+        assert not is_ascii("Grüße")
+
+def is_ascii(value Str) -> Bool:
+    return len(value) == byte_len(value)

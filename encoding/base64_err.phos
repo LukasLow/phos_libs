@@ -1,0 +1,6 @@
+type Base64Err one:
+    InvalidLength
+    InvalidCharacter(byte_offset Int)
+    InvalidPadding(byte_offset Int)
+    NonZeroRestBits(byte_offset Int)
+    Capacity

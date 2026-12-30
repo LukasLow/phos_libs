@@ -1,0 +1,2 @@
+def!rs code_points(value Str) -> List[U32]:
+    return rs(value) -> List[U32] { value.chars().map(u32::from).collect() }

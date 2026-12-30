@@ -1,0 +1,16 @@
+# The first Ord-equivalent value, relative to the beginning of the view.
+def index_of[Item Ord](items Slice[Item], target Item) -> Int?:
+    for position in 0..len(items):
+        if position in 0..len(items):
+            if not (items[position]!read < target) and not (target < items[position]!read):
+                return position
+    return None
+
+test "Erste passende Position":
+    items := [2, 1, 2]
+    found := index_of(items, 2) || -1
+    absent := index_of(items, 9) || -1
+    relative := index_of(items[1..3], 2) || -1
+    assert found == 0
+    assert absent == -1
+    assert relative == 1

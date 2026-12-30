@@ -1,0 +1,29 @@
+from .shape_error import ListShapeErr
+
+# Eager overlapping windows, explicitly copy individual selected elements.
+# Limit counts logical output elements; no multiplication overflow or implicit unbounded output.
+def windows[Item Clone](items Slice[Item], size Int, max_cells Int) -> Result[List[List[Item]], ListShapeErr]:
+    if size <= 0:
+        return Err(ListShapeErr.InvalidSize)
+    if max_cells < 0:
+        return Err(ListShapeErr.InvalidLimit)
+    result List[List[Item]] := []
+    if size > len(items):
+        return result
+    window_count := len(items) - size + 1
+    if window_count > max_cells // size:
+        return Err(ListShapeErr.OutputLimit)
+    for begin in 0..window_count:
+        current List[Item] := []
+        for position in begin..begin+size:
+            if position in 0..len(items):
+                value := items[position]!copy
+                current.append(value!take)
+        result.append(current!take)
+    return result
+
+test "Überlappende Fenster":
+    items := [1, 2, 3]
+    result := windows(items, 2, 4) || []
+    assert result == [[1, 2], [2, 3]]
+    assert items == [1, 2, 3]

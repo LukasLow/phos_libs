@@ -1,0 +1,6 @@
+from .split import split
+from .join import join
+
+def replace(data List[U8], pattern List[U8], replacement List[U8]) -> Result[List[U8], Str]:
+    pieces := split(data, pattern)?
+    return join(pieces, replacement)

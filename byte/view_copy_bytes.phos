@@ -1,0 +1,4 @@
+from .view import View
+
+def view_copy_bytes(state View) -> List[U8]:
+    return state.data!copy

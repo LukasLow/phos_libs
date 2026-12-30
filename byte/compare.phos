@@ -1,0 +1,9 @@
+# Borrow both byte slices and compare their unsigned lexicographic order.
+def!rs compare(left List[U8], right List[U8]) -> Int:
+    return rs(left, right) -> Int {
+        match left[..].cmp(&right[..]) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }
+    }

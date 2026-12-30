@@ -1,0 +1,13 @@
+from .table import HandleMap, Slot, Parts
+
+def!rs encode16(index Int, generation Int) -> U16:
+    return rs(index, generation) -> U16 { (generation as u16) << 8 | index as u16 }
+
+def!rs decode16(word U16!read) -> Parts:
+    return rs(word) -> Parts {
+        Parts { index: (word & 255) as i64, generation: (word >> 8) as i64 }
+    }
+
+def dynamic16[Item]() -> HandleMap[Item, U16]:
+    slots List[Slot[Item]] := []
+    return HandleMap(slots!take, -1, 0, 0, 256, 255, encode16, decode16)

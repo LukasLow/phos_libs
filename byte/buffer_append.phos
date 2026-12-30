@@ -1,0 +1,4 @@
+from .buffer import Buffer
+
+def buffer_append(state Buffer!mut, value U8):
+    state.data.append(value)

@@ -1,0 +1,29 @@
+from .uuid_err import UuidErr
+
+def hex_digit(nibble U8) -> U8:
+    if nibble < 10:
+        return 48 + nibble
+    return 87 + nibble
+
+# Formatting logic only emits ASCII; this bridge materializes the owned Str.
+def!rs ascii_text(data List[U8]) -> Str:
+    return rs(data) -> Str { data.iter().copied().map(char::from).collect() }
+
+def format(bytes Slice[U8]) -> Result[Str, UuidErr]:
+    length := len(bytes)
+    if length != 16:
+        return Err(UuidErr.InvalidByteLength(length))
+    output List[U8] := []
+    index := 0
+    for value in bytes:
+        if index == 4 or index == 6 or index == 8 or index == 10:
+            output.append(45)
+        output.append(hex_digit(value >> 4))
+        output.append(hex_digit(value & 15))
+        index += 1
+    return ascii_text(output)
+
+test "Canonical lowercase":
+    data List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    value := format(data) || "failed"
+    assert value == "ffffffff-ffff-ffff-ffff-ffffffffffff"

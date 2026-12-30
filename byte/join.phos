@@ -1,0 +1,2 @@
+def!rs join(pieces List[List[U8]], separator List[U8]) -> List[U8]:
+    return rs(pieces, separator) -> List[U8] { pieces.join(separator) }

@@ -1,0 +1,17 @@
+from .access import _at
+from .byte_len import byte_len
+from .boundaries import boundaries
+from .slice_bytes import slice_bytes
+
+def graphemes(value Str) -> List[Str]:
+    positions := boundaries(value)
+    output List[Str] := []
+    size := byte_len(value)
+    for index in 0..len(positions):
+        begin := _at(positions, index)
+        end := size
+        if index + 1 < len(positions):
+            end = _at(positions, index + 1)
+        part := slice_bytes(value, begin, end) || ""
+        output.append(part!take)
+    return output

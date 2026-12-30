@@ -1,0 +1,8 @@
+from .table import HandleMap, reserve
+from .dynamic32 import dynamic32
+
+def fixed32[Item](limit Int) -> HandleMap[Item, U32]?:
+    table HandleMap[Item, U32] := dynamic32()
+    if reserve(table!mut, limit):
+        return table
+    return None

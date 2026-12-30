@@ -1,0 +1,10 @@
+from .byte_len import byte_len
+
+def!rs slice_bytes(value Str, begin Int, end Int) -> Result[Str, Str]:
+    if begin < 0 or end < begin or end > byte_len(value):
+        return Err("Ungültiger Bereich")
+    result := rs(value, begin, end) -> Result[Str, Str] {
+        value.get(begin as usize..end as usize).map(str::to_owned)
+            .ok_or_else(|| "Ungültige UTF-8-Grenze".to_owned())
+    }
+    return result?

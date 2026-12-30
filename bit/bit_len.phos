@@ -1,0 +1,7 @@
+def bit_len(value U64) -> Int:
+    remaining := value
+    count := 0
+    while remaining != 0:
+        remaining = remaining >> 1
+        count += 1
+    return count

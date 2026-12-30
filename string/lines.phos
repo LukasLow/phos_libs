@@ -1,0 +1,2 @@
+def!rs lines(value Str) -> List[Str]:
+    return rs(value) -> List[Str] { value.lines().map(str::to_owned).collect() }

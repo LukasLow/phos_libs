@@ -1,0 +1,42 @@
+from .pop import pop
+from .reverse import reverse
+
+type Pair[Left, Right] all:
+    left Left
+    right Right
+
+# Move owned elements from both inputs; truncate to the shorter list.
+def zip[Left, Right](left_items List[Left]!take, right_items List[Right]!take) -> List[Pair[Left, Right]]:
+    result List[Pair[Left, Right]] := []
+    if len(left_items) == 0 or len(right_items) == 0:
+        return result
+    if len(right_items) <= len(left_items):
+        reverse(right_items!mut)
+        for left_item in left_items!take:
+            right_item := pop(right_items!mut)
+            match right_item!take:
+                Some(value):
+                    pair := Pair(left=left_item!take, right=value!take)
+                    result.append(pair!take)
+                None:
+                    break
+    else:
+        reverse(left_items!mut)
+        for right_item in right_items!take:
+            left_item := pop(left_items!mut)
+            match left_item!take:
+                Some(value):
+                    pair := Pair(left=value!take, right=right_item!take)
+                    result.append(pair!take)
+                None:
+                    break
+    return result
+
+test "Listen paarweise verbinden":
+    left_items := [1, 2, 3]
+    right_items := ["a", "b"]
+    result := zip(left_items!take, right_items!take)
+    assert len(result) == 2
+    for position in 0..len(result):
+        if position in 0..len(result):
+            assert result[position].left == position + 1

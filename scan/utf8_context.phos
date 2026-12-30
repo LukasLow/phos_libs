@@ -1,0 +1,49 @@
+from .utf8_span import Utf8Span
+from .utf8_token_err import Utf8TokenErr
+from .utf8_peek import utf8_len, utf8_boundary
+from .utf8_err import Utf8Err
+from .position import Position
+from .utf8_cursor import utf8_cursor
+from .utf8_mark import utf8_reset
+from .utf8_next import utf8_next
+
+# Absolute ranges in the caller's unchanged source. Keep the error range
+# intact even if its first scalar does not fit the display budget.
+type Utf8Context all:
+    focus Utf8Span
+    excerpt Utf8Span
+
+def utf8_context(source Str, focus Utf8Span, max_bytes Int) -> Result[Utf8Context, Utf8TokenErr]:
+    if max_bytes < 0:
+        return Err(Utf8TokenErr.InvalidLimit(max_bytes))
+    if focus.begin > focus.end or not utf8_boundary(source, focus.begin) or not utf8_boundary(source, focus.end):
+        return Err(Utf8Err.InvalidSpan(focus.begin, focus.end))
+    size := utf8_len(source)
+    budget := max_bytes
+    if budget > size:
+        budget = size
+    # Prefer the focus, then distribute spare bytes on either side.
+    before := 0
+    if focus.end - focus.begin < budget:
+        before = (budget - (focus.end - focus.begin)) // 2
+    begin := focus.begin - before
+    if begin < 0:
+        begin = 0
+    if begin > size - budget:
+        begin = size - budget
+    end := begin + budget
+    while not utf8_boundary(source, begin):
+        begin += 1
+    while not utf8_boundary(source, end):
+        end -= 1
+    return Utf8Context(Utf8Span(focus.begin, focus.end), Utf8Span(begin, end))
+
+# Adapt an error position to the offending scalar, or an empty range at EOF.
+def utf8_error_context(source Str, position Position, max_bytes Int) -> Result[Utf8Context, Utf8TokenErr]:
+    if max_bytes < 0:
+        return Err(Utf8TokenErr.InvalidLimit(max_bytes))
+    state := utf8_cursor()
+    _ := utf8_reset(source, state!mut, position)?
+    if state.byte_offset < utf8_len(source):
+        _ := utf8_next(source, state!mut)?
+    return utf8_context(source, Utf8Span(position.byte_offset, state.byte_offset), max_bytes)?

@@ -1,0 +1,19 @@
+from .access import _at
+from .bit_reader import BitReader
+
+def!rs bit_reader_read(state BitReader!mut, width Int) -> Result[U64, Str]:
+    if width < 0 or width > 64 or state.offset < 0 or state.end > len(state.data) * 8 or width > state.end - state.offset:
+        return Err("Ungültige Bitbreite oder zu wenig Daten")
+    value U64 := 0
+    for index in 0..width:
+        position := state.offset + index
+        item := _at(state.data, position // 8)
+        shift := position % 8
+        target Int := index
+        if state.msb_first:
+            shift = 7 - shift
+            target = width - 1 - index
+        bit := rs(item, shift) -> U64 { u64::from((item >> shift) & 1) }
+        value = value | (bit << target)
+    state.offset += width
+    return value

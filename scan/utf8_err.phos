@@ -1,0 +1,10 @@
+from .position import Position
+
+type Utf8Err one:
+    EndOfInput(position Position)
+    InvalidOffset(offset Int)
+    InvalidPosition(position Position)
+    InvalidCount(count Int)
+    InvalidMark(position Position)
+    InvalidSpan(begin Int, end Int)
+    PositionOverflow(position Position)

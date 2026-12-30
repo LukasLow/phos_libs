@@ -1,0 +1,20 @@
+from .range import Range
+from .bounds import Bound, bounds
+
+api def half_open:
+    version "0.1.0"
+    docs:
+        summary "Erzeugt einen Bereich ab first bis ausschließlich stop."
+    input:
+        first Int
+        stop Int
+    output Range
+    errors None
+    permission None
+    test "Ausgeschlossene Obergrenze":
+        span := half_open(2, 5)
+        assert span.first == 2
+        assert span.last == 4
+
+def half_open(first Int, stop Int) -> Range:
+    return bounds(Bound.Included(first), Bound.Excluded(stop))

@@ -1,0 +1,2 @@
+def!rs get[Item Clone](items List[Item], index Int) -> Item?:
+    return rs(items, index) -> Item? { usize::try_from(index).ok().and_then(|i| items.get(i)).cloned() }

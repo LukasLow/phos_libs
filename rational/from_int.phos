@@ -1,0 +1,18 @@
+from .ratio import Rational
+
+api def from_int:
+    version "0.1.0"
+    docs:
+        summary "Stellt eine ganze Zahl als Bruch mit Nenner eins dar."
+    input:
+        value Int
+    output Rational
+    errors None
+    permission None
+    test "Negative ganze Zahl":
+        value := from_int(-3)
+        assert value.numerator == -3
+        assert value.denominator == 1
+
+def from_int(value Int) -> Rational:
+    return Rational(value, 1)

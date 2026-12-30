@@ -1,0 +1,71 @@
+from .uuid_err import UuidErr
+from .parse import parse
+from .format import format
+
+# Two unsigned network-order words represent all 128 bits. The wire
+# representation is via to_bytes, not the native in-memory layout.
+type Uuid all:
+    high U64
+    low U64
+
+type UuidVariant one:
+    Ncs
+    Rfc9562
+    Microsoft
+    Future
+
+def!rs from_bytes(data Slice[U8]) -> Result[Uuid, UuidErr]:
+    result := rs(data) -> Result[Uuid, UuidErr] {
+        let bytes: [u8; 16] = data.try_into().map_err(|_| UuidErr::InvalidByteLength(data.len() as i64))?;
+        let [a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p] = bytes;
+        Ok(Uuid { high: u64::from_be_bytes([a,b,c,d,e,f,g,h]), low: u64::from_be_bytes([i,j,k,l,m,n,o,p]) })
+    }
+    return result?
+
+def!rs to_bytes(value Uuid) -> List[U8]:
+    return rs(value) -> List[U8] {
+        let mut bytes = Vec::with_capacity(16);
+        bytes.extend_from_slice(&value.high.to_be_bytes());
+        bytes.extend_from_slice(&value.low.to_be_bytes());
+        bytes
+    }
+
+def parse_value(source Str) -> Result[Uuid, UuidErr]:
+    bytes := parse(source)?
+    return from_bytes(bytes)?
+
+def format_value(value Uuid) -> Result[Str, UuidErr]:
+    bytes := to_bytes(value)
+    return format(bytes)?
+
+def nil() -> Uuid:
+    return Uuid(0,0)
+
+def max() -> Uuid:
+    return Uuid(18446744073709551615,18446744073709551615)
+
+def is_nil(value Uuid) -> Bool:
+    return value.high == 0 and value.low == 0
+
+def is_max(value Uuid) -> Bool:
+    return value.high == 18446744073709551615 and value.low == 18446744073709551615
+
+def compare(left Uuid, right Uuid) -> Int:
+    if left.high < right.high or (left.high == right.high and left.low < right.low):
+        return -1
+    if left.high > right.high or (left.high == right.high and left.low > right.low):
+        return 1
+    return 0
+
+# Raw four version bits, regardless of variant or standard assignments.
+def!rs version(value Uuid) -> U8:
+    return rs(value) -> U8 { ((value.high >> 12) & 15) as u8 }
+
+def variant(value Uuid) -> UuidVariant:
+    if (value.low >> 63) == 0:
+        return UuidVariant.Ncs
+    if (value.low >> 62) == 2:
+        return UuidVariant.Rfc9562
+    if (value.low >> 61) == 6:
+        return UuidVariant.Microsoft
+    return UuidVariant.Future

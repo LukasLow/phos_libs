@@ -1,0 +1,5 @@
+from .utf8_cursor import Utf8Cursor
+from .position import Position
+
+def utf8_position(state Utf8Cursor) -> Position:
+    return Position(byte_offset=state.byte_offset, line=state.line, column=state.column)

@@ -1,0 +1,9 @@
+def!rs read_u128_be(data List[U8], offset Int) -> Result[U128, Str]:
+    if offset < 0 or offset > len(data) - 16:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> U128 {
+        let start = offset as usize;
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&data[start..start + 16]);
+        u128::from_be_bytes(bytes)
+    }

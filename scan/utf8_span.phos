@@ -1,0 +1,34 @@
+from .position import Position
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_position import utf8_position
+from .utf8_peek import utf8_boundary, utf8_len
+from .utf8_starts_with import utf8_prefix_at
+
+type Utf8Span all:
+    begin Int
+    end Int
+
+# No substring materialization: span coordinates remain bound by caller contract.
+def utf8_span(source Str, state Utf8Cursor, origin Position) -> Result[Utf8Span, Utf8Err]:
+    if origin.line < 1 or origin.column < 1 or not utf8_boundary(source, origin.byte_offset):
+        return Err(Utf8Err.InvalidMark(Position(byte_offset=origin.byte_offset, line=origin.line, column=origin.column)))
+    current := utf8_position(state)
+    if current.line < 1 or current.column < 1 or current.byte_offset < origin.byte_offset or not utf8_boundary(source, current.byte_offset):
+        return Err(Utf8Err.InvalidSpan(origin.byte_offset, current.byte_offset))
+    return Utf8Span(begin=origin.byte_offset, end=current.byte_offset)
+
+# Explicit selected-range copy, not a borrowed Str return (not expressible).
+def!rs utf8_copy_span(source Str, span Utf8Span) -> Result[Str, Utf8Err]:
+    result := rs(source, span) -> Result[Str, Utf8Err] {
+        let bounds = usize::try_from(span.begin).ok().zip(usize::try_from(span.end).ok());
+        bounds.and_then(|(begin, end)| source.get(begin..end)).map(str::to_owned)
+            .ok_or(Utf8Err::InvalidSpan(span.begin, span.end))
+    }
+    return result?
+
+# Compare the checked view directly, without materializing a substring.
+def utf8_span_equals(source Str, span Utf8Span, expected Str) -> Result[Bool, Utf8Err]:
+    if span.begin > span.end or not utf8_boundary(source, span.begin) or not utf8_boundary(source, span.end):
+        return Err(Utf8Err.InvalidSpan(span.begin, span.end))
+    return span.end - span.begin == utf8_len(expected) and utf8_prefix_at(source, span.begin, expected)

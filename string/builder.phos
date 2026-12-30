@@ -1,0 +1,5 @@
+type Builder all:
+    data Str
+
+def builder() -> Builder:
+    return Builder(data="")

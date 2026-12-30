@@ -1,0 +1,164 @@
+from .base64_err import Base64Err
+from .base64_mode import Base64Mode
+from .base64_limit_err import Base64LimitErr
+
+def!rs base64_value(symbol Int, offset Int) -> Result[U8, Base64Err]:
+    value Int := 0
+    if symbol >= 65 and symbol <= 90:
+        value = symbol - 65
+    elseif symbol >= 97 and symbol <= 122:
+        value = symbol - 97 + 26
+    elseif symbol >= 48 and symbol <= 57:
+        value = symbol - 48 + 52
+    elseif symbol == 43:
+        value = 62
+    elseif symbol == 47:
+        value = 63
+    elseif symbol == 61:
+        return Err(Base64Err.InvalidPadding(offset))
+    else:
+        return Err(Base64Err.InvalidCharacter(offset))
+    return rs(value) -> U8 { value as u8 }
+
+def!rs encoded_byte(encoded Str, offset Int) -> Int:
+    return rs(encoded, offset) -> Int {
+        usize::try_from(offset).ok().and_then(|i| encoded.as_bytes().get(i))
+            .copied().map(i64::from).unwrap_or(-1)
+    }
+
+def!rs base64_decode(encoded Str) -> Result[List[U8], Base64Err]:
+    size := rs(encoded) -> Int { encoded.len() as i64 }
+    if size % 4 != 0:
+        return Err(Base64Err.InvalidLength)
+    capacity := (size // 4) * 3
+    reservation := rs(capacity) -> Result[List[U8], Base64Err] {
+        let size = usize::try_from(capacity).map_err(|_| Base64Err::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(|_| Base64Err::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    for group in 0..size // 4:
+        offset := group * 4
+        raw_first := encoded_byte(encoded, offset)
+        raw_second := encoded_byte(encoded, offset + 1)
+        raw_third := encoded_byte(encoded, offset + 2)
+        raw_fourth := encoded_byte(encoded, offset + 3)
+        first := base64_value(raw_first, offset)?
+        second := base64_value(raw_second, offset + 1)?
+        final_group := offset == size - 4
+        if raw_third == 61:
+            if not final_group or raw_fourth != 61:
+                return Err(Base64Err.InvalidPadding(offset + 2))
+            if (second & 15) != 0:
+                return Err(Base64Err.NonZeroRestBits(offset + 1))
+            output.append((first << 2) | (second >> 4))
+        else:
+            third := base64_value(raw_third, offset + 2)?
+            if raw_fourth == 61:
+                if not final_group:
+                    return Err(Base64Err.InvalidPadding(offset + 3))
+                if (third & 3) != 0:
+                    return Err(Base64Err.NonZeroRestBits(offset + 2))
+                output.append((first << 2) | (second >> 4))
+                output.append(((second & 15) << 4) | (third >> 2))
+            else:
+                fourth := base64_value(raw_fourth, offset + 3)?
+                output.append((first << 2) | (second >> 4))
+                output.append(((second & 15) << 4) | (third >> 2))
+                output.append(((third & 3) << 6) | fourth)
+    return output
+
+test "Kanonische Restbits":
+    good := base64_decode("Zg==") || []
+    assert len(good) == 1
+    invalid := base64_decode("Zh==") || []
+    assert len(invalid) == 0
+    invalid_two := base64_decode("Zm9=") || []
+    assert len(invalid_two) == 0
+
+def!rs limited_value(symbol Int, offset Int, url Bool) -> Result[U8, Base64LimitErr]:
+    value Int := 0
+    if symbol >= 65 and symbol <= 90:
+        value = symbol - 65
+    elseif symbol >= 97 and symbol <= 122:
+        value = symbol - 97 + 26
+    elseif symbol >= 48 and symbol <= 57:
+        value = symbol - 48 + 52
+    elseif (url and symbol == 45) or (not url and symbol == 43):
+        value = 62
+    elseif (url and symbol == 95) or (not url and symbol == 47):
+        value = 63
+    elseif symbol == 61:
+        return Err(Base64LimitErr.InvalidPadding(offset))
+    else:
+        return Err(Base64LimitErr.InvalidCharacter(offset))
+    return rs(value) -> U8 { value as u8 }
+
+def!rs base64_decode_limited(encoded Str, mode Base64Mode, max_bytes Int) -> Result[List[U8], Base64LimitErr]:
+    if max_bytes < 0:
+        return Err(Base64LimitErr.InvalidLimit(max_bytes))
+    url := false
+    padded := true
+    match mode:
+        Base64Mode.Standard:
+            url = false
+        Base64Mode.StandardRaw:
+            padded = false
+        Base64Mode.Url:
+            url = true
+        Base64Mode.UrlRaw:
+            url = true
+            padded = false
+    size := rs(encoded) -> Int { encoded.len() as i64 }
+    if (padded and size % 4 != 0) or (not padded and size % 4 == 1):
+        return Err(Base64LimitErr.InvalidLength(size))
+    symbols := size
+    if padded and size > 0:
+        if encoded_byte(encoded, size - 1) == 61:
+            symbols -= 1
+            if encoded_byte(encoded, size - 2) == 61:
+                symbols -= 1
+    # The canonical symbol count determines the exact decoded length.
+    tail := symbols % 4
+    capacity := (symbols // 4) * 3
+    if tail > 0:
+        capacity += tail - 1
+    if capacity > max_bytes:
+        return Err(Base64LimitErr.OutputLimitExceeded(max_bytes))
+    reservation := rs(capacity) -> Result[List[U8], Base64LimitErr] {
+        let capacity = usize::try_from(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    offset := 0
+    while offset < symbols:
+        left := symbols - offset
+        first := limited_value(encoded_byte(encoded, offset), offset, url)?
+        if left < 2:
+            return Err(Base64LimitErr.InvalidLength(symbols))
+        second := limited_value(encoded_byte(encoded, offset + 1), offset + 1, url)?
+        if left == 2:
+            if (second & 15) != 0:
+                return Err(Base64LimitErr.NonZeroRestBits(offset + 1))
+            output.append((first << 2) | (second >> 4))
+            offset = symbols
+        else:
+            third := limited_value(encoded_byte(encoded, offset + 2), offset + 2, url)?
+            if left == 3:
+                if (third & 3) != 0:
+                    return Err(Base64LimitErr.NonZeroRestBits(offset + 2))
+                output.append((first << 2) | (second >> 4))
+                output.append(((second & 15) << 4) | (third >> 2))
+                offset = symbols
+            else:
+                fourth := limited_value(encoded_byte(encoded, offset + 3), offset + 3, url)?
+                output.append((first << 2) | (second >> 4))
+                output.append(((second & 15) << 4) | (third >> 2))
+                output.append(((third & 3) << 6) | fourth)
+                offset += 4
+    return output

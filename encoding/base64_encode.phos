@@ -1,0 +1,179 @@
+from .base64_err import Base64Err
+from .base64_mode import Base64Mode
+from .base64_limit_err import Base64LimitErr
+
+def base64_symbol(value U8) -> U8:
+    if value < 26:
+        return value + 65
+    if value < 52:
+        return value - 26 + 97
+    if value < 62:
+        return value - 52 + 48
+    if value == 62:
+        return 43
+    return 47
+
+# Der fertige ASCII-Puffer wird ohne Kopie zum String.
+def!rs encoded_ascii(data List[U8]!take) -> Result[Str, Base64Err]:
+    result := rs(data) -> Result[Str, Base64Err] {
+        String::from_utf8(data)
+            .map_err(|error| Base64Err::InvalidCharacter(error.utf8_error().valid_up_to() as i64))
+    }
+    return result?
+
+api def base64_encode:
+    version "0.1.0"
+    docs:
+        summary "Kodiert Bytes als Base64 mit Standardalphabet und Füllzeichen."
+    input:
+        data Slice[U8]
+    output Str
+    errors Base64Err
+    permission:
+        ffi:rs
+    test "Ein Byte mit zwei Füllzeichen":
+        data List[U8] := [77]
+        encoded := base64_encode(data) || "failed"
+        assert encoded == "TQ=="
+
+def!rs base64_encode(data Slice[U8]) -> Result[Str, Base64Err]:
+    size := len(data)
+    groups := size // 3
+    if size % 3 != 0:
+        groups += 1
+    if groups > 9223372036854775807 // 4:
+        return Err(Base64Err.Capacity)
+    capacity := groups * 4
+    reservation := rs(capacity) -> Result[List[U8], Base64Err] {
+        let size = usize::try_from(capacity).map_err(|_| Base64Err::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(|_| Base64Err::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    padding U8 := 61
+    for group in 0..groups:
+        offset := group * 3
+        if offset in 0..len(data):
+            first := data[offset]
+            second U8 := 0
+            third U8 := 0
+            second_offset := offset + 1
+            third_offset := offset + 2
+            left := size - offset
+            if second_offset in 0..len(data):
+                second = data[second_offset]
+            if third_offset in 0..len(data):
+                third = data[third_offset]
+            output.append(base64_symbol(first >> 2))
+            output.append(base64_symbol(((first & 3) << 4) | (second >> 4)))
+            if left > 1:
+                output.append(base64_symbol(((second & 15) << 2) | (third >> 6)))
+            else:
+                output.append(padding)
+            if left > 2:
+                output.append(base64_symbol(third & 63))
+            else:
+                output.append(padding)
+        else:
+            return Err(Base64Err.InvalidLength)
+    return encoded_ascii(output!take)?
+
+test "RFC-4648-Blockgrenzen":
+    empty List[U8] := []
+    first := base64_encode(empty) || "error"
+    assert first == ""
+    data List[U8] := [102]
+    second := base64_encode(data) || "error"
+    assert second == "Zg=="
+    data.append(111)
+    third := base64_encode(data) || "error"
+    assert third == "Zm8="
+    data.append(111)
+    fourth := base64_encode(data) || "error"
+    assert fourth == "Zm9v"
+
+def limited_symbol(value U8, url Bool) -> U8:
+    if url and value == 62:
+        return 45
+    if url and value == 63:
+        return 95
+    return base64_symbol(value)
+
+def!rs base64_encode_limited(data Slice[U8], mode Base64Mode, max_bytes Int) -> Result[Str, Base64LimitErr]:
+    if max_bytes < 0:
+        return Err(Base64LimitErr.InvalidLimit(max_bytes))
+    url := false
+    padded := true
+    match mode:
+        Base64Mode.Standard:
+            url = false
+        Base64Mode.StandardRaw:
+            padded = false
+        Base64Mode.Url:
+            url = true
+        Base64Mode.UrlRaw:
+            url = true
+            padded = false
+    size := len(data)
+    full := size // 3
+    rest := size % 3
+    tail := 0
+    if rest != 0:
+        if padded:
+            tail = 4
+        else:
+            tail = rest + 1
+    # Compare before multiplication and addition; never allocate over cap.
+    if tail > max_bytes or full > (max_bytes - tail) // 4:
+        return Err(Base64LimitErr.OutputLimitExceeded(max_bytes))
+    capacity := full * 4 + tail
+    reservation := rs(capacity) -> Result[List[U8], Base64LimitErr] {
+        let capacity = usize::try_from(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(capacity).map_err(|_| Base64LimitErr::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    offset := 0
+    while offset < size:
+        left := size - offset
+        first U8 := 0
+        if offset in 0..len(data):
+            first = data[offset]
+        else:
+            return Err(Base64LimitErr.InvalidLength(offset))
+        second U8 := 0
+        third U8 := 0
+        if left > 1:
+            second_offset := offset + 1
+            if second_offset in 0..len(data):
+                second = data[second_offset]
+            else:
+                return Err(Base64LimitErr.InvalidLength(second_offset))
+        if left > 2:
+            third_offset := offset + 2
+            if third_offset in 0..len(data):
+                third = data[third_offset]
+            else:
+                return Err(Base64LimitErr.InvalidLength(third_offset))
+        output.append(limited_symbol(first >> 2, url))
+        output.append(limited_symbol(((first & 3) << 4) | (second >> 4), url))
+        if left > 1:
+            output.append(limited_symbol(((second & 15) << 2) | (third >> 6), url))
+        elseif padded:
+            output.append(61)
+        if left > 2:
+            output.append(limited_symbol(third & 63, url))
+        elseif padded:
+            output.append(61)
+        if left < 3:
+            offset = size
+        else:
+            offset += 3
+    encoded := rs(output) -> Result[Str, Base64LimitErr] {
+        String::from_utf8(output).map_err(|error| Base64LimitErr::InvalidCharacter(error.utf8_error().valid_up_to() as i64))
+    }
+    return encoded?

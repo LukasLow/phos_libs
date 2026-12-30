@@ -1,0 +1,9 @@
+type BitWriter all:
+    data List[U8]
+    msb_first Bool
+    partial U8
+    used Int
+
+def bit_writer(msb_first Bool) -> BitWriter:
+    empty List[U8] := []
+    return BitWriter(data=empty!take, msb_first=msb_first, partial=0, used=0)

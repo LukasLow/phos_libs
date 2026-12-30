@@ -1,0 +1,97 @@
+from .stream_state import EncodingDecoder, EncodingStreamErr, EncodingStreamStep, quantum, valid_tail
+from .base64_decode import limited_value
+from .base32_decode import base32_value
+
+def!rs stream_value(state EncodingDecoder, item U8) -> Result[U64, EncodingStreamErr]:
+    raw := rs(item) -> Int { i64::from(item) }
+    if state.width == 6:
+        result := limited_value(raw, state.offset, state.alternate)
+        match result!take:
+            Ok(value):
+                return rs(value) -> U64 { u64::from(value) }
+            Err(_cause):
+                return Err(EncodingStreamErr.InvalidCharacter(state.offset))
+    else:
+        result := base32_value(raw, state.offset, state.alternate)
+        match result!take:
+            Ok(value):
+                return value
+            Err(_cause):
+                return Err(EncodingStreamErr.InvalidCharacter(state.offset))
+
+def decoder_valid(state EncodingDecoder) -> Bool:
+    if (state.width != 5 and state.width != 6) or state.used < 0 or state.used >= 8 or state.total < 0 or state.total > state.limit or state.offset < 0 or state.group < 0 or state.group >= quantum(state.width) or state.pads < 0 or state.pads > quantum(state.width) - state.group:
+        return false
+    one U64 := 1
+    return state.accumulator < (one << state.used)
+
+def!rs decoder_update(state EncodingDecoder!mut, data Slice[U8], destination Slice[U8]!mut) -> EncodingStreamStep:
+    consumed := 0
+    written := 0
+    one U64 := 1
+    if not decoder_valid(state) or state.failed or state.finished:
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidState)
+    while true:
+        item U8 := 0
+        if consumed in 0..len(data):
+            item = data[consumed]
+        else:
+            break
+        if state.offset == 9223372036854775807:
+            state.failed = true
+            return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.Overflow)
+        if item == 61:
+            if not state.padded or not valid_tail(state.width, state.group) or state.pads >= quantum(state.width) - state.group:
+                state.failed = true
+                return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.InvalidPadding(state.offset))
+            if state.accumulator != 0:
+                state.failed = true
+                return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.NonZeroRestBits(state.offset - 1))
+            state.pads += 1
+        else:
+            if state.pads != 0:
+                state.failed = true
+                return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.InvalidPadding(state.offset - state.pads))
+            if state.used + state.width >= 8 and written >= len(destination):
+                break
+            result := stream_value(state, item)
+            match result!take:
+                Err(cause):
+                    state.failed = true
+                    return EncodingStreamStep.Failed(consumed, written, cause!take)
+                Ok(value):
+                    if state.used + state.width >= 8 and state.total == state.limit:
+                        state.failed = true
+                        return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.OutputLimitExceeded(state.limit))
+                    state.accumulator = (state.accumulator << state.width) | value
+                    state.used += state.width
+                    if state.used >= 8:
+                        state.used -= 8
+                        item_out := rs(state) -> U8 { ((state.accumulator >> state.used) & 255) as u8 }
+                        if written in 0..len(destination):
+                            destination[written] = item_out
+                        written += 1
+                        state.total += 1
+                    state.accumulator = state.accumulator & ((one << state.used) - one)
+                    state.group = (state.group + 1) % quantum(state.width)
+        consumed += 1
+        state.offset += 1
+    return EncodingStreamStep.Progress(consumed, written)
+
+def decoder_finish(state EncodingDecoder!mut) -> EncodingStreamStep:
+    if not decoder_valid(state) or state.failed:
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidState)
+    if state.finished:
+        return EncodingStreamStep.Finished(0)
+    if state.padded:
+        if (state.pads == 0 and state.group != 0) or (state.pads != 0 and state.pads != quantum(state.width) - state.group):
+            state.failed = true
+            return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidLength(state.offset))
+    elseif state.group != 0 and not valid_tail(state.width, state.group):
+        state.failed = true
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidLength(state.offset))
+    if state.accumulator != 0:
+        state.failed = true
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.NonZeroRestBits(state.offset - 1))
+    state.finished = true
+    return EncodingStreamStep.Finished(0)

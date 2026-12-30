@@ -1,0 +1,7 @@
+from .position import Position
+from .utf8_err import Utf8Err
+
+type Utf8TokenErr one:
+    from Utf8Err
+    InvalidLimit(limit Int)
+    LimitExceeded(position Position, limit Int)

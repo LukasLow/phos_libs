@@ -1,0 +1,18 @@
+api def len[Item]:
+    version "0.1.0"
+    docs:
+        summary "Gibt die Anzahl der Elemente zurück."
+    input:
+        items List[Item]
+    output Int
+    errors None
+    permission:
+        ffi:rs
+    test "Länge vor und nach dem Anhängen":
+        items List[Int] := []
+        assert len(items) == 0
+        items.append(7)
+        assert len(items) == 1
+
+def!rs len[Item](items List[Item]) -> Int:
+    return rs(items) -> Int { items.len() as i64 }

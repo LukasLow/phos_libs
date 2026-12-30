@@ -1,0 +1,6 @@
+type Buffer all:
+    data List[U8]
+
+def buffer() -> Buffer:
+    empty List[U8] := []
+    return Buffer(data=empty!take)

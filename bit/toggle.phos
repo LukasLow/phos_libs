@@ -1,0 +1,6 @@
+def toggle(value U64, position Int) -> Result[U64, Str]:
+    if position < 0 or position >= 64:
+        return Err("Bitposition außerhalb des Worts")
+    one U64 := 1
+    single := one << position
+    return value ^ single

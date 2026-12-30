@@ -1,0 +1,64 @@
+from .access import _at
+from .properties import properties
+from .decode import decode
+
+def boundaries(value Str) -> List[Int]:
+    points := decode(value)
+    positions List[Int] := []
+    previous := 0
+    regional := 0
+    pictographic := false
+    after_joiner := false
+    consonant := false
+    linked := false
+    offset := 0
+    for index in 0..len(points):
+        point := _at(points, index)
+        flags := properties(point)
+        current := flags & 15
+        indic := flags & 96
+        boundary := true
+        if index > 0:
+            if previous == 1 and current == 2:
+                boundary = false
+            else:
+                control := (previous >= 1 and previous <= 3) or (current >= 1 and current <= 3)
+                if not control:
+                    # GB6–GB8: Hangul. GB9–GB9b: Extend, ZWJ, SpacingMark, Prepend.
+                    if previous == 9 and (current == 9 or current == 10 or current == 12 or current == 13):
+                        boundary = false
+                    if (previous == 12 or previous == 10) and (current == 10 or current == 11):
+                        boundary = false
+                    if (previous == 13 or previous == 11) and current == 11:
+                        boundary = false
+                    if current == 4 or current == 5 or current == 8 or previous == 7:
+                        boundary = false
+                    if indic == 32 and linked:
+                        boundary = false
+                    if after_joiner and (flags & 16) != 0:
+                        boundary = false
+                    if current == 6 and regional % 2 == 1:
+                        boundary = false
+        if boundary:
+            positions.append(offset)
+        if current == 6:
+            regional += 1
+        else:
+            regional = 0
+        after_joiner = pictographic and current == 5
+        if current != 4:
+            pictographic = (flags & 16) != 0
+        if indic == 96:
+            linked = consonant
+        if indic == 32 or indic == 0:
+            consonant = indic == 32
+            linked = false
+        previous = current
+        offset += 1
+        if point >= 128:
+            offset += 1
+        if point >= 2048:
+            offset += 1
+        if point >= 65536:
+            offset += 1
+    return positions

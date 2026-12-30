@@ -1,0 +1,13 @@
+from .access import _at
+from .decode import decode
+from .encode import encode
+
+def ascii_lower(value Str) -> Str:
+    points := decode(value)
+    output List[Int] := []
+    for index in 0..len(points):
+        point := _at(points, index)
+        if point >= 65 and point <= 90:
+            point += 32
+        output.append(point)
+    return encode(output)

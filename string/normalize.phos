@@ -1,0 +1,44 @@
+from .access import _at
+from .expand import expand
+from .canonical_order import canonical_order
+from .compose_pair import compose_pair
+from .encode import encode
+from .properties import properties
+
+def normalize(value Str, compatibility Bool, compose Bool) -> Str:
+    data := 1
+    if compatibility:
+        data = 2
+    expanded := expand(value, data)
+    ordered := canonical_order(expanded)
+    if not compose:
+        return encode(ordered)
+    output List[Int] := []
+    marks List[Int] := []
+    starter := -1
+    last_class := 0
+    for ordered_index in 0..len(ordered):
+        current := _at(ordered, ordered_index)
+        category := properties(current) >> 10
+        combined := -1
+        if starter >= 0 and (last_class == 0 or last_class < category):
+            combined = compose_pair(starter, current)
+        if combined >= 0:
+            starter = combined
+        else:
+            if category == 0:
+                if starter >= 0:
+                    output.append(starter)
+                if len(marks) > 0:
+                    for mark_index in 0..len(marks):
+                        output.append(_at(marks, mark_index))
+                    marks = []
+                starter = current
+            else:
+                marks.append(current)
+            last_class = category
+    if starter >= 0:
+        output.append(starter)
+    for output_index in 0..len(marks):
+        output.append(_at(marks, output_index))
+    return encode(output)

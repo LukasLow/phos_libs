@@ -1,0 +1,4 @@
+# Für zusammengesetzte Indizes, deren Bereich der Aufrufer geprüft hat.
+# Rust prüft die Grenze beim Zugriff noch einmal.
+def!rs _at[Item Clone](items List[Item], index Int) -> Item:
+    return rs(items, index) -> Item { items[index as usize].clone() }

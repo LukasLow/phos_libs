@@ -1,0 +1,29 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_position import utf8_position
+from .utf8_peek import utf8_peek
+
+def utf8_next(source Str, state Utf8Cursor!mut) -> Result[U32, Utf8Err]:
+    point := utf8_peek(source, state)?
+    return utf8_step(state!mut, point)?
+
+# Internal: caller already decoded this scalar at the cursor boundary.
+def utf8_step(state Utf8Cursor!mut, point U32) -> Result[U32, Utf8Err]:
+    width := 1
+    if point >= 65536:
+        width = 4
+    elseif point >= 2048:
+        width = 3
+    elseif point >= 128:
+        width = 2
+    ceiling := 9223372036854775807
+    # The decoded scalar ends within source, so offset + width <= len(source).
+    if (point == 10 and state.line == ceiling) or (point != 10 and state.column == ceiling):
+        return Err(Utf8Err.PositionOverflow(utf8_position(state)))
+    state.byte_offset += width
+    if point == 10:
+        state.line += 1
+        state.column = 1
+    else:
+        state.column += 1
+    return point

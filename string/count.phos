@@ -1,0 +1,4 @@
+def!rs count(value Str, pattern Str) -> Result[Int, Str]:
+    if pattern == "":
+        return Err("Leeres Muster")
+    return rs(value, pattern) -> Int { value.matches(pattern.as_str()).count() as i64 }

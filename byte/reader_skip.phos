@@ -1,0 +1,7 @@
+from .reader import Reader
+
+def reader_skip(state Reader!mut, count Int) -> Result[None, Str]:
+    if state.offset < 0 or count < 0 or count > len(state.data) - state.offset:
+        return Err("Ungültige Länge oder zu wenig Daten")
+    state.offset += count
+    return None

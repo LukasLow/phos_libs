@@ -1,0 +1,2 @@
+def!rs append[Item](items List[Item]!mut, value Item!take):
+    rs(items, value) { items.push(value) }

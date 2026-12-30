@@ -1,0 +1,32 @@
+from .access import _at
+from .properties import properties
+
+def canonical_order(points List[Int]) -> List[Int]:
+    classes List[Int] := []
+    for index in 0..len(points):
+        classes.append(properties(_at(points, index)) >> 10)
+    ordered List[Int] := []
+    begin := 0
+    while begin < len(points):
+        category := _at(classes, begin)
+        if category == 0:
+            ordered.append(_at(points, begin))
+            begin += 1
+        else:
+            end := begin + 1
+            while end < len(points) and _at(classes, end) != 0:
+                other := _at(classes, end)
+                if other < category:
+                    category = other
+                end += 1
+            while category < 256:
+                following := 256
+                for segment_index in begin..end:
+                    segment_class := _at(classes, segment_index)
+                    if segment_class == category:
+                        ordered.append(_at(points, segment_index))
+                    if segment_class > category and segment_class < following:
+                        following = segment_class
+                category = following
+            begin = end
+    return ordered

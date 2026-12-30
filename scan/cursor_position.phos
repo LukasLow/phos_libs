@@ -1,0 +1,5 @@
+from .cursor import Cursor
+from .position import Position
+
+def cursor_position(state Cursor) -> Position:
+    return Position(byte_offset=state.byte_offset, line=state.line, column=state.column)

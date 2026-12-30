@@ -1,0 +1,4 @@
+from .normalize import normalize
+
+def nfc(value Str) -> Str:
+    return normalize(value, false, true)

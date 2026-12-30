@@ -1,0 +1,8 @@
+from .bit_writer import BitWriter
+
+def!rs bit_writer_finish(state BitWriter!mut) -> List[U8]:
+    if state.used > 0:
+        state.data.append(state.partial)
+    state.used = 0
+    state.partial = 0
+    return rs(state) -> List[U8] { std::mem::take(&mut state.data) }

@@ -1,0 +1,67 @@
+from .base32_mode import Base32Mode
+from .base32_limit_err import Base32LimitErr
+
+def base32_symbol(value U8, hex Bool) -> U8:
+    if hex:
+        if value < 10:
+            return value + 48
+        return value - 10 + 65
+    if value < 26:
+        return value + 65
+    return value - 26 + 50
+
+def!rs base32_encode_limited(data Slice[U8], mode Base32Mode, max_bytes Int) -> Result[Str, Base32LimitErr]:
+    if max_bytes < 0:
+        return Err(Base32LimitErr.InvalidLimit(max_bytes))
+    hex := false
+    padded := true
+    match mode:
+        Base32Mode.Standard:
+            hex = false
+        Base32Mode.StandardRaw:
+            padded = false
+        Base32Mode.Hex:
+            hex = true
+        Base32Mode.HexRaw:
+            hex = true
+            padded = false
+    size := len(data)
+    full := size // 5
+    rest := size % 5
+    tail := (rest * 8 + 4) // 5
+    if padded and rest != 0:
+        tail = 8
+    if tail > max_bytes or full > (max_bytes - tail) // 8:
+        return Err(Base32LimitErr.OutputLimitExceeded(max_bytes))
+    capacity := full * 8 + tail
+    reservation := rs(capacity) -> Result[List[U8], Base32LimitErr] {
+        let capacity = usize::try_from(capacity).map_err(|_| Base32LimitErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(capacity).map_err(|_| Base32LimitErr::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    accumulator U64 := 0
+    used := 0
+    one U64 := 1
+    for index in 0..len(data):
+        if index in 0..len(data):
+            item := data[index]
+            wide := rs(item) -> U64 { u64::from(item) }
+            accumulator = (accumulator << 8) | wide
+            used += 8
+            while used >= 5:
+                used -= 5
+                symbol := rs(accumulator, used) -> U8 { ((accumulator >> used) & 31) as u8 }
+                output.append(base32_symbol(symbol, hex))
+            accumulator = accumulator & ((one << used) - one)
+    if used != 0:
+        symbol := rs(accumulator, used) -> U8 { ((accumulator << (5 - used)) & 31) as u8 }
+        output.append(base32_symbol(symbol, hex))
+    while len(output) < capacity:
+        output.append(61)
+    encoded := rs(output) -> Result[Str, Base32LimitErr] {
+        String::from_utf8(output).map_err(|error| Base32LimitErr::InvalidCharacter(error.utf8_error().valid_up_to() as i64))
+    }
+    return encoded?

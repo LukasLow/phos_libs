@@ -1,0 +1,42 @@
+from .uuid_err import UuidErr
+from .uuid_value import Uuid, UuidVariant, from_bytes, version, variant
+
+# No time or entropy provider is invoked. Every supplied bit is caller
+# data; only RFC version/variant masks are applied.
+type UuidBuildErr one:
+    from UuidErr
+    InvalidTimestamp(millis Int)
+    NotV7
+
+def masked_uuid(value Uuid, version_bits U64) -> Uuid:
+    high := (value.high & 18446744073709490175) | (version_bits << 12)
+    low := (value.low & 4611686018427387903) | 9223372036854775808
+    return Uuid(high,low)
+
+def v4_from_bytes(data Slice[U8]) -> Result[Uuid, UuidBuildErr]:
+    value := from_bytes(data)?
+    return masked_uuid(value,4)
+
+# RFC 9562 v7: unsigned Unix milliseconds in 48 bits and ten supplied
+# bytes occupying octets 6..15 before setting the six control bits.
+def!rs v7_from_bytes(unix_ms Int, data Slice[U8]) -> Result[Uuid, UuidBuildErr]:
+    if unix_ms < 0 or unix_ms > 281474976710655:
+        return Err(UuidBuildErr.InvalidTimestamp(unix_ms))
+    result := rs(unix_ms, data) -> Result[Uuid, UuidBuildErr] {
+        let tail: [u8;10] = data.try_into().map_err(|_| UuidBuildErr::UuidErr(UuidErr::InvalidByteLength(data.len() as i64)))?;
+        let [a,b,c,d,e,f,g,h,i,j] = tail;
+        let high = ((unix_ms as u64) << 16) | u64::from(u16::from_be_bytes([a,b]));
+        let low = u64::from_be_bytes([c,d,e,f,g,h,i,j]);
+        Ok(Uuid { high, low })
+    }
+    value := result?
+    return masked_uuid(value,7)
+
+# Timestamp is meaningful only on the RFC variant and version 7.
+def!rs v7_timestamp(value Uuid) -> Result[Int, UuidBuildErr]:
+    if version(value) != 7:
+        return Err(UuidBuildErr.NotV7)
+    if variant(value) != UuidVariant.Rfc9562:
+        return Err(UuidBuildErr.NotV7)
+    millis := rs(value) -> Int { (value.high >> 16) as i64 }
+    return millis

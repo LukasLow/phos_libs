@@ -1,0 +1,8 @@
+from .encoding_size_err import EncodingSizeErr
+from .base32_limit_err import Base32LimitErr
+
+type Base32IntoErr one:
+    from EncodingSizeErr
+    from Base32LimitErr
+    DestinationTooSmall(required Int, available Int)
+    Invariant

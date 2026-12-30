@@ -1,0 +1,2 @@
+def!rs decode(value Str) -> List[Int]:
+    return rs(value) -> List[Int] { value.chars().map(|ch| ch as i64).collect() }

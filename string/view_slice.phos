@@ -1,0 +1,10 @@
+from .access import _at
+from .view import View
+
+def view_slice(state View, begin Int, end Int) -> Result[View, Str]:
+    if begin < 0 or end < begin or end > len(state.data):
+        return Err("Ungültiger Bereich")
+    owned List[U8] := []
+    for index in begin..end:
+        owned.append(_at(state.data, index))
+    return View(data=owned!take)

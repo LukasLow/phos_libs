@@ -1,0 +1,2 @@
+def!rs ends_with(value Str, pattern Str) -> Bool:
+    return rs(value, pattern) -> Bool { value.ends_with(pattern.as_str()) }

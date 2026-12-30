@@ -1,0 +1,4 @@
+from .ratio import Rational, RationalErr, ratio
+
+def normalize(value Rational) -> Result[Rational, RationalErr]:
+    return ratio(value.numerator, value.denominator)?

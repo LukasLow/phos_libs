@@ -1,0 +1,21 @@
+from .bit_writer import BitWriter
+
+def!rs bit_writer_write(state BitWriter!mut, value U64, width Int) -> Result[None, Str]:
+    if width < 0 or width > 64 or state.used < 0 or state.used > 7:
+        return Err("Ungültige Bitbreite")
+    if width < 64 and (value >> width) != 0:
+        return Err("Wert passt nicht in das Bitfeld")
+    for index in 0..width:
+        shift Int := index
+        target := state.used
+        if state.msb_first:
+            shift = width - 1 - index
+            target = 7 - target
+        bit := rs(value, shift, target) -> U8 { (((value >> shift) & 1) << target) as u8 }
+        state.partial = state.partial | bit
+        state.used += 1
+        if state.used == 8:
+            state.data.append(state.partial)
+            state.partial = 0
+            state.used = 0
+    return None

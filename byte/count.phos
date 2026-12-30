@@ -1,0 +1,33 @@
+from .matches_at import matches_at
+
+def!rs count(data List[U8], pattern List[U8]) -> Result[Int, Str]:
+    if len(pattern) == 0:
+        return Err("Leeres Muster")
+    if len(pattern) == 1:
+        return rs(data, pattern) -> Int {
+            let needle = pattern[0];
+            const WIDTH: usize = 16;
+            let (blocks, tail) = data.as_chunks::<WIDTH>();
+            let mut total = 0i64;
+            // Höchstens 255 Blöcke mit je einem Treffer pro Zähler. Damit
+            // greift die Sättigung nie und die Addition lässt sich vektorisieren.
+            for batch in blocks.chunks(usize::from(u8::MAX)) {
+                let mut counts = [0u8; WIDTH];
+                for block in batch {
+                    for (count, &byte) in counts.iter_mut().zip(block) {
+                        *count = count.saturating_add(u8::from(byte == needle));
+                    }
+                }
+                total += counts.iter().map(|&n| i64::from(n)).sum::<i64>();
+            }
+            total + tail.iter().filter(|&&byte| byte == needle).count() as i64
+        }
+    offset := 0
+    total := 0
+    while offset <= len(data) - len(pattern):
+        if matches_at(data, pattern, offset):
+            total += 1
+            offset += len(pattern)
+        else:
+            offset += 1
+    return total

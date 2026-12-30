@@ -1,0 +1,20 @@
+from .access import _at
+from .decode import decode
+from .properties import properties
+from .encode import encode
+
+def words(value Str) -> List[Str]:
+    points := decode(value)
+    output List[Str] := []
+    word List[Int] := []
+    for index in 0..len(points):
+        point := _at(points, index)
+        if (properties(point) & 512) != 0:
+            if len(word) > 0:
+                output.append(encode(word))
+                word = []
+        else:
+            word.append(point)
+    if len(word) > 0:
+        output.append(encode(word))
+    return output

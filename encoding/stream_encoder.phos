@@ -1,0 +1,84 @@
+from .stream_state import EncodingEncoder, EncodingStreamErr, EncodingStreamStep, quantum
+from .base64_encode import limited_symbol
+from .base32_encode import base32_symbol
+
+def!rs encoder_symbol(state EncodingEncoder, padded_tail Bool) -> U8:
+    shift := state.used - state.width
+    if padded_tail:
+        shift = state.width - state.used
+        value := rs(state, shift) -> U8 { (state.accumulator << shift) as u8 }
+        if state.width == 6:
+            return limited_symbol(value, state.alternate)
+        return base32_symbol(value, state.alternate)
+    value := rs(state, shift) -> U8 { ((state.accumulator >> shift) & ((1u64 << state.width) - 1)) as u8 }
+    if state.width == 6:
+        return limited_symbol(value, state.alternate)
+    return base32_symbol(value, state.alternate)
+
+def encoder_valid(state EncodingEncoder) -> Bool:
+    if (state.width != 5 and state.width != 6) or state.used < 0 or state.used > 13 or state.total < 0 or state.total > state.limit:
+        return false
+    one U64 := 1
+    return state.accumulator < (one << state.used)
+
+def!rs encoder_update(state EncodingEncoder!mut, data Slice[U8], destination Slice[U8]!mut) -> EncodingStreamStep:
+    consumed := 0
+    written := 0
+    one U64 := 1
+    if not encoder_valid(state) or state.failed or state.finishing or state.finished:
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidState)
+    while true:
+        if state.used >= state.width:
+            if written >= len(destination):
+                break
+            if state.total == state.limit:
+                state.failed = true
+                return EncodingStreamStep.Failed(consumed, written, EncodingStreamErr.OutputLimitExceeded(state.limit))
+            glyph := encoder_symbol(state, false)
+            if written in 0..len(destination):
+                destination[written] = glyph
+            written += 1
+            state.total += 1
+            state.used -= state.width
+            state.accumulator = state.accumulator & ((one << state.used) - one)
+        elseif consumed in 0..len(data):
+            item := data[consumed]
+            wide := rs(item) -> U64 { u64::from(item) }
+            state.accumulator = (state.accumulator << 8) | wide
+            state.used += 8
+            consumed += 1
+        else:
+            break
+    return EncodingStreamStep.Progress(consumed, written)
+
+def encoder_finish(state EncodingEncoder!mut, destination Slice[U8]!mut) -> EncodingStreamStep:
+    written := 0
+    one U64 := 1
+    if not encoder_valid(state) or state.failed:
+        return EncodingStreamStep.Failed(0, 0, EncodingStreamErr.InvalidState)
+    if state.finished:
+        return EncodingStreamStep.Finished(0)
+    state.finishing = true
+    while true:
+        if state.used == 0 and (not state.padded or state.total % quantum(state.width) == 0):
+            state.finished = true
+            return EncodingStreamStep.Finished(written)
+        if written >= len(destination):
+            return EncodingStreamStep.Progress(0, written)
+        if state.total == state.limit:
+            state.failed = true
+            return EncodingStreamStep.Failed(0, written, EncodingStreamErr.OutputLimitExceeded(state.limit))
+        glyph U8 := 61
+        if state.used >= state.width:
+            glyph = encoder_symbol(state, false)
+            state.used -= state.width
+            state.accumulator = state.accumulator & ((one << state.used) - one)
+        elseif state.used > 0:
+            glyph = encoder_symbol(state, true)
+            state.used = 0
+            state.accumulator = 0
+        if written in 0..len(destination):
+            destination[written] = glyph
+        written += 1
+        state.total += 1
+    return EncodingStreamStep.Progress(0, written)

@@ -1,0 +1,19 @@
+from .table import HandleMap
+
+from .dynamic16 import dynamic16
+
+api def size[Item, Word]:
+    version "0.1.0"
+    docs:
+        summary "Zählt die belegten Plätze der Handle-Tabelle."
+    input:
+        table HandleMap[Item, Word]
+    output Int
+    errors None
+    permission None
+    test "Neue Handle-Tabelle":
+        table HandleMap[Int, U16] := dynamic16()
+        assert size(table) == 0
+
+def size[Item, Word](table HandleMap[Item, Word]) -> Int:
+    return table.count

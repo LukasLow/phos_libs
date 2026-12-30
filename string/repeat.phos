@@ -1,0 +1,18 @@
+from .byte_len import byte_len
+
+def!rs repeat(value Str, amount Int) -> Result[Str, Str]:
+    if amount < 0:
+        return Err("Negative Anzahl")
+    if amount == 0 or value == "":
+        return ""
+    if amount > 9223372036854775807 // byte_len(value):
+        return Err("Text zu groß")
+    size := byte_len(value) * amount
+    result := rs(value, amount, size) -> Result[Str, Str] {
+        let capacity = usize::try_from(size).map_err(|_| "Text zu groß".to_owned())?;
+        let mut output = String::new();
+        output.try_reserve_exact(capacity).map_err(|_| "Text zu groß".to_owned())?;
+        for _ in 0..amount { output.push_str(value); }
+        Ok(output)
+    }
+    return result?

@@ -1,0 +1,11 @@
+# Remove every element; retains allocation, does not copy values.
+def clear[Item](items List[Item]!mut):
+    items.clear()
+
+test "Liste leeren":
+    data List[Int] := [1, 2]
+    clear(data!mut)
+    clear(data!mut)
+    assert len(data) == 0
+    data.append(3)
+    assert data == [3]

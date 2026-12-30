@@ -1,0 +1,22 @@
+# None means success; Some(value) returns the rejected owned input unchanged.
+# A position equal to len is valid. Negative/too-large positions never mutate.
+def!rs insert[Item](items List[Item]!mut, index Int, value Item!take) -> Item?:
+    return rs(items, index, value) -> Item? {
+        match usize::try_from(index) {
+            Ok(position) if position <= items.len() => {
+                items.insert(position, value);
+                None
+            }
+            _ => Some(value),
+        }
+    }
+
+test "Geprüftes Einfügen":
+    data List[Int] := [2]
+    first_rejected := insert(data!mut, 0, 1)
+    end_rejected := insert(data!mut, 2, 3)
+    bad := insert(data!mut, -1, 9) || -1
+    assert first_rejected == None
+    assert end_rejected == None
+    assert bad == 9
+    assert data == [1, 2, 3]

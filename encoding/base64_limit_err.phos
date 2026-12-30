@@ -1,0 +1,9 @@
+# Positionen zählen UTF-8-Bytes des Eingabetexts ab null.
+type Base64LimitErr one:
+    InvalidLimit(limit Int)
+    InvalidLength(byte_offset Int)
+    InvalidCharacter(byte_offset Int)
+    InvalidPadding(byte_offset Int)
+    NonZeroRestBits(byte_offset Int)
+    OutputLimitExceeded(limit Int)
+    Capacity

@@ -1,0 +1,5 @@
+from .boundaries import boundaries
+
+def grapheme_count(value Str) -> Int:
+    positions := boundaries(value)
+    return len(positions)

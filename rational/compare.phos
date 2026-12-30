@@ -1,0 +1,19 @@
+from .ratio import Rational, RationalErr, wide
+
+def compare(left Rational, right Rational) -> Result[Int, RationalErr]:
+    if left.denominator == 0 or right.denominator == 0:
+        return Err(RationalErr.ZeroDenominator)
+    lhs := wide(left.numerator) * wide(right.denominator)
+    rhs := wide(right.numerator) * wide(left.denominator)
+    if lhs == rhs:
+        return 0
+    reverse := (left.denominator < 0) != (right.denominator < 0)
+    if (lhs < rhs) != reverse:
+        return -1
+    return 1
+
+test "Benachbarte Brüche trotz gleicher Float-Näherung":
+    left := Rational(9223372036854775807, 9223372036854775806)
+    right := Rational(9223372036854775806, 9223372036854775805)
+    order := compare(left, right) || 0
+    assert order == -1

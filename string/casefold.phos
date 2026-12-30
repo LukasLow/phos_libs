@@ -1,0 +1,6 @@
+from .expand import expand
+from .encode import encode
+
+def casefold(value Str) -> Str:
+    points := expand(value, 4)
+    return encode(points)

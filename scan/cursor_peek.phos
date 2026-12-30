@@ -1,0 +1,11 @@
+from .cursor import Cursor
+
+def point_at(points List[U32], index Int) -> U32?:
+    if index in 0..len(points):
+        point := points[index]
+        if point <= 1114111 and (point < 55296 or point > 57343):
+            return point
+    return None
+
+def cursor_peek(state Cursor) -> U32?:
+    return point_at(state.points, state.index)

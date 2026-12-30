@@ -1,0 +1,20 @@
+from .table import HandleMap, Slot, Key, unpack
+
+# A decoded word alone proves neither occupancy nor freshness.
+def locate[Item, Word](table HandleMap[Item, Word], index Int, generation Int) -> Int:
+    slots Slice[Slot[Item]] := table.slots[0..len(table.slots)]!read
+    if index in 0..len(slots):
+        if slots[index].generation == generation:
+            match slots[index].entry:
+                Ok(_value):
+                    return index
+                Err(_next):
+                    return -1
+    return -1
+
+def position[Item, Word](table HandleMap[Item, Word], key Key[Word]) -> Int:
+    parts := unpack(table, key)
+    return locate(table, parts.index, parts.generation)
+
+def valid[Item, Word](table HandleMap[Item, Word], key Key[Word]) -> Bool:
+    return position(table, key) >= 0

@@ -1,0 +1,111 @@
+from .base32_mode import Base32Mode
+from .base32_into_err import Base32IntoErr
+from .base32_limit_err import Base32LimitErr
+from .base32_lengths import base32_encoded_len
+from .base32_encode import base32_symbol
+from .base32_decode import base32_value
+from .base64_decode import encoded_byte
+
+def base32_put(destination Slice[U8]!mut, index Int, item U8) -> Result[None, Base32IntoErr]:
+    if index in 0..len(destination):
+        destination[index] = item
+        return None
+    return Err(Base32IntoErr.Invariant)
+
+def!rs base32_encode_into(data Slice[U8], mode Base32Mode, destination Slice[U8]!mut) -> Result[Int, Base32IntoErr]:
+    required := base32_encoded_len(len(data), mode)?
+    if required > len(destination):
+        return Err(Base32IntoErr.DestinationTooSmall(required, len(destination)))
+    hex := false
+    match mode:
+        Base32Mode.Standard:
+            hex = false
+        Base32Mode.StandardRaw:
+            hex = false
+        Base32Mode.Hex:
+            hex = true
+        Base32Mode.HexRaw:
+            hex = true
+    accumulator U64 := 0
+    one U64 := 1
+    used := 0
+    written := 0
+    for index in 0..len(data):
+        if index in 0..len(data):
+            item := data[index]
+            wide := rs(item) -> U64 { u64::from(item) }
+            accumulator = (accumulator << 8) | wide
+            used += 8
+            while used >= 5:
+                used -= 5
+                symbol := rs(accumulator, used) -> U8 { ((accumulator >> used) & 31) as u8 }
+                glyph := base32_symbol(symbol, hex)
+                base32_put(destination!mut, written, glyph)?
+                written += 1
+            accumulator = accumulator & ((one << used) - one)
+    if used != 0:
+        symbol := rs(accumulator, used) -> U8 { ((accumulator << (5 - used)) & 31) as u8 }
+        glyph := base32_symbol(symbol, hex)
+        base32_put(destination!mut, written, glyph)?
+        written += 1
+    while written < required:
+        base32_put(destination!mut, written, 61)?
+        written += 1
+    return written
+
+# The first pass checks every glyph and trailing bits without writes. The
+# second repeats the same traversal against an unchanged source and sized slice.
+def!rs base32_decode_pass(encoded Str, symbols Int, hex Bool, destination Slice[U8]!mut, write Bool) -> Result[Int, Base32IntoErr]:
+    accumulator U64 := 0
+    one U64 := 1
+    used := 0
+    written := 0
+    for index in 0..symbols:
+        raw := base32_value(encoded_byte(encoded, index), index, hex)?
+        symbol := raw
+        accumulator = (accumulator << 5) | symbol
+        used += 5
+        if used >= 8:
+            used -= 8
+            if write:
+                item := rs(accumulator, used) -> U8 { ((accumulator >> used) & 255) as u8 }
+                base32_put(destination!mut, written, item)?
+            written += 1
+        accumulator = accumulator & ((one << used) - one)
+    if accumulator != 0:
+        return Err(Base32IntoErr.Base32LimitErr(Base32LimitErr.NonZeroRestBits(symbols - 1)))
+    return written
+
+def!rs base32_decode_into(encoded Str, mode Base32Mode, destination Slice[U8]!mut) -> Result[Int, Base32IntoErr]:
+    hex := false
+    padded := true
+    match mode:
+        Base32Mode.Standard:
+            hex = false
+        Base32Mode.StandardRaw:
+            padded = false
+        Base32Mode.Hex:
+            hex = true
+        Base32Mode.HexRaw:
+            hex = true
+            padded = false
+    size := rs(encoded) -> Int { encoded.len() as i64 }
+    if padded and size % 8 != 0:
+        return Err(Base32IntoErr.Base32LimitErr(Base32LimitErr.InvalidLength(size)))
+    symbols := size
+    if padded:
+        while symbols > 0 and size - symbols < 8:
+            if encoded_byte(encoded, symbols - 1) != 61:
+                break
+            symbols -= 1
+        if size - symbols >= 7:
+            return Err(Base32IntoErr.Base32LimitErr(Base32LimitErr.InvalidPadding(symbols)))
+    tail := symbols % 8
+    if tail == 1 or tail == 3 or tail == 6:
+        if padded:
+            return Err(Base32IntoErr.Base32LimitErr(Base32LimitErr.InvalidPadding(symbols)))
+        return Err(Base32IntoErr.Base32LimitErr(Base32LimitErr.InvalidLength(size)))
+    required := base32_decode_pass(encoded, symbols, hex, destination!mut, false)?
+    if required > len(destination):
+        return Err(Base32IntoErr.DestinationTooSmall(required, len(destination)))
+    return base32_decode_pass(encoded, symbols, hex, destination!mut, true)?

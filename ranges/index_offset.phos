@@ -1,0 +1,20 @@
+from .range import Range
+from .contains import contains
+
+# The stdlib compiler does not insert widening casts for Int arguments.
+def!rs widen(value Int) -> I128:
+    return rs(value) -> I128 { i128::from(value) }
+
+def index_offset(span Range, index Int) -> I128?:
+    if not contains(span, index):
+        return None
+    # Int.MAX - Int.MIN needs 64 magnitude bits. Widen both operands first.
+    return widen(index).checked_sub(widen(span.first))?
+
+test "Größter Abstand und ungültiger Index":
+    highest := 9223372036854775807
+    span := Range(-highest - 1, highest)
+    offset := index_offset(span, highest) || -1
+    absent := index_offset(Range(1, 2), 0)
+    assert offset == 18446744073709551615
+    assert absent == None

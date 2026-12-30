@@ -1,0 +1,15 @@
+# Stop at the first failed predicate; empty input is true.
+def all[Item](items Slice[Item], predicate def(Item) -> Bool) -> Bool:
+    for item in items:
+        if not predicate(item):
+            return false
+    return true
+
+def positive(value Int!read) -> Bool:
+    return value > 0
+
+test "Alle Treffer":
+    items := [1, 2, 0]
+    assert not all(items, positive)
+    assert all(items[0..2], positive)
+    assert all(items[0..0], positive)

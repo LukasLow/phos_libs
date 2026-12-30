@@ -1,0 +1,2 @@
+def!rs byte_len(value Str) -> Int:
+    return rs(value) -> Int { value.len() as i64 }

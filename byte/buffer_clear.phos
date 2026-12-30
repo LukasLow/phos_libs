@@ -1,0 +1,4 @@
+from .buffer import Buffer
+
+def!rs buffer_clear(state Buffer!mut):
+    rs(state) { state.data.clear() }

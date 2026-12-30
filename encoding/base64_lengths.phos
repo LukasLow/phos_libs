@@ -1,0 +1,45 @@
+from .base64_mode import Base64Mode
+from .encoding_size_err import EncodingSizeErr
+
+def base64_encoded_len(size Int, mode Base64Mode) -> Result[Int, EncodingSizeErr]:
+    if size < 0:
+        return Err(EncodingSizeErr.NegativeLength(size))
+    padded := true
+    match mode:
+        Base64Mode.Standard:
+            padded = true
+        Base64Mode.StandardRaw:
+            padded = false
+        Base64Mode.Url:
+            padded = true
+        Base64Mode.UrlRaw:
+            padded = false
+    full := size // 3
+    rest := size % 3
+    tail := 0
+    if rest != 0:
+        if padded:
+            tail = 4
+        else:
+            tail = rest + 1
+    if full > (9223372036854775807 - tail) // 4:
+        return Err(EncodingSizeErr.Overflow)
+    return full * 4 + tail
+
+def base64_decoded_upper_bound(size Int, mode Base64Mode) -> Result[Int, EncodingSizeErr]:
+    if size < 0:
+        return Err(EncodingSizeErr.NegativeLength(size))
+    padded := true
+    match mode:
+        Base64Mode.Standard:
+            padded = true
+        Base64Mode.StandardRaw:
+            padded = false
+        Base64Mode.Url:
+            padded = true
+        Base64Mode.UrlRaw:
+            padded = false
+    tail := size % 4
+    if (padded and tail != 0) or (not padded and tail == 1):
+        return Err(EncodingSizeErr.InvalidQuantumLength(size))
+    return (size // 4) * 3 + (tail * 6) // 8

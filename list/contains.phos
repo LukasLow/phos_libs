@@ -1,0 +1,10 @@
+from .index_of import index_of
+
+def contains[Item Ord](items Slice[Item], target Item) -> Bool:
+    return index_of(items, target) != None
+
+test "Element vorhanden":
+    items := ["a", "b", "b"]
+    assert contains(items, "b")
+    assert not contains(items, "z")
+    assert not contains(items[1..1], "b")

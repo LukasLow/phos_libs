@@ -1,0 +1,6 @@
+# Alphabet und Padding sind explizite, unabhängige Entscheidungen.
+type Base64Mode one:
+    Standard
+    StandardRaw
+    Url
+    UrlRaw

@@ -1,0 +1,4 @@
+from .reader import Reader
+
+def reader_remaining(state Reader) -> Int:
+    return len(state.data) - state.offset

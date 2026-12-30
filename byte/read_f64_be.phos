@@ -1,0 +1,9 @@
+def!rs read_f64_be(data List[U8], offset Int) -> Result[F64, Str]:
+    if offset < 0 or offset > len(data) - 8:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> F64 {
+        let start = offset as usize;
+        let mut bytes = [0; 8];
+        bytes.copy_from_slice(&data[start..start + 8]);
+        f64::from_be_bytes(bytes)
+    }

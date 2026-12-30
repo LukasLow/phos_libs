@@ -1,0 +1,8 @@
+type Base32LimitErr one:
+    InvalidLimit(limit Int)
+    InvalidLength(byte_offset Int)
+    InvalidCharacter(byte_offset Int)
+    InvalidPadding(byte_offset Int)
+    NonZeroRestBits(byte_offset Int)
+    OutputLimitExceeded(limit Int)
+    Capacity

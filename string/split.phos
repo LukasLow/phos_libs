@@ -1,0 +1,4 @@
+from .split_n import split_n
+
+def split(value Str, pattern Str) -> Result[List[Str], Str]:
+    return split_n(value, pattern, 9223372036854775807)?

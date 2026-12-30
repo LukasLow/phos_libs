@@ -1,0 +1,2 @@
+def!rs from_utf8_lossy(data List[U8]) -> Str:
+    return rs(data) -> Str { String::from_utf8_lossy(data).into_owned() }

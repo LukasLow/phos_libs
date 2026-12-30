@@ -1,0 +1,42 @@
+from .base32_mode import Base32Mode
+from .encoding_size_err import EncodingSizeErr
+
+def base32_encoded_len(size Int, mode Base32Mode) -> Result[Int, EncodingSizeErr]:
+    if size < 0:
+        return Err(EncodingSizeErr.NegativeLength(size))
+    padded := true
+    match mode:
+        Base32Mode.Standard:
+            padded = true
+        Base32Mode.StandardRaw:
+            padded = false
+        Base32Mode.Hex:
+            padded = true
+        Base32Mode.HexRaw:
+            padded = false
+    full := size // 5
+    rest := size % 5
+    tail := (rest * 8 + 4) // 5
+    if padded and rest != 0:
+        tail = 8
+    if full > (9223372036854775807 - tail) // 8:
+        return Err(EncodingSizeErr.Overflow)
+    return full * 8 + tail
+
+def base32_decoded_upper_bound(size Int, mode Base32Mode) -> Result[Int, EncodingSizeErr]:
+    if size < 0:
+        return Err(EncodingSizeErr.NegativeLength(size))
+    padded := true
+    match mode:
+        Base32Mode.Standard:
+            padded = true
+        Base32Mode.StandardRaw:
+            padded = false
+        Base32Mode.Hex:
+            padded = true
+        Base32Mode.HexRaw:
+            padded = false
+    tail := size % 8
+    if (padded and tail != 0) or (not padded and (tail == 1 or tail == 3 or tail == 6)):
+        return Err(EncodingSizeErr.InvalidQuantumLength(size))
+    return (size // 8) * 5 + (tail * 5) // 8

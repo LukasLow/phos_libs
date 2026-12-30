@@ -1,0 +1,39 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_position import utf8_position
+
+def!rs utf8_boundary(source Str, offset Int) -> Bool:
+    return rs(source, offset) -> Bool {
+        usize::try_from(offset).is_ok_and(|index| source.is_char_boundary(index))
+    }
+
+def!rs utf8_len(source Str) -> Int:
+    return rs(source) -> Int { source.len() as i64 }
+
+def!rs utf8_scalar_at(source Str, offset Int) -> U32?:
+    return rs(source, offset) -> U32? {
+        let index = usize::try_from(offset).ok()?;
+        let first = *source.as_bytes().get(index)?;
+        if first.is_ascii() { Some(u32::from(first)) }
+        else { source.get(index..)?.chars().next().map(u32::from) }
+    }
+
+def utf8_validate(source Str, state Utf8Cursor) -> Result[Bool, Utf8Err]:
+    if not utf8_boundary(source, state.byte_offset):
+        return Err(Utf8Err.InvalidOffset(state.byte_offset))
+    if state.line < 1 or state.column < 1:
+        return Err(Utf8Err.InvalidPosition(utf8_position(state)))
+    return true
+
+def utf8_eof(source Str, state Utf8Cursor) -> Result[Bool, Utf8Err]:
+    _ := utf8_validate(source, state)?
+    return state.byte_offset == utf8_len(source)
+
+def utf8_peek(source Str, state Utf8Cursor) -> Result[U32, Utf8Err]:
+    point := utf8_scalar_at(source, state.byte_offset)
+    if point == None:
+        _ := utf8_validate(source, state)?
+        return Err(Utf8Err.EndOfInput(utf8_position(state)))
+    if state.line < 1 or state.column < 1:
+        return Err(Utf8Err.InvalidPosition(utf8_position(state)))
+    return point

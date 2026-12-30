@@ -1,0 +1,9 @@
+def!rs split_n(value Str, pattern Str, limit Int) -> Result[List[Str], Str]:
+    if limit < 0:
+        return Err("Negatives Limit")
+    if pattern == "":
+        return Err("Leeres Muster")
+    return rs(value, pattern, limit) -> List[Str] {
+        let parts = usize::try_from(limit).unwrap_or(usize::MAX).saturating_add(1);
+        value.splitn(parts, pattern.as_str()).map(str::to_owned).collect()
+    }

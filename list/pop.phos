@@ -1,0 +1,13 @@
+# Ownership of the last element moves to the caller. Empty list yields None.
+def pop[Item](items List[Item]!mut) -> Item?:
+    return items.pop()?
+
+test "Letztes Element entnehmen":
+    data List[Int] := [4, 8]
+    latest := pop(data!mut) || -1
+    earlier := pop(data!mut) || -1
+    empty := pop(data!mut) || -1
+    assert latest == 8
+    assert earlier == 4
+    assert empty == -1
+    assert len(data) == 0

@@ -1,0 +1,15 @@
+from .access import _at
+from .reader import Reader
+from .copy_range import copy_range
+
+def reader_read_until(state Reader!mut, delimiter U8) -> Result[List[U8], Str]:
+    end := state.offset
+    if end < 0:
+        return Err("Ungültiger Offset")
+    while end < len(state.data):
+        if _at(state.data, end) == delimiter:
+            output := copy_range(state.data, state.offset, end)?
+            state.offset = end + 1
+            return output
+        end += 1
+    return Err("Trennbyte fehlt")

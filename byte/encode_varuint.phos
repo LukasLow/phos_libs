@@ -1,0 +1,10 @@
+def!rs encode_varuint(value U64) -> List[U8]:
+    output List[U8] := []
+    remaining := value
+    while remaining >= 128:
+        item := rs(remaining) -> U8 { (remaining as u8) | 128 }
+        output.append(item)
+        remaining = remaining >> 7
+    last := rs(remaining) -> U8 { remaining as u8 }
+    output.append(last)
+    return output

@@ -1,0 +1,2 @@
+def!rs find(value Str, pattern Str) -> Int?:
+    return rs(value, pattern) -> Int? { value.find(pattern.as_str()).map(|pos| pos as i64) }

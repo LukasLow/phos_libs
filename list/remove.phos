@@ -1,0 +1,18 @@
+# Stable positional removal. Negative/out-of-range index yields None unchanged.
+def!rs remove[Item](items List[Item]!mut, index Int) -> Item?:
+    return rs(items, index) -> Item? {
+        let position = usize::try_from(index).ok()?;
+        if position < items.len() {
+            Some(items.remove(position))
+        } else {
+            None
+        }
+    }
+
+test "Geprüftes Entnehmen":
+    data List[Int] := [1, 2, 3]
+    value := remove(data!mut, 1) || -1
+    bad := remove(data!mut, -1) || -1
+    assert value == 2
+    assert bad == -1
+    assert data == [1, 3]

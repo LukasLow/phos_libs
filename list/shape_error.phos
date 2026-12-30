@@ -1,0 +1,4 @@
+type ListShapeErr one:
+    InvalidSize
+    InvalidLimit
+    OutputLimit

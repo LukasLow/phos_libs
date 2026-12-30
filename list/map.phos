@@ -1,0 +1,18 @@
+# Borrow inputs; callback returns one owned value for every input, in order.
+def map[Item, Output](items Slice[Item], callback def(Item) -> Output) -> List[Output]:
+    result List[Output] := []
+    for item in items:
+        value := callback(item)
+        result.append(value!take)
+    return result
+
+def double(value Int!read) -> Int:
+    return value * 2
+
+test "Liste abbilden":
+    items := [1, 2, 1]
+    result := map(items, double)
+    empty := map(items[0..0], double)
+    assert result == [2, 4, 2]
+    assert len(empty) == 0
+    assert items == [1, 2, 1]

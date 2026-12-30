@@ -1,0 +1,51 @@
+type Key[Word] all:
+    bits Word
+
+type Parts all:
+    index Int
+    generation Int
+
+type Slot[Item] all:
+    # Only a vacant slot needs a link. Ok owns the value, Err stores the
+    # next free index, or -1 at the end of the chain and for retired slots.
+    entry Result[Item, Int]
+    generation Int
+
+# head and vacant entries form a LIFO chain ending at -1. Only vacant,
+# reusable slots are linked. The generation already names their next use.
+type HandleMap[Item, Word] all:
+    slots List[Slot[Item]]
+    head Int
+    count Int
+    retired Int
+    limit Int
+    last Int
+    encode def(Int, Int) -> Word
+    decode def(Word) -> Parts
+
+def!rs pack[Item, Word](table HandleMap[Item, Word], index Int, generation Int) -> Key[Word]:
+    return rs(table, index, generation) -> Key[Word] { Key { bits: (table.encode)(index, generation) } }
+
+def!rs unpack[Item, Word](table HandleMap[Item, Word], key Key[Word]) -> Parts:
+    return rs(table, key) -> Parts { (table.decode)(&key.bits) }
+
+def!rs reserve[Item, Word](table HandleMap[Item, Word]!mut, limit Int) -> Bool:
+    if limit < 0 or limit > table.limit:
+        return false
+    reserved := rs(table, limit) -> Bool {
+        usize::try_from(limit).is_ok_and(|n| table.slots.try_reserve_exact(n).is_ok())
+    }
+    if not reserved:
+        return false
+    # List copies preserve elements, but can discard spare capacity. Give
+    # every fixed slot a vacant entry so even an empty copy keeps its buffer.
+    table.limit = limit
+    for index in 0..limit:
+        next_free := index + 1
+        if next_free == limit:
+            next_free = -1
+        slot Slot[Item] := Slot(Err(next_free), 1)
+        table.slots.append(slot!take)
+    if limit > 0:
+        table.head = 0
+    return true

@@ -1,0 +1,11 @@
+from .copy_bytes import copy_bytes
+
+type BitReader all:
+    data List[U8]
+    msb_first Bool
+    offset Int
+    end Int
+
+def bit_reader(data List[U8], msb_first Bool) -> BitReader:
+    owned := copy_bytes(data)
+    return BitReader(data=owned!take, msb_first=msb_first, offset=0, end=len(data) * 8)

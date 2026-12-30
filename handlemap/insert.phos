@@ -1,0 +1,27 @@
+from .table import HandleMap, Slot, Key, pack
+
+def!rs insert[Item, Word](table HandleMap[Item, Word]!mut, value Item!take) -> Result[Key[Word], Item]:
+    index := table.head
+    end := len(table.slots)
+    slots Slice[Slot[Item]] := table.slots[0..end]!mut
+    if index in 0..len(slots):
+        match slots[index].entry:
+            Err(next_free):
+                table.head = next_free
+            Ok(_occupied):
+                return Err(value!take)
+        slots[index].entry = Ok(value!take)
+        table.count += 1
+        generation := slots[index].generation
+        return pack(table, index, generation)
+    index = end
+    if index >= table.limit:
+        return Err(value!take)
+    # A failed growth leaves the owned input and the free list untouched.
+    space := rs(table) -> Bool { table.slots.try_reserve(1).is_ok() }
+    if not space:
+        return Err(value!take)
+    slot Slot[Item] := Slot(Ok(value!take), 1)
+    table.slots.append(slot!take)
+    table.count += 1
+    return pack(table, index, 1)

@@ -1,0 +1,9 @@
+def!rs read_i128_le(data List[U8], offset Int) -> Result[I128, Str]:
+    if offset < 0 or offset > len(data) - 16:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> I128 {
+        let start = offset as usize;
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&data[start..start + 16]);
+        i128::from_le_bytes(bytes)
+    }

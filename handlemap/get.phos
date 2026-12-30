@@ -1,0 +1,13 @@
+from .table import HandleMap, Slot, Key
+from .valid import position
+
+def get[Item Clone, Word](table HandleMap[Item, Word], key Key[Word]) -> Item?:
+    index := position(table, key)
+    slots Slice[Slot[Item]] := table.slots[0..len(table.slots)]!read
+    if index in 0..len(slots):
+        match slots[index].entry:
+            Ok(value):
+                return value!copy
+            Err(_next):
+                return None
+    return None

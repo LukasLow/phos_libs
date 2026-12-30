@@ -1,0 +1,6 @@
+# Das Alphabet und die Paddingregel werden niemals automatisch erkannt.
+type Base32Mode one:
+    Standard
+    StandardRaw
+    Hex
+    HexRaw

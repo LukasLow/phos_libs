@@ -1,0 +1,49 @@
+from .access import _at
+from .unicode_word import unicode_word
+from .decode import decode
+from .properties import properties
+from .mapping import mapping
+
+# Tabellen 1 und 2 enthalten die Zerlegungen (kanonisch und kompatibel).
+# 4, 5 und 6 liefern Casefold, Klein- und Großschreibung.
+def expand(value Str, data Int) -> List[Int]:
+    if data != 1 and data != 2 and data != 4 and data != 5 and data != 6:
+        return decode(value)
+    base := 4 + unicode_word(data, 0) * 8
+    points := decode(value)
+    expanded List[Int] := []
+    prior_cased := false
+    for index in 0..len(points):
+        point := _at(points, index)
+        # Unicode Final_Sigma überspringt Case_Ignorable auf beiden Seiten.
+        if data == 5:
+            if point == 931 and prior_cased:
+                position := index + 1
+                following_cased := false
+                while position < len(points):
+                    flags := properties(_at(points, position))
+                    if (flags & 256) == 0:
+                        following_cased = (flags & 128) != 0
+                        break
+                    position += 1
+                if not following_cased:
+                    point = 962
+            point_flags := properties(point)
+            if (point_flags & 256) == 0:
+                prior_cased = (point_flags & 128) != 0
+        if data <= 2 and point >= 44032 and point < 55204:
+            syllable := point - 44032
+            expanded.append(4352 + syllable // 588)
+            expanded.append(4449 + (syllable % 588) // 28)
+            if syllable % 28 != 0:
+                expanded.append(4519 + syllable % 28)
+        else:
+            entry := mapping(data, point)
+            if entry == 0:
+                expanded.append(point)
+            else:
+                offset := base + (entry >> 5) * 4
+                size := entry & 31
+                for position in 0..size:
+                    expanded.append(unicode_word(data, offset + position * 4))
+    return expanded

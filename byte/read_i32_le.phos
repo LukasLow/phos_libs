@@ -1,0 +1,9 @@
+def!rs read_i32_le(data List[U8], offset Int) -> Result[I32, Str]:
+    if offset < 0 or offset > len(data) - 4:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> I32 {
+        let start = offset as usize;
+        let mut bytes = [0; 4];
+        bytes.copy_from_slice(&data[start..start + 4]);
+        i32::from_le_bytes(bytes)
+    }

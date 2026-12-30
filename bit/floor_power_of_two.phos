@@ -1,0 +1,9 @@
+def floor_power_of_two(value U64) -> Result[U64, Str]:
+    if value == 0:
+        return Err("Keine positive Zweierpotenz")
+    remaining := value
+    result U64 := 1
+    while remaining > 1:
+        remaining = remaining >> 1
+        result = result << 1
+    return result

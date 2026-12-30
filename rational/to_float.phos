@@ -1,0 +1,32 @@
+from .ratio import Rational, RationalErr, wide
+
+def to_float(value Rational) -> Result[Float, RationalErr]:
+    if value.denominator == 0:
+        return Err(RationalErr.ZeroDenominator)
+    if value.numerator == 0:
+        return 0.0
+    # Normalize the magnitude to [1, 2). A ratio of Ints is always in
+    # the normal binary64 range. Scaling by powers of two is exact.
+    top := wide(value.numerator)
+    bottom := wide(value.denominator)
+    scale := 1.0
+    if top < 0:
+        top = -top
+        scale = -scale
+    if bottom < 0:
+        bottom = -bottom
+        scale = -scale
+    while top < bottom:
+        top *= 2
+        scale *= 0.5
+    while top >= bottom * 2:
+        bottom *= 2
+        scale *= 2.0
+    # Round once, ties to even. Both operands still fit in 117 bits.
+    unit I128 := 4503599627370496
+    top *= unit
+    significand := top // bottom
+    twice := (top % bottom) * 2
+    if twice > bottom or (twice == bottom and significand % 2 != 0):
+        significand += 1
+    return (significand / unit) * scale

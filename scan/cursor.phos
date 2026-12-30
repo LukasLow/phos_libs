@@ -1,0 +1,10 @@
+type Cursor all:
+    points List[U32]
+    index Int
+    byte_offset Int
+    line Int
+    column Int
+
+def!rs cursor(source Str) -> Cursor:
+    points := rs(source) -> List[U32] { source.chars().map(u32::from).collect() }
+    return Cursor(points=points!take, index=0, byte_offset=0, line=1, column=1)

@@ -1,0 +1,9 @@
+from .ends_with import ends_with
+from .byte_len import byte_len
+from .slice_bytes import slice_bytes
+
+def strip_suffix(value Str, pattern Str) -> Str?:
+    if not ends_with(value, pattern):
+        return None
+    part := slice_bytes(value, 0, byte_len(value) - byte_len(pattern)) || ""
+    return part

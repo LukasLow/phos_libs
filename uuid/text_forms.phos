@@ -1,0 +1,110 @@
+from .uuid_err import UuidErr
+from .uuid_value import Uuid, from_bytes, to_bytes
+from .parse import byte_len, byte_at, hex_value
+from .format import hex_digit, ascii_text
+
+# Explicit form only; older canonical parse retains its exact error type.
+type UuidTextErr one:
+    from UuidErr
+    InvalidPrefix(offset Int)
+    InvalidWrapper(offset Int)
+
+# Read the selected payload in-place; positions are absolute source bytes.
+def parse_form(source Str, begin Int, hyphenated Bool) -> Result[Uuid, UuidTextErr]:
+    length := 32
+    if hyphenated:
+        length = 36
+    output List[U8] := []
+    high U8 := 0
+    half := false
+    for relative in 0..length:
+        index := begin + relative
+        current := byte_at(source,index) || 0
+        if hyphenated and (relative == 8 or relative == 13 or relative == 18 or relative == 23):
+            if current != 45:
+                return Err(UuidTextErr.UuidErr(UuidErr.InvalidSeparator(index)))
+            continue
+        if current == 45:
+            return Err(UuidTextErr.UuidErr(UuidErr.InvalidSeparator(index)))
+        digit := hex_value(current)
+        if digit == None:
+            return Err(UuidTextErr.UuidErr(UuidErr.InvalidHex(index)))
+        if half:
+            output.append((high << 4) | digit)
+        else:
+            high = digit
+        half = not half
+    return from_bytes(output)?
+
+def parse_compact(source Str) -> Result[Uuid, UuidTextErr]:
+    length := byte_len(source)
+    if length != 32:
+        return Err(UuidTextErr.UuidErr(UuidErr.InvalidTextLength(length)))
+    return parse_form(source,0,false)?
+
+def parse_urn(source Str) -> Result[Uuid, UuidTextErr]:
+    length := byte_len(source)
+    if length != 45:
+        return Err(UuidTextErr.UuidErr(UuidErr.InvalidTextLength(length)))
+    prefix List[U8] := [117,114,110,58,117,117,105,100,58]
+    index := 0
+    for expected in prefix:
+        current := byte_at(source,index) || 0
+        if current >= 65 and current <= 90:
+            current += 32
+        if current != expected:
+            return Err(UuidTextErr.InvalidPrefix(index))
+        index += 1
+    return parse_form(source,9,true)?
+
+def parse_braced(source Str) -> Result[Uuid, UuidTextErr]:
+    length := byte_len(source)
+    if length != 38:
+        return Err(UuidTextErr.UuidErr(UuidErr.InvalidTextLength(length)))
+    opening := byte_at(source,0) || 0
+    if opening != 123:
+        return Err(UuidTextErr.InvalidWrapper(0))
+    closing := byte_at(source,37) || 0
+    if closing != 125:
+        return Err(UuidTextErr.InvalidWrapper(37))
+    return parse_form(source,1,true)?
+
+type TextForm one:
+    Compact
+    Urn
+    Braced
+
+def format_form(value Uuid, form TextForm) -> Str:
+    output List[U8] := []
+    hyphenated := true
+    braced := false
+    match form:
+        TextForm.Compact:
+            hyphenated = false
+        TextForm.Urn:
+            output = [117,114,110,58,117,117,105,100,58]
+        TextForm.Braced:
+            braced = true
+            output.append(123)
+    bytes := to_bytes(value)
+    index := 0
+    for item in bytes:
+        if hyphenated and (index == 4 or index == 6 or index == 8 or index == 10):
+            output.append(45)
+        output.append(hex_digit(item >> 4))
+        output.append(hex_digit(item & 15))
+        index += 1
+    if braced:
+        output.append(125)
+    return ascii_text(output)
+
+# Fixed-length value cannot fail the old byte-count check. Result shape
+# retained here for consistency with format_value and the old formatter.
+def format_compact(value Uuid) -> Result[Str, UuidErr]:
+    return format_form(value,TextForm.Compact)
+
+def format_urn(value Uuid) -> Result[Str, UuidErr]:
+    return format_form(value,TextForm.Urn)
+
+def format_braced(value Uuid) -> Result[Str, UuidErr]:
+    return format_form(value,TextForm.Braced)

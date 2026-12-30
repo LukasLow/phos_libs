@@ -1,0 +1,23 @@
+type Partition[Item] all:
+    accepted List[Item]
+    rejected List[Item]
+
+# Move each owned item to exactly one group, stable within both groups.
+def partition[Item](items List[Item]!take, predicate def(Item) -> Bool) -> Partition[Item]:
+    accepted List[Item] := []
+    rejected List[Item] := []
+    for item in items!take:
+        if predicate(item):
+            accepted.append(item!take)
+        else:
+            rejected.append(item!take)
+    return Partition(accepted=accepted!take, rejected=rejected!take)
+
+def positive(value Int!read) -> Bool:
+    return value > 0
+
+test "Stabile Zweiteilung":
+    items := [1, 0, 2, -1, 1]
+    result := partition(items!take, positive)
+    assert result.accepted == [1, 2, 1]
+    assert result.rejected == [0, -1]

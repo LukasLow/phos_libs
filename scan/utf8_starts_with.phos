@@ -1,0 +1,13 @@
+from .utf8_cursor import Utf8Cursor
+from .utf8_err import Utf8Err
+from .utf8_peek import utf8_validate
+
+def!rs utf8_prefix_at(source Str, offset Int, pattern Str) -> Bool:
+    return rs(source, offset, pattern) -> Bool {
+        usize::try_from(offset).ok().and_then(|index| source.get(index..))
+            .is_some_and(|tail| tail.starts_with(pattern.as_str()))
+    }
+
+def utf8_starts_with(source Str, state Utf8Cursor, pattern Str) -> Result[Bool, Utf8Err]:
+    _ := utf8_validate(source, state)?
+    return utf8_prefix_at(source, state.byte_offset, pattern)

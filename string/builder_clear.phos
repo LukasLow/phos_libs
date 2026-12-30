@@ -1,0 +1,4 @@
+from .builder import Builder
+
+def!rs builder_clear(state Builder!mut):
+    rs(state) { state.data.clear() }

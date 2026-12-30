@@ -1,0 +1,4 @@
+from .builder import Builder
+
+def!rs builder_finish(state Builder!mut) -> Str:
+    return rs(state) -> Str { std::mem::take(&mut state.data) }

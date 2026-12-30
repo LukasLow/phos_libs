@@ -1,0 +1,108 @@
+from .base64_mode import Base64Mode
+from .base32_mode import Base32Mode
+
+type EncodingStreamErr one:
+    InvalidLimit(limit Int)
+    InvalidLength(byte_offset Int)
+    InvalidCharacter(byte_offset Int)
+    InvalidPadding(byte_offset Int)
+    NonZeroRestBits(byte_offset Int)
+    OutputLimitExceeded(limit Int)
+    Overflow
+    InvalidState
+
+# Progress reports irrevocably consumed and written bytes, including on failure.
+type EncodingStreamStep one:
+    Progress(consumed Int, written Int)
+    Finished(written Int)
+    Failed(consumed Int, written Int, cause EncodingStreamErr)
+
+type EncodingEncoder all:
+    width Int
+    alternate Bool
+    padded Bool
+    limit Int
+    total Int
+    accumulator U64
+    used Int
+    finishing Bool
+    finished Bool
+    failed Bool
+
+type EncodingDecoder all:
+    width Int
+    alternate Bool
+    padded Bool
+    limit Int
+    total Int
+    offset Int
+    accumulator U64
+    used Int
+    group Int
+    pads Int
+    finished Bool
+    failed Bool
+
+def new_encoder(width Int, alternate Bool, padded Bool, limit Int) -> Result[EncodingEncoder, EncodingStreamErr]:
+    if limit < 0:
+        return Err(EncodingStreamErr.InvalidLimit(limit))
+    return EncodingEncoder(width=width, alternate=alternate, padded=padded, limit=limit, total=0, accumulator=0, used=0, finishing=false, finished=false, failed=false)
+
+def new_decoder(width Int, alternate Bool, padded Bool, limit Int) -> Result[EncodingDecoder, EncodingStreamErr]:
+    if limit < 0:
+        return Err(EncodingStreamErr.InvalidLimit(limit))
+    return EncodingDecoder(width=width, alternate=alternate, padded=padded, limit=limit, total=0, offset=0, accumulator=0, used=0, group=0, pads=0, finished=false, failed=false)
+
+def base64_encoder(mode Base64Mode, limit Int) -> Result[EncodingEncoder, EncodingStreamErr]:
+    match mode:
+        Base64Mode.Standard:
+            return new_encoder(6, false, true, limit)?
+        Base64Mode.StandardRaw:
+            return new_encoder(6, false, false, limit)?
+        Base64Mode.Url:
+            return new_encoder(6, true, true, limit)?
+        Base64Mode.UrlRaw:
+            return new_encoder(6, true, false, limit)?
+
+def base64_decoder(mode Base64Mode, limit Int) -> Result[EncodingDecoder, EncodingStreamErr]:
+    match mode:
+        Base64Mode.Standard:
+            return new_decoder(6, false, true, limit)?
+        Base64Mode.StandardRaw:
+            return new_decoder(6, false, false, limit)?
+        Base64Mode.Url:
+            return new_decoder(6, true, true, limit)?
+        Base64Mode.UrlRaw:
+            return new_decoder(6, true, false, limit)?
+
+def base32_encoder(mode Base32Mode, limit Int) -> Result[EncodingEncoder, EncodingStreamErr]:
+    match mode:
+        Base32Mode.Standard:
+            return new_encoder(5, false, true, limit)?
+        Base32Mode.StandardRaw:
+            return new_encoder(5, false, false, limit)?
+        Base32Mode.Hex:
+            return new_encoder(5, true, true, limit)?
+        Base32Mode.HexRaw:
+            return new_encoder(5, true, false, limit)?
+
+def base32_decoder(mode Base32Mode, limit Int) -> Result[EncodingDecoder, EncodingStreamErr]:
+    match mode:
+        Base32Mode.Standard:
+            return new_decoder(5, false, true, limit)?
+        Base32Mode.StandardRaw:
+            return new_decoder(5, false, false, limit)?
+        Base32Mode.Hex:
+            return new_decoder(5, true, true, limit)?
+        Base32Mode.HexRaw:
+            return new_decoder(5, true, false, limit)?
+
+def quantum(width Int) -> Int:
+    if width == 6:
+        return 4
+    return 8
+
+def valid_tail(width Int, group Int) -> Bool:
+    if width == 6:
+        return group == 2 or group == 3
+    return group == 2 or group == 4 or group == 5 or group == 7

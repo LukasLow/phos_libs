@@ -1,0 +1,9 @@
+def!rs write_f64_le(data List[U8], offset Int, value F64) -> Result[List[U8], Str]:
+    if offset < 0 or offset > len(data) - 8:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset, value) -> List[U8] {
+        let start = offset as usize;
+        let mut output = data.to_vec();
+        output[start..start + 8].copy_from_slice(&value.to_le_bytes());
+        output
+    }

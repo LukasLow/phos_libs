@@ -1,0 +1,8 @@
+# Stable ascending ordering. Moves elements; equal elements keep their order.
+def sort[Item Ord](items List[Item]!mut):
+    items.sort()
+
+test "Stabile sortierte Reihenfolge":
+    items := [2, 1, 2, -1]
+    sort(items!mut)
+    assert items == [-1, 1, 2, 2]

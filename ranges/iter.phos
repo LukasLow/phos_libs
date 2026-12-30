@@ -1,0 +1,8 @@
+from .range import Range
+
+type RangeIter all:
+    current Int
+    last Int
+
+def iter(span Range) -> RangeIter:
+    return RangeIter(span.first, span.last)

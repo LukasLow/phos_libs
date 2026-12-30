@@ -1,0 +1,9 @@
+from .access import _at
+
+def copy_range(data List[U8], begin Int, end Int) -> Result[List[U8], Str]:
+    if begin < 0 or end < begin or end > len(data):
+        return Err("Ungültiger Bereich")
+    output List[U8] := []
+    for index in begin..end:
+        output.append(_at(data, index))
+    return output

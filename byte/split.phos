@@ -1,0 +1,20 @@
+from .matches_at import matches_at
+from .copy_range import copy_range
+
+def split(data List[U8], pattern List[U8]) -> Result[List[List[U8]], Str]:
+    if len(pattern) == 0:
+        return Err("Leeres Muster")
+    offset := 0
+    begin := 0
+    pieces List[List[U8]] := []
+    while offset <= len(data) - len(pattern):
+        if matches_at(data, pattern, offset):
+            part := copy_range(data, begin, offset)?
+            pieces.append(part!take)
+            offset += len(pattern)
+            begin = offset
+        else:
+            offset += 1
+    tail := copy_range(data, begin, len(data))?
+    pieces.append(tail!take)
+    return pieces

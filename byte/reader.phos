@@ -1,0 +1,9 @@
+from .copy_bytes import copy_bytes
+
+type Reader all:
+    data List[U8]
+    offset Int
+
+def reader(data List[U8]) -> Reader:
+    owned := copy_bytes(data)
+    return Reader(data=owned!take, offset=0)

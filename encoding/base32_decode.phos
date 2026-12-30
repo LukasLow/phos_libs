@@ -1,0 +1,84 @@
+from .base32_mode import Base32Mode
+from .base32_limit_err import Base32LimitErr
+from .base64_decode import encoded_byte
+
+def!rs base32_value(symbol Int, offset Int, hex Bool) -> Result[U64, Base32LimitErr]:
+    value := 0
+    if hex:
+        if symbol >= 48 and symbol <= 57:
+            value = symbol - 48
+        elseif symbol >= 65 and symbol <= 86:
+            value = symbol - 65 + 10
+        elseif symbol == 61:
+            return Err(Base32LimitErr.InvalidPadding(offset))
+        else:
+            return Err(Base32LimitErr.InvalidCharacter(offset))
+    else:
+        if symbol >= 65 and symbol <= 90:
+            value = symbol - 65
+        elseif symbol >= 50 and symbol <= 55:
+            value = symbol - 50 + 26
+        elseif symbol == 61:
+            return Err(Base32LimitErr.InvalidPadding(offset))
+        else:
+            return Err(Base32LimitErr.InvalidCharacter(offset))
+    return rs(value) -> U64 { value as u64 }
+
+def!rs base32_decode_limited(encoded Str, mode Base32Mode, max_bytes Int) -> Result[List[U8], Base32LimitErr]:
+    if max_bytes < 0:
+        return Err(Base32LimitErr.InvalidLimit(max_bytes))
+    hex := false
+    padded := true
+    match mode:
+        Base32Mode.Standard:
+            hex = false
+        Base32Mode.StandardRaw:
+            padded = false
+        Base32Mode.Hex:
+            hex = true
+        Base32Mode.HexRaw:
+            hex = true
+            padded = false
+    size := rs(encoded) -> Int { encoded.len() as i64 }
+    if padded and size % 8 != 0:
+        return Err(Base32LimitErr.InvalidLength(size))
+    symbols := size
+    if padded:
+        # Inspect at most one final quantum (at most eight characters).
+        while symbols > 0 and size - symbols < 8:
+            if encoded_byte(encoded, symbols - 1) != 61:
+                break
+            symbols -= 1
+        if size - symbols >= 7:
+            return Err(Base32LimitErr.InvalidPadding(symbols))
+    tail := symbols % 8
+    if tail == 1 or tail == 3 or tail == 6:
+        if padded:
+            return Err(Base32LimitErr.InvalidPadding(symbols))
+        return Err(Base32LimitErr.InvalidLength(size))
+    capacity := (symbols // 8) * 5 + (tail * 5) // 8
+    if capacity > max_bytes:
+        return Err(Base32LimitErr.OutputLimitExceeded(max_bytes))
+    reservation := rs(capacity) -> Result[List[U8], Base32LimitErr] {
+        let capacity = usize::try_from(capacity).map_err(|_| Base32LimitErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(capacity).map_err(|_| Base32LimitErr::Capacity)?;
+        Ok(bytes)
+    }
+    reserved := reservation?
+    output := reserved!take
+    accumulator U64 := 0
+    used := 0
+    one U64 := 1
+    for index in 0..symbols:
+        symbol := base32_value(encoded_byte(encoded, index), index, hex)?
+        accumulator = (accumulator << 5) | symbol
+        used += 5
+        if used >= 8:
+            used -= 8
+            item := rs(accumulator, used) -> U8 { ((accumulator >> used) & 255) as u8 }
+            output.append(item)
+        accumulator = accumulator & ((one << used) - one)
+    if accumulator != 0:
+        return Err(Base32LimitErr.NonZeroRestBits(symbols - 1))
+    return output

@@ -1,0 +1,43 @@
+from .ratio import Rational, RationalErr, reduce
+
+# Recover the exact dyadic value, including any binary rounding of a literal.
+def from_float(value Float) -> Result[Rational, RationalErr]:
+    if value - value != 0.0:
+        return Err(RationalErr.NonFinite)
+    if value == 0.0:
+        return Rational(0, 1)
+    fraction := value
+    if fraction < 0.0:
+        fraction = -fraction
+    # Binary place value of the next digit. No nonzero representable
+    # fraction can require a power of two below 2^-62 or above 2^63.
+    weight I128 := 1
+    limit I128 := 4611686018427387904
+    while fraction >= 2.0:
+        if weight > limit:
+            return Err(RationalErr.Overflow)
+        fraction *= 0.5
+        weight *= 2
+    numerator I128 := 0
+    denominator I128 := 1
+    while fraction != 0.0:
+        if fraction >= 1.0:
+            numerator += weight
+            fraction -= 1.0
+        if fraction != 0.0:
+            fraction *= 2.0
+            if weight > 1:
+                weight = weight // 2
+            else:
+                if denominator == limit:
+                    return Err(RationalErr.Overflow)
+                denominator *= 2
+                numerator *= 2
+    if value < 0.0:
+        numerator = -numerator
+    return reduce(numerator, denominator)?
+
+test "Gespeicherten Binärbruch exakt übernehmen":
+    tenth := from_float(0.1) || Rational(0, 0)
+    assert tenth.numerator == 3602879701896397
+    assert tenth.denominator == 36028797018963968

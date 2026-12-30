@@ -1,0 +1,4 @@
+from .buffer import Buffer
+
+def buffer_size(state Buffer) -> Int:
+    return len(state.data)

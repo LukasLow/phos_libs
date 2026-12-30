@@ -1,0 +1,4 @@
+from .range import Range
+
+def inclusive(first Int, last Int) -> Range:
+    return Range(first, last)

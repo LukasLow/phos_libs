@@ -1,0 +1,126 @@
+from .access import _at
+
+def find(data List[U8], pattern List[U8]) -> Int?:
+    size := len(pattern)
+    if size == 0:
+        return 0
+    if size > len(data):
+        return None
+
+    # A fixed number of full comparisons keeps the filter and Two-Way
+    # fallback together linear in the input lengths, with constant space.
+    # Advancing just one byte after a miss preserves overlapping candidates.
+    begin := 0
+    for _attempt in 0..8:
+        offset := next_candidate(data, pattern, begin)
+        if offset < 0:
+            return None
+        if size <= 2 or data[offset..offset + size] == pattern[0..size]:
+            return offset
+        begin = offset + 1
+    if begin > len(data) - size:
+        return None
+    return find_two_way(data, pattern, begin)
+
+# Scan only complete windows. Fixed-size reductions let Rust vectorize the
+# borrowed byte comparisons without architecture-specific instructions here.
+def!rs next_candidate(data List[U8], pattern List[U8], begin Int) -> Int:
+    return rs(data, pattern, begin) -> Int {
+        const BLOCK: usize = 32;
+        let gap = pattern.len() - 1;
+        let first = pattern[0];
+        let last = pattern[gap];
+        let heads = &data[begin as usize..data.len() - gap];
+        let tails = &data[begin as usize + gap..];
+        if heads.first() == Some(&first) && tails.first() == Some(&last) {
+            return begin;
+        }
+        let (blocks, _) = heads.as_chunks::<BLOCK>();
+        let possible = if gap == 0 {
+            blocks.iter().position(|block| {
+                block.iter().fold(false, |hit, &a| hit | (a == first))
+            })
+        } else {
+            blocks.iter().zip(tails.as_chunks::<BLOCK>().0).position(|(left, right)| {
+                left.iter().zip(right).fold(false, |hit, (&a, &b)| {
+                    hit | ((a == first) & (b == last))
+                })
+            })
+        };
+        // Refine the first possible block or scan the incomplete final block.
+        let skip = possible.unwrap_or(blocks.len()) * BLOCK;
+        heads[skip..].iter().zip(&tails[skip..])
+            .position(|(&a, &b)| a == first && b == last)
+            .map_or(-1, |index| begin + (skip + index) as i64)
+    }
+
+type Factor all:
+    cut Int
+    period Int
+
+# Maximal suffix in either byte order and its smallest period.
+def maximal_suffix(pattern List[U8], reverse Bool) -> Factor:
+    cut := 0
+    candidate := 1
+    matched := 0
+    period := 1
+    while candidate + matched < len(pattern):
+        left := _at(pattern, cut + matched)
+        right := _at(pattern, candidate + matched)
+        if left == right:
+            matched += 1
+            if matched == period:
+                candidate += period
+                matched = 0
+        elseif (left < right) != reverse:
+            cut = candidate
+            candidate += 1
+            matched = 0
+            period = 1
+        else:
+            candidate += matched + 1
+            matched = 0
+            period = candidate - cut
+    return Factor(cut, period)
+
+# The later of the two maximal suffixes gives a critical factorization.
+# Compare the right half forwards, then the left half backwards. After a
+# period shift, the overlapping prefix is already known to match.
+def find_two_way(data List[U8], pattern List[U8], begin Int) -> Int?:
+    factor := maximal_suffix(pattern, false)
+    other := maximal_suffix(pattern, true)
+    if other.cut > factor.cut:
+        factor = other!take
+    cut := factor.cut
+    shift := factor.period
+    size := len(pattern)
+    overlap := 0
+    if pattern[0..cut] == pattern[shift..shift + cut]:
+        overlap = size - shift
+    else:
+        # The suffix period does not extend to the prefix. A full right
+        # match then rules out shifts smaller than max(cut, size - cut + 1).
+        shift = size - cut + 1
+        if cut > shift:
+            shift = cut
+
+    known := 0
+    offset := begin
+    while offset <= len(data) - size:
+        index := cut
+        if known > index:
+            index = known
+        while index < size and _at(data, offset + index) == _at(pattern, index):
+            index += 1
+        if index < size:
+            offset += index - cut + 1
+            known = 0
+        else:
+            index = cut
+            while index > known and _at(data, offset + index - 1) == _at(pattern, index - 1):
+                index -= 1
+            if index <= known:
+                return offset
+            offset += shift
+            known = overlap
+    return None

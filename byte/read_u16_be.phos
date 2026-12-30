@@ -1,0 +1,28 @@
+api def read_u16_be:
+    version "0.1.0"
+    docs:
+        summary "Liest zwei Bytes ab offset in Big-Endian-Reihenfolge."
+        description "Negative Offsets und unvollständige Werte liefern einen Fehler."
+    input:
+        data List[U8]
+        offset Int
+    output U16
+    errors Str
+    permission:
+        ffi:rs
+    test "Byte-Reihenfolge und Bereichsgrenzen":
+        data List[U8] := [0, 1, 2]
+        value := read_u16_be(data, 1) || 0
+        assert value == 258
+        missing := read_u16_be(data, 2) || 99
+        assert missing == 99
+
+def!rs read_u16_be(data List[U8], offset Int) -> Result[U16, Str]:
+    if offset < 0 or offset > len(data) - 2:
+        return Err("Ungültiger Byteoffset")
+    return rs(data, offset) -> U16 {
+        let start = offset as usize;
+        let mut bytes = [0; 2];
+        bytes.copy_from_slice(&data[start..start + 2]);
+        u16::from_be_bytes(bytes)
+    }

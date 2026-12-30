@@ -1,0 +1,104 @@
+from .base64_mode import Base64Mode
+from .base64_into_err import Base64IntoErr
+from .base64_limit_err import Base64LimitErr
+from .base64_lengths import base64_encoded_len
+from .base64_encode import limited_symbol
+from .base64_decode import limited_value
+from .base64_decode import encoded_byte
+
+def base64_put(destination Slice[U8]!mut, index Int, item U8) -> Result[None, Base64IntoErr]:
+    if index in 0..len(destination):
+        destination[index] = item
+        return None
+    return Err(Base64IntoErr.Invariant)
+
+def!rs base64_encode_into(data Slice[U8], mode Base64Mode, destination Slice[U8]!mut) -> Result[Int, Base64IntoErr]:
+    required := base64_encoded_len(len(data), mode)?
+    if required > len(destination):
+        return Err(Base64IntoErr.DestinationTooSmall(required, len(destination)))
+    url := false
+    match mode:
+        Base64Mode.Standard:
+            url = false
+        Base64Mode.StandardRaw:
+            url = false
+        Base64Mode.Url:
+            url = true
+        Base64Mode.UrlRaw:
+            url = true
+    accumulator U64 := 0
+    one U64 := 1
+    used := 0
+    written := 0
+    for index in 0..len(data):
+        if index in 0..len(data):
+            item := data[index]
+            wide := rs(item) -> U64 { u64::from(item) }
+            accumulator = (accumulator << 8) | wide
+            used += 8
+            while used >= 6:
+                used -= 6
+                symbol := rs(accumulator, used) -> U8 { ((accumulator >> used) & 63) as u8 }
+                glyph := limited_symbol(symbol, url)
+                base64_put(destination!mut, written, glyph)?
+                written += 1
+            accumulator = accumulator & ((one << used) - one)
+    if used != 0:
+        symbol := rs(accumulator, used) -> U8 { ((accumulator << (6 - used)) & 63) as u8 }
+        glyph := limited_symbol(symbol, url)
+        base64_put(destination!mut, written, glyph)?
+        written += 1
+    while written < required:
+        base64_put(destination!mut, written, 61)?
+        written += 1
+    return written
+
+# The first pass checks every glyph and trailing bits without writes. The
+# second repeats the same traversal against an unchanged source and sized slice.
+def!rs base64_decode_pass(encoded Str, symbols Int, url Bool, destination Slice[U8]!mut, write Bool) -> Result[Int, Base64IntoErr]:
+    accumulator U64 := 0
+    one U64 := 1
+    used := 0
+    written := 0
+    for index in 0..symbols:
+        raw := limited_value(encoded_byte(encoded, index), index, url)?
+        symbol := rs(raw) -> U64 { u64::from(raw) }
+        accumulator = (accumulator << 6) | symbol
+        used += 6
+        if used >= 8:
+            used -= 8
+            if write:
+                item := rs(accumulator, used) -> U8 { ((accumulator >> used) & 255) as u8 }
+                base64_put(destination!mut, written, item)?
+            written += 1
+        accumulator = accumulator & ((one << used) - one)
+    if accumulator != 0:
+        return Err(Base64IntoErr.Base64LimitErr(Base64LimitErr.NonZeroRestBits(symbols - 1)))
+    return written
+
+def!rs base64_decode_into(encoded Str, mode Base64Mode, destination Slice[U8]!mut) -> Result[Int, Base64IntoErr]:
+    url := false
+    padded := true
+    match mode:
+        Base64Mode.Standard:
+            url = false
+        Base64Mode.StandardRaw:
+            padded = false
+        Base64Mode.Url:
+            url = true
+        Base64Mode.UrlRaw:
+            url = true
+            padded = false
+    size := rs(encoded) -> Int { encoded.len() as i64 }
+    if (padded and size % 4 != 0) or (not padded and size % 4 == 1):
+        return Err(Base64IntoErr.Base64LimitErr(Base64LimitErr.InvalidLength(size)))
+    symbols := size
+    if padded and size > 0:
+        if encoded_byte(encoded, size - 1) == 61:
+            symbols -= 1
+            if encoded_byte(encoded, size - 2) == 61:
+                symbols -= 1
+    required := base64_decode_pass(encoded, symbols, url, destination!mut, false)?
+    if required > len(destination):
+        return Err(Base64IntoErr.DestinationTooSmall(required, len(destination)))
+    return base64_decode_pass(encoded, symbols, url, destination!mut, true)?

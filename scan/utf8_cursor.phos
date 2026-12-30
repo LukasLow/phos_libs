@@ -1,0 +1,22 @@
+type Utf8Cursor all:
+    byte_offset Int
+    line Int
+    column Int
+
+# Source is supplied, read-borrowed, to each operation.
+api def utf8_cursor:
+    version "0.1.0"
+    docs:
+        summary "Erstellt einen UTF-8-Cursor am Anfang der ersten Zeile."
+    input None
+    output Utf8Cursor
+    errors None
+    permission None
+    test "Startposition":
+        cursor := utf8_cursor()
+        assert cursor.byte_offset == 0
+        assert cursor.line == 1
+        assert cursor.column == 1
+
+def utf8_cursor() -> Utf8Cursor:
+    return Utf8Cursor(byte_offset=0, line=1, column=1)

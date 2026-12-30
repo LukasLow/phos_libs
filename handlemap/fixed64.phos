@@ -1,0 +1,8 @@
+from .table import HandleMap, reserve
+from .dynamic64 import dynamic64
+
+def fixed64[Item](limit Int) -> HandleMap[Item, U64]?:
+    table HandleMap[Item, U64] := dynamic64()
+    if reserve(table!mut, limit):
+        return table
+    return None

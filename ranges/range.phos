@@ -1,0 +1,4 @@
+# Inclusive Int endpoints. Every pair with first > last is empty.
+type Range all:
+    first Int
+    last Int

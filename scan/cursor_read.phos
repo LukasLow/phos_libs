@@ -1,0 +1,53 @@
+from .cursor import Cursor
+from .cursor import cursor
+from .cursor_position import cursor_position
+from .cursor_peek import cursor_peek
+from .scan_err import ScanErr
+
+def cursor_read(state Cursor!mut) -> Result[U32, ScanErr]:
+    if state.byte_offset < 0 or state.line < 1 or state.column < 1:
+        position := cursor_position(state)
+        return Err(ScanErr.InvalidPosition(position!take))
+    point := cursor_peek(state)
+    if point == None:
+        if state.index == len(state.points):
+            position := cursor_position(state)
+            return Err(ScanErr.EndOfInput(position!take))
+        if state.index >= 0 and state.index < len(state.points):
+            return Err(ScanErr.InvalidScalar(state.index))
+        return Err(ScanErr.InvalidIndex(state.index))
+    width := 1
+    if point >= 65536:
+        width = 4
+    else:
+        if point >= 2048:
+            width = 3
+        else:
+            if point >= 128:
+                width = 2
+    # Validate all increments before mutating any part of the cursor.
+    ceiling := 9223372036854775807
+    if state.byte_offset > ceiling - width or (point == 10 and state.line == ceiling) or (point != 10 and state.column == ceiling):
+        position := cursor_position(state)
+        return Err(ScanErr.PositionOverflow(position!take))
+    state.index += 1
+    state.byte_offset += width
+    if point == 10:
+        state.line += 1
+        state.column = 1
+    else:
+        state.column += 1
+    return point
+
+test "Mehrbytezeichen und CRLF":
+    state := cursor("ä\r\n")
+    first := cursor_read(state!mut) || 0
+    assert first == 228
+    second := cursor_read(state!mut) || 0
+    assert second == 13
+    third := cursor_read(state!mut) || 0
+    assert third == 10
+    position := cursor_position(state)
+    assert position.byte_offset == 4
+    assert position.line == 2
+    assert position.column == 1

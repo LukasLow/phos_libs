@@ -1,0 +1,8 @@
+from .copy_bytes import copy_bytes
+
+type View all:
+    data List[U8]
+
+def view(data List[U8]) -> View:
+    owned := copy_bytes(data)
+    return View(data=owned!take)

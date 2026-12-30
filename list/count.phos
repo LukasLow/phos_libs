@@ -1,0 +1,14 @@
+def count[Item](items Slice[Item], predicate def(Item) -> Bool) -> Int:
+    matches Int := 0
+    for item in items:
+        if predicate(item):
+            matches += 1
+    return matches
+
+def positive(value Int!read) -> Bool:
+    return value > 0
+
+test "Treffer zählen":
+    items := [1, -2, 2, 0, 1]
+    assert count(items, positive) == 3
+    assert count(items[0..0], positive) == 0

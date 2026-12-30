@@ -1,0 +1,10 @@
+from .access import _at
+
+def common_prefix_len(left List[U8], right List[U8]) -> Int:
+    size := len(left)
+    if len(right) < size:
+        size = len(right)
+    for index in 0..size:
+        if _at(left, index) != _at(right, index):
+            return index
+    return size

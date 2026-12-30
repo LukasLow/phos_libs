@@ -1,0 +1,13 @@
+from .ratio import Rational, RationalErr, wide, reduce
+
+def multiply(left Rational, right Rational) -> Result[Rational, RationalErr]:
+    if left.denominator == 0 or right.denominator == 0:
+        return Err(RationalErr.ZeroDenominator)
+    return reduce(wide(left.numerator) * wide(right.numerator), wide(left.denominator) * wide(right.denominator))?
+
+test "Kürzen über beide Faktoren":
+    left := Rational(9223372036854775807, 2)
+    right := Rational(2, 9223372036854775807)
+    product := multiply(left, right) || Rational(0, 0)
+    assert product.numerator == 1
+    assert product.denominator == 1

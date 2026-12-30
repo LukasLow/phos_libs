@@ -1,0 +1,23 @@
+from .access import _at
+
+type VarUInt all:
+    value U64
+    size Int
+
+def!rs read_varuint(data List[U8], offset Int) -> Result[VarUInt, Str]:
+    if offset < 0 or offset >= len(data):
+        return Err("Ungültiger Offset")
+    value U64 := 0
+    for position in 0..10:
+        if position >= len(data) - offset:
+            return Err("Unvollständige Zahl")
+        item := _at(data, offset + position)
+        if position == 9 and item > 1:
+            return Err("Überlauf außerhalb von U64")
+        part := rs(item) -> U64 { u64::from(item & 127) }
+        value = value | (part << (position * 7))
+        if item < 128:
+            if position > 0 and item == 0:
+                return Err("Nichtkanonische Zahl")
+            return VarUInt(value=value, size=position + 1)
+    return Err("Überlange Zahl")

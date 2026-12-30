@@ -1,0 +1,6 @@
+from .expand import expand
+from .encode import encode
+
+def lower(value Str) -> Str:
+    points := expand(value, 5)
+    return encode(points)

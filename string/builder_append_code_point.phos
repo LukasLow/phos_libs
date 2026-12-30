@@ -1,0 +1,8 @@
+from .builder import Builder
+
+def!rs builder_append_code_point(state Builder!mut, point U32) -> Result[None, Str]:
+    result := rs(state, point) -> Result[None, Str] {
+        char::from_u32(point).map(|ch| state.data.push(ch))
+            .ok_or_else(|| "Ungültiger Unicode-Skalarwert".to_owned())
+    }
+    return result?
