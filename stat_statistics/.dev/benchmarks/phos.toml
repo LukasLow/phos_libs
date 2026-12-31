@@ -1,0 +1,4 @@
+name = "stat_statistics_probe"
+
+[deps]
+stat_statistics = { path = "../.." }

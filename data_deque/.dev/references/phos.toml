@@ -1,0 +1,4 @@
+name = "data_deque_probe"
+
+[deps]
+data_deque = { path = "../.." }

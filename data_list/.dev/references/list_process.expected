@@ -1,0 +1,48 @@
+[]
+10
+false true 0
+[]
+[2, 0, 4, -2, 4]
+6
+true false 3
+[1, 0, 2, -1, 2]
+[2, 4, 6]
+4
+true true 3
+[1, 2, 3]
+[-4, 0, -2]
+13
+false false 0
+[-2, 0, -1]
+[2, 4] 2
+[1, 2, 2]
+[]
+[1, 2, 2] [0, -1]
+[] []
+[Pair { left: 1, right: "a" }, Pair { left: 2, right: "b" }]
+[Pair { left: 1, right: "a" }]
+[]
+Ok([[1, 2], [3, 4], [5]])
+Ok([[1, 2]])
+Ok([])
+Err(InvalidSize)
+Err(InvalidSize)
+Ok([[1, 2], [2, 3]])
+Err(OutputLimit)
+Ok([[1], [2], [3]])
+Ok([])
+Ok([])
+Err(InvalidSize)
+Err(InvalidLimit)
+Err(InvalidLimit)
+[1, 2, 3]
+[]
+Ok([1, 0, 0, 2, 3])
+Err(OutputLimit)
+Ok([1, 2])
+Ok([0, 7, 0, 7])
+Ok([])
+Err(InvalidLimit)
+a--b
+a--b
+[65, 45, 45, 66]

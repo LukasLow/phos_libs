@@ -1,0 +1,61 @@
+# Only the clock needs native access. Construction and output are untimed.
+import "prim_core" as core
+import "data_ranges" as ranges
+from "data_ranges" import Bound, Range
+
+def!rs tick() -> Int:
+    return rs() -> Int {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        EPOCH.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
+    }
+
+def workload(span Range):
+    points List[Int] := []
+    windows List[Range] := []
+    views List[Range] := []
+    for step in 0..99:
+        point := (step * 37) % 97 - 48
+        window := ranges:inclusive(point, point + 15)
+        points.append(point)
+        views.append(ranges:view(span, window))
+        windows.append(window!take)
+
+    offsets I128 := 0
+    before := tick()
+    for _batch in 0..10001:
+        for point in points:
+            offset := ranges:index_offset(span, point) || 0
+            offsets = offsets ^ offset
+    offset_ns := tick() - before
+
+    first := 0
+    last := 0
+    before = tick()
+    for _batch in 0..10001:
+        for window in windows:
+            overlap := ranges:intersect(span, window)
+            if overlap != None:
+                first = first ^ overlap.first
+                last = last ^ overlap.last
+    intersect_ns := tick() - before
+
+    prefix := 0
+    before = tick()
+    for _batch in 0..10001:
+        for clipped in views:
+            cursor := ranges:iter(clipped)
+            for _count in 0..4:
+                item := ranges:next(cursor!mut) || 0
+                prefix = prefix ^ item
+    cursor_ns := tick() - before
+    print(offsets, first, last, prefix)
+    print(offset_ns, intersect_ns, cursor_ns)
+
+def main():
+    mode := core:argument_count()
+    if mode == 0:
+        workload(ranges:half_open(0, 0))
+    elseif mode == 1:
+        workload(ranges:half_open(-16, 16))
+    else:
+        workload(ranges:bounds(Bound.Unbounded, Bound.Unbounded))

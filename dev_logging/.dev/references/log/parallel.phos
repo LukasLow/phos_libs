@@ -1,0 +1,20 @@
+import "dev_logging" as log
+import "text_string" as text
+from "dev_logging" import LogLevel, Event
+
+def send(label Str) -> Int:
+    writer := log:stderr_writer()
+    config := log:logger(LogLevel.Info)
+    message := text:repeat("\n", 4096) || ""
+    event := Event(LogLevel.Info, label!copy, message!take, [])
+    for _index in 0..8:
+        written := log:emit(config, event, writer!mut) || false
+        if not written:
+            return 0
+    return 8
+
+def main():
+    wait:
+        left := send("left")
+        right := send("right")
+    print(left, right)

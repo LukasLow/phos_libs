@@ -1,0 +1,80 @@
+# Measure the real slot check on decoded parts and through the public API.
+import "data_handlemap" as handlemap
+
+type Probe all:
+    index Int
+    generation Int
+
+def!rs check(table handlemap:HandleMap[Int, U64], probe Probe) -> Bool:
+    return rs(table, probe) -> Bool {
+        handlemap::valid::locate(table, probe.index, probe.generation) >= 0
+    }
+
+def!rs word(index Int, generation Int) -> U64:
+    return rs(index, generation) -> U64 {
+        (generation as u64) << 32 | index as u64
+    }
+
+def measure_validation(count Int, repeats Int, tick def() -> Int):
+    table handlemap:HandleMap[Int, U64] := handlemap:dynamic64()
+    missing := handlemap:Key(word(0, 0))
+    for index in 0..count:
+        inserted := handlemap:insert(table!mut, index) || missing
+        if inserted.bits != word(index, 1):
+            print("unexpected initial key", index)
+            return
+    probes List[Probe] := []
+    keys List[handlemap:Key[U64]] := []
+    for index in 0..count:
+        kind := index % 4
+        query Int := index!copy
+        generation := 1
+        # Interleave hits, stale keys after reuse, vacant slots with matching
+        # generation, and out-of-range indices. Reuse always pops the newest hole.
+        if kind == 1 or kind == 2:
+            original := handlemap:Key(word(index, 1))
+            old := handlemap:remove(table!mut, original) || -1
+            if old != index:
+                print("unexpected removal", index)
+                return
+            if kind == 1:
+                fresh := handlemap:insert(table!mut, index) || missing
+                if fresh.bits != word(index, 2):
+                    print("unexpected reuse", index)
+                    return
+            else:
+                generation = 2
+        if kind == 3:
+            query += count
+        probe := Probe(query, generation)
+        key := handlemap:Key(word(query, generation))
+        expected := kind == 0
+        if check(table, probe) != expected or handlemap:valid(table, key) != expected:
+            print("wrong validity", index)
+            return
+        if not expected:
+            absent := handlemap:get(table, key)
+            removed := handlemap:remove(table!mut, key)
+            if absent != None or removed != None:
+                print("unexpected hit", index)
+                return
+        probes.append(probe!take)
+        keys.append(key!take)
+    for sample in 0..8:
+        hits := 0
+        begin := tick()
+        for _run in 0..repeats:
+            for probe in probes:
+                if check(table, probe):
+                    hits += 1
+        elapsed := tick() - begin
+        print("check", count, sample, hits, elapsed)
+
+        hits = 0
+        begin = tick()
+        for _run in 0..repeats:
+            for key in keys:
+                if handlemap:valid(table, key):
+                    hits += 1
+        elapsed = tick() - begin
+        print("valid", count, sample, hits, elapsed)

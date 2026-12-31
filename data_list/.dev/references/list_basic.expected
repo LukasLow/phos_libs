@@ -1,0 +1,35 @@
+None None true
+[]
+None
+None
+Some(100)
+Some(101)
+Some(102)
+Some(103)
+None None true
+[]
+None
+None
+None
+None
+Some(5) Some(7) false
+[5, 9, 7, 7]
+Some(9) Some(7) true
+None
+None
+None
+Some(9)
+Some(5) Some(7) false
+[5, 7, 7]
+Some(7)
+Some(5)
+Some(7)
+None
+None None true
+[]
+None
+None
+None None true
+[]
+Some(42) Some(42) false
+[42]

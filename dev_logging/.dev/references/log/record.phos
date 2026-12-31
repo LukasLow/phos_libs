@@ -1,0 +1,42 @@
+import "dev_logging" as log
+from "dev_logging" import LogLevel, EventValue, EventField, Event, LogOutcome
+
+def main():
+    minimum := LogLevel.Info
+    if log:enabled(minimum, LogLevel.Debug):
+        print("Nicht für diese Mindeststufe")
+    context := [EventField(name="task", value=EventValue.Text("demo"))]
+    event := Event(level=LogLevel.Info, target="worker", message="Bereit", fields=[EventField(name="count", value=EventValue.Integer(2)), EventField(name="ready", value=EventValue.Flag(true)), EventField(name="access_token", value=EventValue.Redacted)])
+    result := log:format_record(minimum, event, context)
+    match result!take:
+        Ok(outcome):
+            match outcome!take:
+                LogOutcome.Filtered: print("Ausgefiltert")
+                LogOutcome.Line(line): print(line)
+        Err(error): print(error)
+    print(log:format_record(LogLevel.Error, event, context))
+    print(log:enabled(LogLevel.Trace, LogLevel.Trace))
+    print(log:enabled(LogLevel.Trace, LogLevel.Debug))
+    print(log:enabled(LogLevel.Trace, LogLevel.Info))
+    print(log:enabled(LogLevel.Trace, LogLevel.Warn))
+    print(log:enabled(LogLevel.Trace, LogLevel.Error))
+    print(log:enabled(LogLevel.Debug, LogLevel.Trace))
+    print(log:enabled(LogLevel.Debug, LogLevel.Debug))
+    print(log:enabled(LogLevel.Debug, LogLevel.Info))
+    print(log:enabled(LogLevel.Debug, LogLevel.Warn))
+    print(log:enabled(LogLevel.Debug, LogLevel.Error))
+    print(log:enabled(LogLevel.Info, LogLevel.Trace))
+    print(log:enabled(LogLevel.Info, LogLevel.Debug))
+    print(log:enabled(LogLevel.Info, LogLevel.Info))
+    print(log:enabled(LogLevel.Info, LogLevel.Warn))
+    print(log:enabled(LogLevel.Info, LogLevel.Error))
+    print(log:enabled(LogLevel.Warn, LogLevel.Trace))
+    print(log:enabled(LogLevel.Warn, LogLevel.Debug))
+    print(log:enabled(LogLevel.Warn, LogLevel.Info))
+    print(log:enabled(LogLevel.Warn, LogLevel.Warn))
+    print(log:enabled(LogLevel.Warn, LogLevel.Error))
+    print(log:enabled(LogLevel.Error, LogLevel.Trace))
+    print(log:enabled(LogLevel.Error, LogLevel.Debug))
+    print(log:enabled(LogLevel.Error, LogLevel.Info))
+    print(log:enabled(LogLevel.Error, LogLevel.Warn))
+    print(log:enabled(LogLevel.Error, LogLevel.Error))

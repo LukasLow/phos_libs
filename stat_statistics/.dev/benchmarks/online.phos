@@ -1,0 +1,13 @@
+from "stat_statistics" import accumulator, push, finish
+
+def!rs observation(index Int) -> F64:
+    return rs(index) -> F64 { (index % 97) as f64 }
+
+def main():
+    state := accumulator()
+    for index in 0..1000000:
+        accepted := push(state!mut, observation(index)) || false
+        if not accepted:
+            print("unexpected error")
+            return
+    print(finish(state))

@@ -1,0 +1,4 @@
+name = "dequebench"
+
+[deps]
+data_deque = { path = "../../.." }

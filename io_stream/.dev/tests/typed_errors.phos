@@ -1,0 +1,27 @@
+from "io_stream" import IoErr
+from "text_string" import DecodeErr
+from "text_string" import from_utf8_typed
+
+type LoadErr one:
+    from IoErr
+    from DecodeErr
+
+# Simulated byte source so the example needs no files.
+def read_sample(mode Int) -> Result[List[U8], IoErr]:
+    if mode == 1:
+        return Err(IoErr.NotFound)
+    if mode == 2:
+        return [195, 164, 255]
+    if mode == 3:
+        return [195, 164, 226, 130]
+    return [195, 164]
+
+def load_sample(mode Int) -> Result[Str, LoadErr]:
+    data := read_sample(mode)?
+    return from_utf8_typed(data)?
+
+def main():
+    print(load_sample(0))
+    print(load_sample(1))
+    print(load_sample(2))
+    print(load_sample(3))

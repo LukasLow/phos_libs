@@ -1,0 +1,65 @@
+# Only for the known complete, uncompressed ASCII85 fixture from stages.py.
+# Reuse private transfer primitives in a temporary project, without new exports.
+from core import read_file, reserved_bytes, text_from_bytes
+from .local85:encode import read_word, write_group
+from .local85:decode import read_group, emit, valid, biased_word, WORD_OFFSET, MAX_BIASED_WORD
+from .main import ticks
+
+def binary(data List[U8], digits Bool) -> List[U8]:
+    groups := len(data) // 4
+    output := reserved_bytes(81920) || []
+    for group in 0..groups:
+        word := read_word(data, group, 4)
+        if digits:
+            first := word // 52200625
+            second := (word // 614125) % 85
+            third := (word // 7225) % 85
+            fourth := (word // 85) % 85
+            fifth := word % 85
+            write_group(output!mut, first, second, third, fourth, fifth, 5)
+        else:
+            emit(output!mut, word, 4)
+    return output
+
+def symbols(text Str, mode Int) -> List[U8]:
+    size := len(text)
+    output := reserved_bytes(81920) || []
+    offset := 0
+    while offset < size:
+        raw := read_group(text, offset)
+        if mode == 0:
+            write_group(output!mut, raw.first, raw.second, raw.third, raw.fourth, raw.fifth, 5)
+        else:
+            if mode == 2:
+                if not valid(raw.first) or not valid(raw.second) or not valid(raw.third) or not valid(raw.fourth) or not valid(raw.fifth):
+                    return []
+            word := biased_word(raw.first, raw.second, raw.third, raw.fourth, raw.fifth)
+            if mode == 2 and word > MAX_BIASED_WORD:
+                return []
+            emit(output!mut, word - WORD_OFFSET, 4)
+        offset += 5
+    return output
+
+def main():
+    data := read_file("input.bin") || []
+    encoded := read_file("encoded.bin") || []
+    digits := read_file("digits.bin") || []
+    text := text_from_bytes(encoded) || ""
+    if len(data) != 65536 or len(text) != 81920 or len(digits) != 81920:
+        return
+    for mode in 0..2:
+        for _batch in 0..8:
+            begin := ticks()
+            for _iteration in 0..16:
+                result := binary(data, mode == 1)
+                if (mode == 0 and result != data) or (mode == 1 and result != digits):
+                    return
+            print(ticks() - begin)
+    for mode in 0..3:
+        for _batch in 0..8:
+            begin := ticks()
+            for _iteration in 0..16:
+                result := symbols(text, mode)
+                if (mode == 0 and result != encoded) or (mode != 0 and result != data):
+                    return
+            print(ticks() - begin)

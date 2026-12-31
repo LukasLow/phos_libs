@@ -1,0 +1,27 @@
+# ok|text|16 bytes in hex|canonical text
+# separator/hex/length|text|Legacy byte offset or text length
+ok|00000000-0000-0000-0000-000000000000|00000000000000000000000000000000|00000000-0000-0000-0000-000000000000
+ok|FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF|ffffffffffffffffffffffffffffffff|ffffffff-ffff-ffff-ffff-ffffffffffff
+ok|F81d4fAe-7dEc-11D0-A765-00A0c91E6bF6|f81d4fae7dec11d0a76500a0c91e6bf6|f81d4fae-7dec-11d0-a765-00a0c91e6bf6
+ok|00112233-4455-6677-8899-aAbBcCdDeEfF|00112233445566778899aabbccddeeff|00112233-4455-6677-8899-aabbccddeeff
+ok|01234567-89ab-cdef-0123-456789abcdef|0123456789abcdef0123456789abcdef|01234567-89ab-cdef-0123-456789abcdef
+ok|deadbeef-0123-f456-e789-abcdef012345|deadbeef0123f456e789abcdef012345|deadbeef-0123-f456-e789-abcdef012345
+ok|00010203-0405-0607-0809-0A0b0C0d0E0f|000102030405060708090a0b0c0d0e0f|00010203-0405-0607-0809-0a0b0c0d0e0f
+ok|fedcba98-7654-3210-fedc-ba9876543210|fedcba9876543210fedcba9876543210|fedcba98-7654-3210-fedc-ba9876543210
+separator|01234567_89ab-cdef-0123-456789abcdef|8
+separator|01234567-89ab0cdef-0123-456789abcdef|13
+separator|01234567-89ab-cdef/0123-456789abcdef|18
+separator|01234567-89ab-cdef-0123f456789abcdef|23
+separator|-1234567-89ab-cdef-0123-456789abcdef|0
+separator|0123456--89ab-cdef-0123-456789abcdef|7
+separator|01234567--9ab-cdef-0123-456789abcdef|9
+separator|01234567-89ab--def-0123-456789abcdef|14
+separator|01234567-89ab-cdef-0123--56789abcdef|24
+separator|01234567-89ab-cdef-0123-456789abcde-|35
+separator|0123456-789ab-cdef-0123-456789abcdef|7
+separator|01234567-89ab-cdef-01234-56789abcdef|23
+hex|g1234567-89ab-cdef-0123-456789abcdef|0
+hex|01234567-89ab-cdef-0123-456789abcdeZ|35
+length|0123456789abcdef0123456789abcdef|32
+length|01234567-89ab-cdef-0123-456789abcdef0|37
+length|{01234567-89ab-cdef-0123-456789abcdef}|38

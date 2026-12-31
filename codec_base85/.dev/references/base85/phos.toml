@@ -1,0 +1,5 @@
+name = "bench85"
+
+[deps]
+codec_base85 = { path = "../../.." }
+prim_core = { path = "../../../../prim_core" }

@@ -1,0 +1,20 @@
+import "dev_logging" as log
+from "dev_logging" import LogLevel, LogField, LogValue, EventValue, EventField, Event, LogOutcome
+
+def main():
+    # The synthetic secret belongs to the application, not either log marker.
+    _synthetic_secret := "SYNTHETIC-SECRET-NOT-FOR-LOG"
+    simple := LogField(name="access_token", value=LogValue.Redacted)
+    print(simple)
+    print(log:format_event(LogLevel.Info, "public message", [simple!copy]))
+    typed := EventField(name="access_token", value=EventValue.Redacted)
+    print(typed)
+    event := Event(level=LogLevel.Info, target="worker", message="public message", fields=[typed!copy])
+    result := log:format_record(LogLevel.Info, event, [])
+    match result!take:
+        Ok(outcome):
+            match outcome!take:
+                LogOutcome.Line(line): print(line)
+                LogOutcome.Filtered: print("unexpected filtered")
+        Err(error): print(error)
+    print(event)

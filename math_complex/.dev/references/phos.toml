@@ -1,0 +1,6 @@
+name = "math_complex_probe"
+
+[deps]
+cli_args = { path = "../../../cli_args" }
+math_complex = { path = "../.." }
+math_numerics = { path = "../../../math_numerics" }

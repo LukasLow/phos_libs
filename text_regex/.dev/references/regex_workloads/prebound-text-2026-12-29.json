@@ -1,0 +1,282 @@
+{
+  "schema": 1,
+  "product_head": "319c5a3f00c9f994103b3d621ece4f2a3e5d1fbb",
+  "product_legacy_tree": "d9ce8e157fd2aea6e7083fac37c8de775148d3c5",
+  "product_stdlib_tree": "fbefe37bdea004062e21008396b323d3cf4a4117",
+  "legacy_version": "legacy 0.0.2-WIP (git 319c5a3f00c9)",
+  "legacy_sha256": "d982ade403e4513b67e8438f8a42d882f94f3aaa7774233a873d3ed955147402",
+  "rustc_version": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "platform": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "kernel": "6.18.64"
+  },
+  "source_sha256": {
+    "measure_prebound_text.py": "95960fdd653fd38c607e3fb181963ba31f39917f0bd840ad35569e585ada020b",
+    "measure_allocations.py": "bf90a64299f929206e7644a238830945ba75514691f002a562215fa16f872a89",
+    "measure.py": "311bbc138b03d9d909b628f358b43445549f285c01768efa40929224b7188b2c",
+    "allocations.rs": "9344e0a3cfe4541046423a23f4e5fdce6bbf445b82253bd98c4d4713733deee6",
+    "timing_raw": "d961d4fded389e78a2fa9478bc89fe9f318a6ebb27039f78963db6a113399a95",
+    "prior_allocation_raw": "77459d460917926dbbd4a785e5214fdb71fc891c5338346b9b6c29b61aa7fcd1"
+  },
+  "rounds": 1000,
+  "repeats": 3,
+  "cases": [
+    {
+      "pattern": "café",
+      "text": "Ein café am Markt",
+      "span": [
+        4,
+        9
+      ]
+    },
+    {
+      "pattern": "café",
+      "text": "Ein Tee am Markt",
+      "span": null
+    },
+    {
+      "pattern": "[A-C]ä",
+      "text": "Plan Bäcker",
+      "span": [
+        5,
+        8
+      ]
+    },
+    {
+      "pattern": "[A-C]ä",
+      "text": "Plan Döner",
+      "span": null
+    },
+    {
+      "pattern": "^Grün$",
+      "text": "Grün",
+      "span": [
+        0,
+        5
+      ]
+    },
+    {
+      "pattern": "^Grün$",
+      "text": "Heute Grün",
+      "span": null
+    },
+    {
+      "pattern": "blau|rot",
+      "text": "Farbe rot und blau",
+      "span": [
+        6,
+        9
+      ]
+    },
+    {
+      "pattern": "blau|rot",
+      "text": "Farbe grün",
+      "span": null
+    }
+  ],
+  "match_limits": {
+    "pattern_bytes": 64,
+    "text_bytes": 64,
+    "work": 4096
+  },
+  "input_literal_utf8_bytes_per_round": 102,
+  "allocation_control": {
+    "expected": [
+      32,
+      496
+    ],
+    "profiles": {
+      "dev": {
+        "binary_sha256": "68f744d1b192e3087dc17d1a597c297b7bccb9c310c5668d342bbbcf7e3c63c6",
+        "calls": 4,
+        "requested_bytes": 480,
+        "observed": [
+          32,
+          496
+        ]
+      },
+      "prod": {
+        "binary_sha256": "e708d74060c7de764579919b6d4299a61c3e01adddeca97678f1b82ce50e92c1",
+        "calls": 4,
+        "requested_bytes": 480,
+        "observed": [
+          32,
+          496
+        ]
+      }
+    },
+    "generated_source_sha256": "a8791a31c91e9b45589490fb8b488196dbf54a8fab8ba8539d18c72284599773"
+  },
+  "variants": {
+    "literal": {
+      "region": "loop_after_pattern_setup",
+      "expected": [
+        295073009,
+        4000,
+        8000,
+        4
+      ],
+      "generated_source_sha256": "9174d15536246d3a4e1d229382f33b8215e159dde54a977b04e18f7e7e82faed",
+      "profiles": {
+        "dev": {
+          "binary_sha256": "6ece23c76046961f1b8e6e23e894b0903c6ccd25478a996e8dc5da4ad1f90c87",
+          "samples": [
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            }
+          ],
+          "counts_observed_identical": true
+        },
+        "prod": {
+          "binary_sha256": "9febd56dcd8ad8aae4fffd331b77ee34a9b700d1a0d0597a2385ea28591572f2",
+          "samples": [
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 8000,
+              "requested_bytes": 102000,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            }
+          ],
+          "counts_observed_identical": true
+        }
+      }
+    },
+    "prebound": {
+      "region": "loop_after_pattern_and_prebound_text_setup",
+      "expected": [
+        295073009,
+        4000,
+        8000,
+        4
+      ],
+      "generated_source_sha256": "e832416da78e1ebde82e549783a260509346cc52d9ef4bd237322e65d804cddc",
+      "profiles": {
+        "dev": {
+          "binary_sha256": "3aaeb6f79ccc30850dd956f8aa7c2e4b2e991a10a3294dcd9288f4386e024f80",
+          "samples": [
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            }
+          ],
+          "counts_observed_identical": true
+        },
+        "prod": {
+          "binary_sha256": "0451540be111a1e2ec1abbc8c35e8aab0dea41386cb7e8994fe9e201378b3500",
+          "samples": [
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            },
+            {
+              "calls": 0,
+              "requested_bytes": 0,
+              "observed": [
+                295073009,
+                4000,
+                8000,
+                4
+              ]
+            }
+          ],
+          "counts_observed_identical": true
+        }
+      }
+    }
+  },
+  "complete": true
+}

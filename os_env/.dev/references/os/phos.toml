@@ -1,0 +1,7 @@
+name = "os_reference"
+
+[deps]
+cli_args = { path = "../../../../cli_args" }
+os_env = { path = "../../.." }
+prim_core = { path = "../../../../prim_core" }
+text_string = { path = "../../../../text_string" }

@@ -1,0 +1,65 @@
+{"flavor": "Posix", "operation": "normalize", "input": [""], "reference": "."}
+{"flavor": "Posix", "operation": "normalize", "input": ["/"], "reference": "/"}
+{"flavor": "Posix", "operation": "normalize", "input": ["///a//b/./../c/"], "reference": "/a/c"}
+{"flavor": "Posix", "operation": "normalize", "input": ["a/./.."], "reference": "."}
+{"flavor": "Posix", "operation": "normalize", "input": ["a/../../b"], "reference": "../b"}
+{"flavor": "Posix", "operation": "normalize", "input": ["../../a/../.."], "reference": "../../.."}
+{"flavor": "Posix", "operation": "normalize", "input": ["/a/../.."], "reference": "/"}
+{"flavor": "Posix", "operation": "normalize", "input": ["/../root"], "reference": "/root"}
+{"flavor": "Posix", "operation": "normalize", "input": ["./.env/../ä😀"], "reference": "ä😀"}
+{"flavor": "Windows", "operation": "normalize", "input": [""], "reference": "."}
+{"flavor": "Windows", "operation": "normalize", "input": ["a/./b\\..\\c/"], "reference": "a\\c"}
+{"flavor": "Windows", "operation": "normalize", "input": ["C:"], "reference": "C:"}
+{"flavor": "Windows", "operation": "normalize", "input": ["C:../a/b/.."], "reference": "C:..\\a"}
+{"flavor": "Windows", "operation": "normalize", "input": ["C:a/.."], "reference": "C:"}
+{"flavor": "Windows", "operation": "normalize", "input": ["c:/a/.."], "reference": "c:\\"}
+{"flavor": "Windows", "operation": "normalize", "input": ["\\root/.."], "reference": "\\"}
+{"flavor": "Windows", "operation": "normalize", "input": ["\\root/../.."], "reference": "\\"}
+{"flavor": "Windows", "operation": "normalize", "input": ["C:/../a"], "reference": "C:\\a"}
+{"flavor": "Windows", "operation": "normalize", "input": ["//host/share/a/../b"], "reference": "\\\\host\\share\\b"}
+{"flavor": "Windows", "operation": "normalize", "input": ["//host/share/a/../.."], "reference": "\\\\host\\share\\"}
+{"flavor": "Posix", "operation": "join", "input": ["/base", "a/../b/"], "reference": "/base/a/../b/"}
+{"flavor": "Posix", "operation": "join", "input": ["/base/", ""], "reference": "/base/"}
+{"flavor": "Posix", "operation": "join", "input": ["", ""], "reference": ""}
+{"flavor": "Posix", "operation": "join", "input": ["a", "/b"], "reference": "/b"}
+{"flavor": "Windows", "operation": "join", "input": ["C:/base", "./foo/../x/"], "reference": "C:/base\\./foo/../x/"}
+{"flavor": "Windows", "operation": "join", "input": ["C:", "foo"], "reference": "C:foo"}
+{"flavor": "Windows", "operation": "join", "input": ["//h/s/base", "foo"], "reference": "//h/s/base\\foo"}
+{"flavor": "Windows", "operation": "join", "input": ["C:/base", "D:relative"], "reference": "D:relative"}
+{"flavor": "Windows", "operation": "join", "input": ["C:/base", "C:/other"], "reference": "C:/other"}
+{"flavor": "Windows", "operation": "join", "input": ["C:/base", "\\other"], "reference": "C:\\other"}
+{"flavor": "Windows", "operation": "join", "input": ["C:/base", "//h/s"], "reference": "//h/s"}
+{"flavor": "Posix", "operation": "extension", "input": ["/a/archive.tar.gz", ""], "reference": "/a/archive.tar"}
+{"flavor": "Posix", "operation": "extension", "input": [".env", ".local"], "reference": ".env.local"}
+{"flavor": "Posix", "operation": "extension", "input": ["file.", ""], "reference": "file."}
+{"flavor": "Posix", "operation": "extension", "input": ["file", "."], "reference": {"error": "ValueError"}}
+{"flavor": "Posix", "operation": "extension", "input": ["a/..", ".txt"], "reference": "a/...txt"}
+{"flavor": "Posix", "operation": "extension", "input": ["/", ""], "reference": {"error": "ValueError"}}
+{"flavor": "Windows", "operation": "extension", "input": ["C:/a/.env", ".local"], "reference": "C:\\a\\.env.local"}
+{"flavor": "Windows", "operation": "extension", "input": ["C:/a/", ".txt"], "reference": "C:\\a.txt"}
+{"flavor": "Windows", "operation": "extension", "input": ["C:", ".txt"], "reference": {"error": "ValueError"}}
+{"flavor": "Windows", "operation": "extension", "input": ["//h/s", ".txt"], "reference": {"error": "ValueError"}}
+{"flavor": "Posix", "operation": "relative", "input": ["/a/b/c", "/a/b"], "reference": "c"}
+{"flavor": "Posix", "operation": "relative", "input": ["/a/x", "/a/b/c"], "reference": "../../x"}
+{"flavor": "Posix", "operation": "relative", "input": ["/a/b/..", "/a"], "reference": "."}
+{"flavor": "Posix", "operation": "relative", "input": ["a/b", "a"], "reference": "b"}
+{"flavor": "Posix", "operation": "relative", "input": ["../a", "b"], "reference": "../../a"}
+{"flavor": "Posix", "operation": "relative", "input": ["/a", "a"], "reference": {"error": "ValueError"}}
+{"flavor": "Posix", "operation": "relative", "input": ["/../a", "/"], "reference": "a"}
+{"flavor": "Windows", "operation": "relative", "input": ["C:/base/target", "c:/base/other"], "reference": "..\\target"}
+{"flavor": "Windows", "operation": "relative", "input": ["C:/base/Target", "C:/base/target"], "reference": "."}
+{"flavor": "Windows", "operation": "relative", "input": ["C:/base", "D:/base"], "reference": {"error": "ValueError"}}
+{"flavor": "Windows", "operation": "relative", "input": ["C:base/target", "c:base"], "reference": "target"}
+{"flavor": "Windows", "operation": "relative", "input": ["C:/base", "C:base"], "reference": {"error": "ValueError"}}
+{"flavor": "Windows", "operation": "relative", "input": ["\\base/target", "\\base"], "reference": "target"}
+{"flavor": "Windows", "operation": "relative", "input": ["//host/share/base/target", "\\\\host\\share\\base"], "reference": "target"}
+{"flavor": "Windows", "operation": "relative", "input": ["//HOST/share/base", "//host/share/base"], "reference": "."}
+{"flavor": "Windows", "operation": "relative", "input": ["//host/share1/base", "//host/share2/base"], "reference": {"error": "ValueError"}}
+{"flavor": "Posix", "operation": "split", "input": [""], "reference": ["", ""]}
+{"flavor": "Posix", "operation": "split", "input": ["/"], "reference": ["/", ""]}
+{"flavor": "Posix", "operation": "split", "input": ["a//b/./"], "reference": ["a//b/.", ""]}
+{"flavor": "Windows", "operation": "split", "input": ["C:"], "reference": ["C:", ""]}
+{"flavor": "Windows", "operation": "split", "input": ["C:foo"], "reference": ["C:", "foo"]}
+{"flavor": "Windows", "operation": "split", "input": ["C:/foo"], "reference": ["C:/", "foo"]}
+{"flavor": "Windows", "operation": "split", "input": ["//host/share"], "reference": ["//host/share", ""]}
+{"flavor": "Windows", "operation": "split", "input": ["//host/share/foo/"], "reference": ["//host/share/foo", ""]}

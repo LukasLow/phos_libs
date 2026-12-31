@@ -1,0 +1,4 @@
+name = "handlemapbench"
+
+[deps]
+data_handlemap = { path = "../../.." }

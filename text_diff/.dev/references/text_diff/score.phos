@@ -1,0 +1,29 @@
+import "cli_args" as cli
+import "text_diff" as diff
+
+def measure(size Int, stride Int, runs Int):
+    before List[Int] := []
+    after List[Int] := []
+    for pos in 0..size:
+        value := pos % 7
+        before.append(value)
+        if pos % stride == stride // 2:
+            after.append(-1)
+        else:
+            after.append(value)
+    total := 0.0
+    for _run in 0..runs:
+        value := diff:similarity(before, after) || -1.0
+        total += value
+    print(total)
+
+def main():
+    args := cli:args() || []
+    if args == ["empty"]:
+        measure(0, 1, 2000000)
+    elseif args == ["typical"]:
+        measure(1000, 100, 10000)
+    elseif args == ["large"]:
+        measure(100000, 100000, 500)
+    elseif args == ["disjoint"]:
+        measure(128, 1, 200)

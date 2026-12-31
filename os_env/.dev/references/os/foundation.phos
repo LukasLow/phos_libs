@@ -1,0 +1,20 @@
+import "os_env" as os
+import "cli_args" as cli
+
+def main():
+    print(os:environment())
+    print(os:current_dir())
+    exe := os:current_exe()
+    print(exe)
+    print(os:home_dir())
+    print(os:cache_dir())
+    print(os:temp_dir())
+    print(os:platform())
+    print(cli:args())
+    # Test-only unescaped spelling of the same Result, so the caller can
+    # compare filesystem identity without parsing Debug syntax.
+    match exe:
+        Ok(path):
+            print(path)
+        Err(_):
+            print("")

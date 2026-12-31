@@ -1,0 +1,8 @@
+name = "text_format_probe"
+
+[deps]
+cli_args = { path = "../../../../cli_args" }
+io_stream = { path = "../../../../io_stream" }
+prim_core = { path = "../../../../prim_core" }
+text_format = { path = "../../.." }
+text_string = { path = "../../../../text_string" }

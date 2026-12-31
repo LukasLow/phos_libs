@@ -1,0 +1,152 @@
+baseline dev
+rows 0 bytes 0
+read_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_all ns 48 48 49
+write_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_all ns 63 63 63
+rows 256 bytes 7168
+read_all allocations=1281 reallocations=262 requested_bytes=49056 peak_live_bytes=40960 retained_bytes=0
+read_all ns 798966 823666 1599170
+write_all allocations=1 reallocations=0 requested_bytes=7168 peak_live_bytes=7168 retained_bytes=0
+write_all ns 597804 1049191 2375666
+rows 1 bytes 90129
+read_all allocations=6 reallocations=14 requested_bytes=262352 peak_live_bytes=131288 retained_bytes=0
+read_all ns 6319625 6411166 6747854
+write_all allocations=1 reallocations=0 requested_bytes=90129 peak_live_bytes=90129 retained_bytes=0
+write_all ns 6937666 7025979 7729541
+baseline prod
+rows 0 bytes 0
+read_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_all ns 8 8 8
+write_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_all ns 8 8 9
+rows 256 bytes 7168
+read_all allocations=1281 reallocations=262 requested_bytes=49056 peak_live_bytes=40960 retained_bytes=0
+read_all ns 119837 121987 130845
+write_all allocations=1 reallocations=0 requested_bytes=7168 peak_live_bytes=7168 retained_bytes=0
+write_all ns 52945 52979 65666
+rows 1 bytes 90129
+read_all allocations=6 reallocations=14 requested_bytes=262352 peak_live_bytes=131288 retained_bytes=0
+read_all ns 770958 826895 948833
+write_all allocations=1 reallocations=0 requested_bytes=90129 peak_live_bytes=90129 retained_bytes=0
+write_all ns 692500 742062 768291
+current dev
+rows 0 bytes 0
+read_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_all ns 108 108 147
+write_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_all ns 67 68 199
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 54 54 119
+cold_stream allocations=1 reallocations=0 requested_bytes=4096 peak_live_bytes=4096 retained_bytes=0
+cold_stream ns 284 288 578
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 126 126 127
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 17 17 17
+rows 256 bytes 7168
+read_all allocations=1283 reallocations=262 requested_bytes=49440 peak_live_bytes=41344 retained_bytes=0
+read_all ns 661008 693333 882579
+write_all allocations=1 reallocations=0 requested_bytes=7168 peak_live_bytes=7168 retained_bytes=0
+write_all ns 708137 777050 923470
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 557662 628370 795983
+cold_stream allocations=13 reallocations=2 requested_bytes=4768 peak_live_bytes=4752 retained_bytes=0
+cold_stream ns 603166 639216 689058
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 607200 624037 686925
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 731629 752358 778029
+convert_row allocations=768 reallocations=0 requested_bytes=28416 peak_live_bytes=111 retained_bytes=0
+convert_row ns 117825 121312 127266
+rows 1 bytes 90129
+read_all allocations=7 reallocations=14 requested_bytes=262544 peak_live_bytes=131480 retained_bytes=0
+read_all ns 4822917 4896812 4952666
+write_all allocations=1 reallocations=0 requested_bytes=90129 peak_live_bytes=90129 retained_bytes=0
+write_all ns 2150104 2246083 2313145
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 4769271 4819166 4855979
+cold_stream allocations=7 reallocations=14 requested_bytes=266544 peak_live_bytes=135480 retained_bytes=0
+cold_stream ns 5543021 5655979 5794833
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 5494875 5620646 5707416
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 2145416 2236083 2291833
+convert_row allocations=3 reallocations=0 requested_bytes=82021 peak_live_bytes=82021 retained_bytes=0
+convert_row ns 4500 4562 5062
+current prod
+rows 0 bytes 0
+read_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_all ns 12 12 12
+write_all allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_all ns 8 8 8
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 7 7 8
+cold_stream allocations=1 reallocations=0 requested_bytes=4096 peak_live_bytes=4096 retained_bytes=0
+cold_stream ns 90 90 90
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 18 18 18
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 2 3 3
+rows 256 bytes 7168
+read_all allocations=1283 reallocations=262 requested_bytes=49440 peak_live_bytes=41344 retained_bytes=0
+read_all ns 126245 128716 142862
+write_all allocations=1 reallocations=0 requested_bytes=7168 peak_live_bytes=7168 retained_bytes=0
+write_all ns 43175 43579 45358
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 93608 97075 100041
+cold_stream allocations=13 reallocations=2 requested_bytes=4768 peak_live_bytes=4752 retained_bytes=0
+cold_stream ns 112654 115979 136791
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 113029 113487 116070
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 51833 53000 58558
+convert_row allocations=768 reallocations=0 requested_bytes=28416 peak_live_bytes=111 retained_bytes=0
+convert_row ns 18041 18537 33470
+rows 1 bytes 90129
+read_all allocations=7 reallocations=14 requested_bytes=262544 peak_live_bytes=131480 retained_bytes=0
+read_all ns 856333 897916 932500
+write_all allocations=1 reallocations=0 requested_bytes=90129 peak_live_bytes=90129 retained_bytes=0
+write_all ns 357812 359166 362166
+next_into allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+next_into ns 856187 873604 926083
+cold_stream allocations=7 reallocations=14 requested_bytes=266544 peak_live_bytes=135480 retained_bytes=0
+cold_stream ns 1043583 1055833 1083208
+read_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+read_stream ns 1011229 1048437 1105833
+write_stream allocations=0 reallocations=0 requested_bytes=0 peak_live_bytes=0 retained_bytes=0
+write_stream ns 356875 357687 375271
+convert_row allocations=3 reallocations=0 requested_bytes=82021 peak_live_bytes=82021 retained_bytes=0
+convert_row ns 4104 4333 4500
+Go
+rows 0 bytes 0
+read_all allocations=4 bytes=4400
+read_all ns 363 387 597
+write_all allocations=2 bytes=4144
+write_all ns 237 278 627
+read_stream allocations=4 bytes=4400
+read_stream ns 353 382 462
+write_stream allocations=0 bytes=0
+write_stream ns 6 6 6
+rows 256 bytes 7168
+read_all allocations=534 bytes=42872
+read_all ns 36641 38629 66375
+write_all allocations=4 bytes=16432
+write_all ns 24425 24595 26962
+read_stream allocations=270 bytes=10832
+read_stream ns 30129 31495 57820
+write_stream allocations=0 bytes=0
+write_stream ns 23625 23745 24300
+convert_row allocations=1280 bytes=28672
+convert_row ns 18262 19850 79454
+rows 1 bytes 90129
+read_all allocations=36 bytes=478504
+read_all ns 231604 303666 446270
+write_all allocations=8 bytes=262192
+write_all ns 323521 348041 378750
+read_stream allocations=35 bytes=478480
+read_stream ns 225229 281333 457104
+write_stream allocations=0 bytes=0
+write_stream ns 330354 333729 392270
+convert_row allocations=5 bytes=82024
+convert_row ns 3916 4021 4604

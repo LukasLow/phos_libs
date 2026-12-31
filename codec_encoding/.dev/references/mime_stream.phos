@@ -1,0 +1,35 @@
+import "codec_encoding" as encoding
+
+def run() -> Result[None, encoding:MimeDecodeErr]:
+    state := encoding:base64_mime_decoder(1)?
+    output List[U8] := [165, 165, 165]
+    print(encoding:mime_decoder_update(state!mut, [90,32,13], output[0..0]!mut))
+    print(encoding:mime_decoder_update(state!mut, [10,103,32,61,13], output[0..0]!mut))
+    print(encoding:mime_decoder_update(state!mut, [103,32,61,13], output[0..1]!mut))
+    print(output)
+    print(encoding:mime_decoder_update(state!mut, [10,61], output[0..0]!mut))
+    print(encoding:mime_decoder_finish(state!mut))
+    print(encoding:mime_decoder_finish(state!mut))
+    print(encoding:mime_decoder_update(state!mut, [], output!mut))
+    bad_cr := encoding:base64_mime_decoder(1)?
+    print(encoding:mime_decoder_update(bad_cr!mut, [90,103,13], output[0..1]!mut))
+    print(encoding:mime_decoder_update(bad_cr!mut, [88], output!mut))
+    print(encoding:mime_decoder_finish(bad_cr!mut))
+    bad_bits := encoding:base64_mime_decoder(1)?
+    print(encoding:mime_decoder_update(bad_bits!mut, [90,32,13,10,104,32], output[0..1]!mut))
+    print(encoding:mime_decoder_update(bad_bits!mut, [61], output!mut))
+    print(encoding:mime_decoder_update(bad_bits!mut, [61], output!mut))
+    bad_pad := encoding:base64_mime_decoder(2)?
+    print(encoding:mime_decoder_update(bad_pad!mut, [90,103,61,32,13,10], output!mut))
+    print(encoding:mime_decoder_update(bad_pad!mut, [65], output!mut))
+    limited := encoding:base64_mime_decoder(0)?
+    print(encoding:mime_decoder_update(limited!mut, [32,9,90,103], output!mut))
+    print(output)
+    end_cr := encoding:base64_mime_decoder(0)?
+    print(encoding:mime_decoder_update(end_cr!mut, [13], output!mut))
+    print(encoding:mime_decoder_finish(end_cr!mut))
+    print(encoding:mime_decoder_finish(end_cr!mut))
+    return None
+
+def main():
+    print(run())

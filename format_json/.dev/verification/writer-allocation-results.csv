@@ -1,0 +1,13 @@
+variant,items,sorted,output_bytes,allocations,reallocations,requested_bytes
+draft,1,false,49,20,7,713
+draft,1,true,49,20,7,713
+draft,32,false,1537,516,136,16089
+draft,32,true,1537,516,136,16089
+draft,512,false,24577,8196,2060,254169
+draft,512,true,24577,8196,2060,254169
+reserved,1,false,49,20,3,697
+reserved,1,true,49,20,3,697
+reserved,32,false,1537,516,8,15577
+reserved,32,true,1537,516,8,15577
+reserved,512,false,24577,8196,12,245977
+reserved,512,true,24577,8196,12,245977

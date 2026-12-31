@@ -1,0 +1,50 @@
+type Sink all:
+    total Int
+    verify Bool
+    data List[U8]
+
+def Sink.write(self!mut, data Slice[U8]) -> Result[Int, io:IoErr]:
+    count := len(data)
+    if count > 3:
+        count = 3
+    if self.verify:
+        for index in 0..count:
+            if index in 0..len(data):
+                item := data[index]
+                self.data.append(item)
+    self.total += count
+    return count
+
+def send(sink Sink!mut, field Str!take) -> Int:
+    size := format:write(sink!mut, field!take, 65538) || -1
+    if sink.verify:
+        received := text:from_utf8(sink.data) || "invalid UTF-8"
+        print(received, size)
+        sink.data.clear()
+    return size
+
+def render(source Str, runs Int, with_writer Bool, verify Bool) -> Int:
+    total := 0
+    sink := Sink(0, verify, [])
+    if not verify:
+        probe(false)
+    for _index in 0..runs:
+        value := format:quote(source, 65538) || "failed"
+        total += sample(value, verify)
+        if with_writer:
+            total += send(sink!mut, value!take)
+    return total + sink.total
+
+# Each write consumes a separate owned string. Prepare them before both probes.
+def transfer(runs Int, verify Bool) -> Int:
+    fields List[Str] := []
+    for _index in 0..runs:
+        fields.append("\"Ä😀Berlin\\n\"")
+    total := 0
+    sink := Sink(0, verify, [])
+    if not verify:
+        probe(false)
+    for _index in 0..runs:
+        field := fields.pop() || "missing"
+        total += send(sink!mut, field!take)
+    return total + sink.total

@@ -1,0 +1,5 @@
+name = "data_ranges_probe"
+
+[deps]
+data_ranges = { path = "../.." }
+prim_core = { path = "../../../prim_core" }

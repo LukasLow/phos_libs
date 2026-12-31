@@ -1,0 +1,51 @@
+from .duration import Duration
+
+def fractional_padding(zeros Int) -> Str:
+    return match zeros:
+        0: ""
+        1: "0"
+        2: "00"
+        3: "000"
+        4: "0000"
+        5: "00000"
+        6: "000000"
+        7: "0000000"
+        8: "00000000"
+        _: ""
+
+def format_duration(value Duration) -> Str:
+    raw := value.nanoseconds
+    sign := ""
+    if raw < 0:
+        sign = "-"
+    if raw > 0:
+        raw = -raw
+    hour_scale I64 := 3600000000000
+    minute_scale I64 := 60000000000
+    second_scale I64 := 1000000000
+    # The quotient fits positive I64 even when raw is MIN. Negating
+    # the partial remainder is safe because |remainder| < hour.
+    hours := -(raw // hour_scale)
+    remainder := -(raw % hour_scale)
+    minutes := remainder // minute_scale
+    remainder = remainder % minute_scale
+    seconds := remainder // second_scale
+    fraction := remainder % second_scale
+    prefix := sign!copy
+    if hours != 0:
+        prefix = f"{sign}{hours}h{minutes}m"
+    else:
+        if minutes != 0:
+            prefix = f"{sign}{minutes}m"
+    if fraction == 0:
+        return f"{prefix}{seconds}s"
+    # Count the leading zeros before removing redundant trailing zeros.
+    zeros := 0
+    probe := fraction
+    while probe < 100000000:
+        probe *= 10
+        zeros += 1
+    while fraction % 10 == 0:
+        fraction = fraction // 10
+    padding := fractional_padding(zeros)
+    return f"{prefix}{seconds}.{padding}{fraction}s"

@@ -1,0 +1,8 @@
+from .paths import run
+
+def!rs probe(done Bool):
+    extern "./allocations.rs"
+    rs(done) { allocations::probe(done) }
+
+def main():
+    _ := run(probe)

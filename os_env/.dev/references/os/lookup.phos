@@ -1,0 +1,36 @@
+import "os_env" as os
+
+def find_linear(entries List[os:EnvEntry], name Str) -> Int?:
+    pos := 0
+    for entry in entries:
+        if entry.name == name:
+            return pos
+        pos += 1
+    return None
+
+# Exact, case-sensitive lookup in an unchanged, name-sorted snapshot.
+# Return the first position, so the caller can borrow even a large value.
+def find_sorted(entries List[os:EnvEntry], name Str) -> Int?:
+    begin := 0
+    if begin in 0..len(entries):
+        if entries[begin].name == name:
+            return 0
+        begin = 1
+    end := len(entries)
+    while begin < end:
+        middle := begin + (end - begin) // 2
+        if middle in 0..len(entries):
+            if entries[middle].name!read < name:
+                begin = middle + 1
+            else:
+                end = middle
+    if begin in 0..len(entries):
+        if entries[begin].name == name:
+            return begin
+    return None
+
+# Choose once per snapshot, outside the query loop.
+def select_lookup(entries List[os:EnvEntry]) -> def(List[os:EnvEntry], Str) -> Int?:
+    if len(entries) <= 16:
+        return find_linear
+    return find_sorted

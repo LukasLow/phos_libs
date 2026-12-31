@@ -1,0 +1,9 @@
+import "cli_args" as cli
+import "os_env" as os
+
+def main():
+    args := cli:args() || []
+    for arg in args:
+        print(os:expand_env(arg, os:MissingEnv.Empty))
+        print(os:expand_env(arg, os:MissingEnv.Keep))
+        print(os:expand_env(arg, os:MissingEnv.Fail))

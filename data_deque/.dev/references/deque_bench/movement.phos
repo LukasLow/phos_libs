@@ -1,0 +1,22 @@
+import "data_deque" as deque
+
+# Address values are used only for equality. No pointer outlives the borrow.
+def!rs start_address(view Slice[Int]) -> Usize:
+    return rs(view) -> Usize { view.as_ptr() as usize }
+
+def main():
+    widths := [512, 1024, 2048]
+    for width in widths:
+        queue deque:Deque[Int] := deque:bounded(width)
+        empty := queue.make_contiguous()
+        previous := start_address(empty)
+        changed := 0
+        moved := 0
+        for step in 0..width:
+            queue.push_front(step)
+            view := queue.make_contiguous()
+            if step > 0 and start_address(view[1..len(view)]) != previous:
+                changed += 1
+                moved += step
+            previous = start_address(view)
+        print(width, changed, moved)

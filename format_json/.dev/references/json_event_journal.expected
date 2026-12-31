@@ -1,0 +1,9 @@
+{"label":"Notiz März","meta":{"done":false,"id":9007199254740993}}
+{"label":"Arbeit fertig","meta":{"done":true,"id":9007199254740994}}
+{"label":"Zusammenfassung 😀","meta":{"done":true,"id":9007199254740995}}
+
+1 0 Ok("Notiz März") Ok(9007199254740993) Ok("9007199254740993") Ok(false)
+2 68 Ok("Arbeit fertig") Ok(9007199254740994) Ok("9007199254740994") Ok(true)
+3 137 Ok("Zusammenfassung 😀") Ok(9007199254740995) Ok("9007199254740995") Ok(true)
+Ok(None)
+Ok(())

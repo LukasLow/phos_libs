@@ -101,6 +101,43 @@ prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
 Dafür sind Python ab 3.11 und der Phos-Compiler im PATH erforderlich.
 Alternativ wählt `PHOS` eine bestimmte Compilerdatei.
 
+### Regressionstests und Messungen
+
+Die zusätzlichen Regressionstests liegen im jeweiligen Paket unter
+`.dev/tests/`. Der gemeinsame Runner benötigt auch `rustc` mit Edition 2024.
+Er erstellt temporäre Projekte und bindet die lokalen Pakete ein. Aus dem
+Repo-Stamm kannst du alle Fälle auflisten oder nach Paket und Testname filtern.
+
+```sh
+python3 -B .dev/regression.py --list
+python3 -B .dev/regression.py web_http
+python3 -B .dev/regression.py
+```
+
+Mit `--include-ignored` laufen auch die aufwendigen Tests für Kompression,
+TOML und Unicode. Setze dafür `UNICODE_TEST_DIR` auf das entpackte Verzeichnis
+mit `NormalizationTest.txt` und `auxiliary/GraphemeBreakTest.txt` aus Unicode 17.
+
+Unter `.dev/references/` liegen Vergleichsprogramme und Testdaten,
+unter `.dev/verification/` die fachlichen Prüfungen und unter
+`.dev/benchmarks/` die Messprogramme. Für native Rust-Messprogramme erzeugt
+der folgende Aufruf in einem temporären Verzeichnis die benötigten
+Phos-Bibliotheken und führt die Messung aus. Mit `--check` wird nur gebaut.
+
+```sh
+python3 -B .dev/probe.py -p prod data_list/.dev/references/list_bounds.rs
+```
+
+Historische Messwerte tragen die Kennzeichnung `legacy`. Sie beschreiben
+einen früheren Compilerstand und erlauben keine Aussage zur Leistung von Phos.
+Die Skripte und Vorlagen unter `.dev/legacy/` dokumentieren den damaligen
+Versuchsaufbau. In diesen Vorlagen steht `legacy` auch als Platzhalter für
+werkzeugspezifische Pfade, Befehle und Umgebungsvariablen. Sie erfordern
+den passenden alten Quellbaum und eine Anpassung an dessen Werkzeuge.
+Neue Messergebnisse gehören nach `.dev/results/` im jeweiligen Paket.
+
+### Versionen und Stdlib
+
 Git-Versionen gelten je Paket, beispielsweise `prim_bit@v0.1.0`. Bei einem
 privaten Repository benötigt Git dafür Leserechte. Die Aufnahme in die
 Phos-Stdlib wird im Compiler-Projekt über die

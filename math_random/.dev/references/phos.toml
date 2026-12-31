@@ -1,0 +1,4 @@
+name = "math_random_probe"
+
+[deps]
+math_random = { path = "../.." }

@@ -1,0 +1,8 @@
+import "math_random" as random
+
+def main():
+    generator := random:seeded(0)
+    checksum U64 := 0
+    for _index in 0..10000000:
+        checksum = checksum ^ generator.next_u64()
+    print(checksum, generator.state)

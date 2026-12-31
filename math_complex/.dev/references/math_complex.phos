@@ -1,0 +1,150 @@
+import "cli_args" as cli
+import "math_numerics" as math
+import "math_complex" as c
+from "math_complex" import Complex
+
+# Nur für die Kostenmessung mit kleinen, endlichen Eingaben.
+def corrected(first Float, second Float, third Float, fourth Float) -> Float:
+    product := second * fourth
+    high := math:fma(first, third, product)
+    low := math:fma(second, fourth, -product)
+    if low == 0.0:
+        return high
+    return high + low
+
+def diagnostic(count Int, mode Int) -> Result[Float, Str]:
+    checksum := 0.0
+    position := -1.0
+    for _index in 0..count:
+        if mode == 6:
+            checksum += position + 0.75
+        elseif mode == 7:
+            pair := Complex(position, 0.75)
+            checksum += pair.real + pair.imaginary
+        elseif mode == 8:
+            conjugated := c:conjugate(Complex(position, -0.75))
+            checksum += conjugated.real + conjugated.imaginary
+        elseif mode == 9:
+            verified := c:checked(position, 0.75)?
+            checksum += verified.real + verified.imaginary
+        elseif mode == 10:
+            real := position * 1.125 - 0.75 * (position - 0.5)
+            imag := position * (position - 0.5) + 0.75 * 1.125
+            checksum += real + imag
+        elseif mode == 11:
+            horizontal := corrected(position, -0.75, 1.125, position - 0.5)
+            vertical := corrected(position, 0.75, position - 0.5, 1.125)
+            checksum += horizontal + vertical
+        elseif mode == 12:
+            checksum += c:phase(Complex(position, 0.75))?
+        elseif mode == 13:
+            checksum += (position + 0.75) * (1.0 / 41.0)
+        else:
+            checksum += (position + 0.75) * 0.024390243902439025
+        position += 0.001953125
+        if position == 1.0:
+            position = -1.0
+    return checksum
+
+def workload(count Int, mode Int) -> Result[Float, Str]:
+    if mode >= 6:
+        return diagnostic(count, mode)?
+    checksum := 0.0
+    position := -1.0
+    for _index in 0..count:
+        value := Complex(position, 0.75)
+        if mode == 0:
+            root := c:sqrt(value)?
+            angle := c:log(value)?
+            wave := c:sin(value)?
+            ratio := c:div(wave, root)?
+            checksum += ratio.real + ratio.imaginary + angle.real + angle.imaginary
+        else:
+            result := Complex(0.0, 0.0)
+            if mode == 1:
+                result = c:sqrt(value)?
+            elseif mode == 2:
+                result = c:log(value)?
+            elseif mode == 3:
+                result = c:sin(value)?
+            elseif mode == 4:
+                result = c:div(value, Complex(1.125, position - 0.5))?
+            else:
+                result = c:mul(value, Complex(1.125, position - 0.5))?
+            checksum += result.real + result.imaginary
+        position += 0.001953125
+        if position == 1.0:
+            position = -1.0
+    return checksum
+
+# Nur die Messanwendung benötigt eine monotone Uhr. Die Bibliothek
+# hat keinen Zugriff auf die Uhr und kennt den Messmodus nicht.
+def!rs nanos() -> Int:
+    return rs() -> Int {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
+    }
+
+# Auch gleiche Eingaben für jede Wiederholung neu auswerten.
+def!rs opaque(count Int) -> Int:
+    return rs(count) -> Int { std::hint::black_box(count) }
+
+def batches(count Int, mode Int):
+    results List[Float] := []
+    for block in 0..10:
+        results.clear()
+        begin_ns := nanos()
+        for _repeat in 0..8:
+            checksum Float := workload(opaque(count), mode) || -1.0
+            results.append(checksum)
+        elapsed := nanos() - begin_ns
+        # Der erste Block wärmt auch den Ergebnispuffer auf.
+        print(block, elapsed)
+        for result in results:
+            print(result)
+
+def main():
+    args List[Str] := cli:args() || []
+    count := 0
+    mode := 0
+    warm := false
+    for argument in args:
+        if argument == "warm":
+            warm = true
+        if argument == "4096":
+            count = 4096
+        if argument == "65536":
+            count = 65536
+        if argument == "sqrt":
+            mode = 1
+        if argument == "log":
+            mode = 2
+        if argument == "sin":
+            mode = 3
+        if argument == "div":
+            mode = 4
+        if argument == "mul":
+            mode = 5
+        if argument == "scalar":
+            mode = 6
+        if argument == "pair":
+            mode = 7
+        if argument == "call":
+            mode = 8
+        if argument == "checked":
+            mode = 9
+        if argument == "raw":
+            mode = 10
+        if argument == "compensated":
+            mode = 11
+        if argument == "phase":
+            mode = 12
+        if argument == "divide":
+            mode = 13
+        if argument == "reciprocal":
+            mode = 14
+    if warm:
+        batches(count, mode)
+    else:
+        total := workload(count, mode) || -1.0
+        print(total)

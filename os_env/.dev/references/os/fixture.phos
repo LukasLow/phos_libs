@@ -1,0 +1,24 @@
+import "os_env" as os
+import "text_string" as text
+from "os_env" import EnvErr
+
+def check_invalid() -> Result[Int, EnvErr]:
+    _value := os:get_env("=")?
+    return 0
+
+def main():
+    key := "PHOS_TEST_ENV_LOOKUP_9812"
+    print(os:get_env(key))
+    print(os:get_env(""))
+    print(os:get_env("A=B"))
+    bytes List[U8] := [65, 0, 66]
+    nul_name := text:from_utf8(bytes) || ""
+    if text:byte_len(nul_name) != 3:
+        return
+    print(os:get_env(nul_name))
+    print(os:get_env("A"))
+    print(os:get_env(key))
+    status := check_invalid() || match err:
+        EnvErr.InvalidName: 1
+        EnvErr.InvalidUnicode: 2
+    print(status)

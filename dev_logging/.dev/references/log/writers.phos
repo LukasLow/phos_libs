@@ -1,0 +1,58 @@
+import "dev_logging" as log
+import "text_string" as text
+from "dev_logging" import LogLevel, Event, EventField, EventValue, LogErr
+
+type Probe all:
+    data List[U8]
+    mode Int
+    calls Int
+
+def Probe.write(self!mut, data Slice[U8]) -> Result[Int, LogErr]:
+    self.calls += 1
+    if self.mode == 1:
+        return 0
+    if self.mode == 2:
+        return len(data) + 1
+    if self.mode == 3 and self.calls > 1:
+        return Err(LogErr.WriteFailed)
+    if self.mode == 4:
+        return -1
+    pos := 0
+    if pos in 0..len(data):
+        self.data.append(data[pos])
+        return 1
+    return 0
+
+def Probe.flush(self!mut) -> Result[None, LogErr]:
+    return Err(LogErr.FlushFailed)
+
+def fake_clock() -> I64:
+    return 123
+
+def main():
+    root := log:logger(LogLevel.Info)
+    parent := log:derive(root, [EventField("time", EventValue.Integer(fake_clock()))]) || log:logger(LogLevel.Error)
+    child := log:derive(parent, [EventField("source", EventValue.Text("main.phos")), EventField("key", EventValue.Redacted)]) || log:logger(LogLevel.Error)
+    event := Event(LogLevel.Info, "worker", "é\n", [EventField("key", EventValue.Flag(true))])
+    memory := log:memory_writer()
+    print(log:emit(child, event, memory!mut))
+    print(log:flush(memory!mut))
+    print(log:emit(parent, event, memory!mut))
+    print(log:emit(root, event, memory!mut))
+    decoded := text:from_utf8(memory.data) || "invalid"
+    print(decoded)
+    for mode in 0..5:
+        probe := Probe([], mode, 0)
+        disabled := Event(LogLevel.Debug, "", "", [])
+        print(log:emit(child, disabled, probe!mut))
+        print(probe.calls)
+        print(log:emit(child, event, probe!mut))
+        print(log:flush(probe!mut))
+        partial := text:from_utf8(probe.data) || "invalid"
+        print(partial)
+    long := text:repeat("x", 257) || ""
+    print(log:derive(root, [EventField(long!copy, EventValue.Redacted)]))
+    invalid := Event(LogLevel.Info, long!take, "", [])
+    untouched := Probe([], 0, 0)
+    print(log:emit(root, invalid, untouched!mut))
+    print(untouched.calls)

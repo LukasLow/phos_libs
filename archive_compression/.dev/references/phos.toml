@@ -1,0 +1,4 @@
+name = "archive_compression_probe"
+
+[deps]
+archive_compression = { path = "../.." }

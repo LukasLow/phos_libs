@@ -1,0 +1,753 @@
+{
+  "schema": 1,
+  "product_head": "319c5a3f00c9f994103b3d621ece4f2a3e5d1fbb",
+  "product_legacy_tree": "d9ce8e157fd2aea6e7083fac37c8de775148d3c5",
+  "product_stdlib_tree": "fbefe37bdea004062e21008396b323d3cf4a4117",
+  "legacy_version": "legacy 0.0.2-WIP (git 319c5a3f00c9)",
+  "legacy_sha256": "d982ade403e4513b67e8438f8a42d882f94f3aaa7774233a873d3ed955147402",
+  "rustc_version": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+  "go_version": "go version go1.27.4 linux/amd64",
+  "platform": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "kernel": "6.18.64"
+  },
+  "cpu": 0,
+  "rounds": 5000,
+  "repeats": 3,
+  "source_sha256": {
+    "measure.py": "311bbc138b03d9d909b628f358b43445549f285c01768efa40929224b7188b2c",
+    "reference.go": "9eafb5531a9bd748ed4d645057b145fc2d8e111f7eb80f4640559979a74d94a8"
+  },
+  "patterns": [
+    {
+      "source": "café",
+      "legacy_atoms": 4,
+      "go_source_bytes": 5
+    },
+    {
+      "source": "[A-C]ä",
+      "legacy_atoms": 6,
+      "go_source_bytes": 7
+    },
+    {
+      "source": "^Grün$",
+      "legacy_atoms": 6,
+      "go_source_bytes": 7
+    },
+    {
+      "source": "blau|rot",
+      "legacy_atoms": 8,
+      "go_source_bytes": 8
+    }
+  ],
+  "cases": [
+    {
+      "pattern": "café",
+      "text": "Ein café am Markt",
+      "span": [
+        4,
+        9
+      ]
+    },
+    {
+      "pattern": "café",
+      "text": "Ein Tee am Markt",
+      "span": null
+    },
+    {
+      "pattern": "[A-C]ä",
+      "text": "Plan Bäcker",
+      "span": [
+        5,
+        8
+      ]
+    },
+    {
+      "pattern": "[A-C]ä",
+      "text": "Plan Döner",
+      "span": null
+    },
+    {
+      "pattern": "^Grün$",
+      "text": "Grün",
+      "span": [
+        0,
+        5
+      ]
+    },
+    {
+      "pattern": "^Grün$",
+      "text": "Heute Grün",
+      "span": null
+    },
+    {
+      "pattern": "blau|rot",
+      "text": "Farbe rot und blau",
+      "span": [
+        6,
+        9
+      ]
+    },
+    {
+      "pattern": "blau|rot",
+      "text": "Farbe grün",
+      "span": null
+    }
+  ],
+  "match_limits": {
+    "pattern_bytes": 64,
+    "text_bytes": 64,
+    "work": 4096
+  },
+  "modes": {
+    "compile": {
+      "generated_source_sha256": "13de7fd608365b21aa01062ff44078b430bea94c29d7e621f2da9dcd88e09087",
+      "binary_sha256": {
+        "dev": "6900489cec5158cd9c69732fa791edf8155dd21d63bc6057099a0c08b4800a67",
+        "prod": "d6b48021a47cc90570151df08e02d665b80b2a77e3ec9c82a8d99f84bb5051d4"
+      },
+      "expected": {
+        "dev": [
+          247435662,
+          40000
+        ],
+        "prod": [
+          247435662,
+          40000
+        ],
+        "go": [
+          150767321,
+          40000
+        ]
+      },
+      "warmups": [
+        {
+          "language": "dev",
+          "ns": 29249960,
+          "observed": [
+            247435662,
+            40000
+          ]
+        },
+        {
+          "language": "prod",
+          "ns": 7055095,
+          "observed": [
+            247435662,
+            40000
+          ]
+        },
+        {
+          "language": "go",
+          "ns": 58813618,
+          "observed": [
+            150767321,
+            40000
+          ]
+        }
+      ],
+      "timings": [
+        {
+          "language": "dev",
+          "ns": 31561110,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 8418202,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "go",
+          "ns": 66027697,
+          "observed": [
+            150767321,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 8563956,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 68942918,
+          "observed": [
+            150767321,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "dev",
+          "ns": 32643761,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 67096619,
+          "observed": [
+            150767321,
+            40000
+          ],
+          "round": 2
+        },
+        {
+          "language": "dev",
+          "ns": 34353682,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 2
+        },
+        {
+          "language": "prod",
+          "ns": 7114603,
+          "observed": [
+            247435662,
+            40000
+          ],
+          "round": 2
+        }
+      ],
+      "summary_ns": {
+        "dev": {
+          "median": 32643761,
+          "min": 31561110,
+          "max": 34353682
+        },
+        "prod": {
+          "median": 8418202,
+          "min": 7114603,
+          "max": 8563956
+        },
+        "go": {
+          "median": 67096619,
+          "min": 66027697,
+          "max": 68942918
+        }
+      }
+    },
+    "compile_find": {
+      "generated_source_sha256": "c5b1dcf8f96c88e76eaa3000be22daa1ef5a0eaa4158add3966d71d7442265fe",
+      "binary_sha256": {
+        "dev": "dbc3c02407719c263a1f39d2e4f1bdcf3d97f90c8850b9117ac04579b68f3980",
+        "prod": "41accfc29a23255f3d0ec80be3bc2b6512ba104787fe9543eda05cdd5253cbae"
+      },
+      "expected": {
+        "dev": [
+          982278304,
+          20000,
+          40000,
+          40000
+        ],
+        "prod": [
+          982278304,
+          20000,
+          40000,
+          40000
+        ],
+        "go": [
+          982278304,
+          20000,
+          40000,
+          40000
+        ]
+      },
+      "warmups": [
+        {
+          "language": "dev",
+          "ns": 118228599,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ]
+        },
+        {
+          "language": "prod",
+          "ns": 18174761,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ]
+        },
+        {
+          "language": "go",
+          "ns": 65768377,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ]
+        }
+      ],
+      "timings": [
+        {
+          "language": "dev",
+          "ns": 118787318,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 18099615,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "go",
+          "ns": 64942648,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 18401503,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 63905903,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "dev",
+          "ns": 117485370,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 62971135,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 2
+        },
+        {
+          "language": "dev",
+          "ns": 117565613,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 2
+        },
+        {
+          "language": "prod",
+          "ns": 18068880,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            40000
+          ],
+          "round": 2
+        }
+      ],
+      "summary_ns": {
+        "dev": {
+          "median": 117565613,
+          "min": 117485370,
+          "max": 118787318
+        },
+        "prod": {
+          "median": 18099615,
+          "min": 18068880,
+          "max": 18401503
+        },
+        "go": {
+          "median": 63905903,
+          "min": 62971135,
+          "max": 64942648
+        }
+      }
+    },
+    "reuse_find": {
+      "generated_source_sha256": "73cc8798f6bef51377b8a76efebfeddb5e20342c6008f17c85d297ee819d348d",
+      "binary_sha256": {
+        "dev": "ff8910b39ddebc99a600beb88ce45a4b5349f03ce9f835c93d52c7df07eb312a",
+        "prod": "fdc0e085dac8d057838d45686060b6d94193a1927e78d494f0b00fb630446d5a"
+      },
+      "expected": {
+        "dev": [
+          982278304,
+          20000,
+          40000,
+          4
+        ],
+        "prod": [
+          982278304,
+          20000,
+          40000,
+          4
+        ],
+        "go": [
+          982278304,
+          20000,
+          40000,
+          4
+        ]
+      },
+      "warmups": [
+        {
+          "language": "dev",
+          "ns": 104364940,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ]
+        },
+        {
+          "language": "prod",
+          "ns": 13817521,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ]
+        },
+        {
+          "language": "go",
+          "ns": 8516086,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ]
+        }
+      ],
+      "timings": [
+        {
+          "language": "dev",
+          "ns": 97260712,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 13692440,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 0
+        },
+        {
+          "language": "go",
+          "ns": 9638770,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 0
+        },
+        {
+          "language": "prod",
+          "ns": 13397917,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 8602403,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 1
+        },
+        {
+          "language": "dev",
+          "ns": 92156165,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 1
+        },
+        {
+          "language": "go",
+          "ns": 13096325,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 2
+        },
+        {
+          "language": "dev",
+          "ns": 87956982,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 2
+        },
+        {
+          "language": "prod",
+          "ns": 13517923,
+          "observed": [
+            982278304,
+            20000,
+            40000,
+            4
+          ],
+          "round": 2
+        }
+      ],
+      "summary_ns": {
+        "dev": {
+          "median": 92156165,
+          "min": 87956982,
+          "max": 97260712
+        },
+        "prod": {
+          "median": 13517923,
+          "min": 13397917,
+          "max": 13692440
+        },
+        "go": {
+          "median": 9638770,
+          "min": 8602403,
+          "max": 13096325
+        }
+      }
+    }
+  },
+  "go_binary_sha256": "59e5b6fd5f11e0bf8cf0fe09da051255a5531b36149f01de27f76bfaf80c1570",
+  "span_reference": {
+    "generated_source_sha256": "223a9cb365cc9e56caa96f780380248cdca259f473ceb01f7849b06f0226ec4c",
+    "expected": [
+      [
+        4,
+        9
+      ],
+      [
+        -1,
+        -1
+      ],
+      [
+        5,
+        8
+      ],
+      [
+        -1,
+        -1
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        -1,
+        -1
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        -1,
+        -1
+      ]
+    ],
+    "observed": {
+      "dev": [
+        [
+          4,
+          9
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          6,
+          9
+        ],
+        [
+          -1,
+          -1
+        ]
+      ],
+      "prod": [
+        [
+          4,
+          9
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          6,
+          9
+        ],
+        [
+          -1,
+          -1
+        ]
+      ],
+      "go": [
+        [
+          4,
+          9
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          5,
+          8
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          -1,
+          -1
+        ],
+        [
+          6,
+          9
+        ],
+        [
+          -1,
+          -1
+        ]
+      ]
+    },
+    "binary_sha256": {
+      "dev": "7291d7b0bd42dd2227155ad6db72dbb414e88cbcad86cf0d7962553a279641e4",
+      "prod": "0f492526658073f1d99eca6085501832a1830192141fbf7bc683448f9d02770d"
+    }
+  },
+  "complete": true
+}

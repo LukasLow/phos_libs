@@ -1,0 +1,8 @@
+import "text_scan" as scan
+def main():
+    state := scan:cursor("ä\r\n😀")
+    print(scan:cursor_peek(state))
+    for _index in 0..4:
+        print(scan:cursor_read(state!mut))
+    print(scan:cursor_position(state))
+    print(scan:cursor_peek(state))

@@ -1,0 +1,54 @@
+import "cli_args" as cli
+import "prim_core" as core
+import "text_string" as text
+import "os_env" as os
+
+def run(probe def(Bool)) -> Result[Int, os:EnvErr]:
+    args := cli:args() || []
+    runs := 0
+    lookup := false
+    key := "K0000"
+    for arg in args:
+        if arg == "lookup":
+            lookup = true
+        elseif arg == "late":
+            lookup = true
+            key = "END_KEY"
+        elseif arg != "snapshot":
+            for pos in 0..text:byte_len(arg):
+                digit := core:text_byte(arg, pos) || 0
+                if digit < 48 or digit > 57 or runs > 100000:
+                    return 0
+                runs = runs * 10 + digit - 48
+    total := 0
+    if lookup:
+        value := ""
+        probe(false)
+        for _run in 0..runs:
+            found := os:get_env(key)?
+            match found!take:
+                Some(content):
+                    value = content!take
+                    total += 1
+                None:
+                    value = ""
+        probe(true)
+        print(total)
+        print(value)
+    else:
+        last List[os:EnvEntry] := []
+        probe(false)
+        for _run in 0..runs:
+            last = os:environment()?
+            total += len(last)
+        probe(true)
+        print(total)
+        for entry in last:
+            print(entry.name, entry.value)
+    return total
+
+def ignore_probe(done Bool):
+    _ := done
+
+def main():
+    _ := run(ignore_probe)

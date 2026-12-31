@@ -1,0 +1,4 @@
+name = "codec_encoding_probe"
+
+[deps]
+codec_encoding = { path = "../.." }

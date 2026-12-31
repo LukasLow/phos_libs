@@ -1,0 +1,7 @@
+name = "data_list_probe"
+
+[deps]
+data_list = { path = "../.." }
+prim_byte = { path = "../../../prim_byte" }
+text_helpers = { path = "../../../text_helpers" }
+text_string = { path = "../../../text_string" }
