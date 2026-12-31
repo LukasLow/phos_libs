@@ -41,8 +41,29 @@ api module:
             verbraucht; wer erneut versuchen möchte, ruft zuvor flush
             oder sync_writer auf. Automatisches Freigeben schließt nur
             das Handle und verwirft ungeflushten Inhalt. Keine
-            automatische Leerung beim Freigeben. Kein gemeinsamer
-            Lese-/Schreib-Stream und keine Netzwerk- oder Prozess-Pipe.
+            automatische Leerung beim Freigeben.
+
+            open_duplex öffnet eine vorhandene reguläre Datei mit
+            Mode.Update, einem Handle und einem begrenzten gemeinsamen
+            Puffer. FileDuplex wechselt beim nichtleeren Schreiben von
+            gelesenen zu ausstehenden Bytes; vorgelesene Daten werden
+            erst nach erfolgreichem Positionieren auf den logischen
+            Offset verworfen. Ein nichtleeres Lesen leert zuerst
+            ausstehende Ausgabe; bei Fehler bleibt der ungeschriebene
+            Rest erhalten und es wird nicht gelesen. Leere Lese- und
+            Schreibanforderungen wechseln die Richtung nicht.
+            read_duplex_line nutzt dieselbe Zeilenlogik; negatives Limit
+            und negative seek_duplex-Position werden vor I/O abgelehnt.
+            Schreiben kann aus einem gestoppten Lesezustand neu starten;
+            erfolgreiches seek_duplex setzt Puffer und EOF zurück.
+            duplex_position zählt vorgelesene Bytes ab, ausstehende
+            Ausgabe hinzu. flush_duplex leert nur Ausgabe; sync_duplex
+            synchronisiert, close_duplex verbraucht den Besitzer und
+            versucht Synchronisation. Ein erfolgloses seek nach
+            erfolgreichem Leeren macht die geschriebenen Bytes nicht
+            rückgängig. Freigabe verwirft ungeflushten Inhalt.
+            Kein gemeinsames Append/CreateNew/Truncate, keine Netzwerk-
+            oder Prozess-Pipe.
 
             transfer_limit legt einen Bytehöchstwert und einen
             1 bis 1048576 Byte großen Transferpuffer fest.
@@ -80,3 +101,4 @@ from .cursor import file_position, seek_file
 from .read import StreamErr, read_into, peek, read_line
 from .writer import FileWriter, open_writer, write, flush, writer_position, seek_writer, sync_writer, close_writer
 from .transfer import Transfer, TransferErr, transfer_limit, cancel_transfer, transfer_step, transfer_files
+from .duplex import FileDuplex, open_duplex, duplex_position, seek_duplex, peek_duplex, read_duplex_into, read_duplex_line, write_duplex, flush_duplex, sync_duplex, close_duplex

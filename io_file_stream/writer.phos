@@ -24,41 +24,49 @@ def validate_writer(port FileWriter) -> Result[None, FileErr]:
         return Err(FileErr.InvalidInput)
     return None
 
-def flush(port FileWriter!mut) -> Result[None, FileErr]:
-    validate_writer(port)?
-    while port.buffer.offset < port.buffer.end:
-        begin := port.buffer.offset
-        end := port.buffer.end
-        result := files:write(port.handle!mut, port.buffer.data[begin..end])
+# Shared drain and admission operate on the bounded unwritten suffix.
+# The owner validates its buffer before calling either helper.
+def drain_buffer(handle File!mut, buffer LineBuffer!mut) -> Result[None, FileErr]:
+    while buffer.offset < buffer.end:
+        begin := buffer.offset
+        end := buffer.end
+        result := files:write(handle!mut, buffer.data[begin..end])
         match result!take:
             Ok(count):
                 if count == 0:
                     return Err(FileErr.NoProgress)
                 if count < 0 or count > end - begin:
                     return Err(FileErr.InvalidInput)
-                port.buffer.offset += count
+                buffer.offset += count
             Err(cause):
                 if cause != FileErr.Interrupted:
                     return Err(cause!take)
-    port.buffer.offset = 0
-    port.buffer.end = 0
+    buffer.offset = 0
+    buffer.end = 0
     return None
 
-# Accept at most the free space. A failed drain never accepts new bytes.
-def write(port FileWriter!mut, data Slice[U8]) -> Result[Int, FileErr]:
+def flush(port FileWriter!mut) -> Result[None, FileErr]:
     validate_writer(port)?
+    return drain_buffer(port.handle!mut, port.buffer!mut)?
+
+# Accept at most the free space. A failed drain never accepts new bytes.
+def admit_buffer(handle File!mut, buffer LineBuffer!mut, data Slice[U8]) -> Result[Int, FileErr]:
     if len(data) == 0:
         return 0
-    capacity := len(port.buffer.data)
-    if port.buffer.offset > 0 or port.buffer.end == capacity:
-        flush(port!mut)?
-    begin := port.buffer.end
+    capacity := len(buffer.data)
+    if buffer.offset > 0 or buffer.end == capacity:
+        drain_buffer(handle!mut, buffer!mut)?
+    begin := buffer.end
     size := capacity - begin
     if size > len(data):
         size = len(data)
-    copy_bytes(port.buffer.data[begin..begin + size]!mut, data[0..size])
-    port.buffer.end += size
+    copy_bytes(buffer.data[begin..begin + size]!mut, data[0..size])
+    buffer.end += size
     return size
+
+def write(port FileWriter!mut, data Slice[U8]) -> Result[Int, FileErr]:
+    validate_writer(port)?
+    return admit_buffer(port.handle!mut, port.buffer!mut, data)?
 
 def writer_position(port FileWriter) -> Result[Int, FileErr]:
     validate_writer(port)?
