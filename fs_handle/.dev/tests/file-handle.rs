@@ -141,3 +141,102 @@ def main():
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn absolute_io_preserves_cursor_and_reports_errors() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def exercise() -> Result[None, FileErr]:
+    file := files:open("sample", Mode.Update)?
+    print(files:seek(file!mut, 2)?)
+    buffer List[U8] := [99, 99, 99]
+    print(files:read_at(file, buffer!mut, 3)?)
+    print(buffer)
+    print(files:read_at(file, buffer!mut, 4)?)
+    print(files:read_at(file, buffer!mut, -1))
+    print(files:write_at(file, [8, 9], -1))
+    print(files:write_at(file, [8, 9], 0)?)
+    print(files:position(file)?)
+    print(files:read(file!mut, buffer!mut)?)
+    print(buffer)
+    files:close(file!take)?
+    reader := files:open("sample", Mode.Read)?
+    print(files:write_at(reader, [1], 0))
+    print(files:read_at(reader, buffer!mut, 0)?)
+    print(buffer)
+    files:close(reader!take)?
+    tail := files:open("sample", Mode.Append)?
+    print(files:write_at(tail, [1], 0))
+    print(files:read_at(tail, buffer!mut, 0))
+    files:close(tail!take)?
+    fake := File("fake")
+    print(files:read_at(fake, buffer!mut, 0))
+    print(files:write_at(fake, [1], 0))
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = concat!(
+        "2\n1\n[4, 99, 99]\n0\nErr(InvalidOffset)\nErr(InvalidOffset)\n2\n",
+        "2\n2\n[3, 4, 99]\nErr(WrongMode)\n3\n[8, 9, 3]\n",
+        "Err(WrongMode)\nErr(WrongMode)\nErr(Closed)\nErr(Closed)\nOk(())\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-positional");
+        std::fs::write(project.0.join("sample"), [1, 2, 3, 4]).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), [8, 9, 3, 4]);
+    }
+}
+
+#[test]
+fn change_length_preserves_cursor_and_reports_errors() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def exercise() -> Result[None, FileErr]:
+    file := files:open("sample", Mode.Update)?
+    print(files:seek(file!mut, 4)?)
+    print(files:truncate(file!mut, -1))
+    files:truncate(file!mut, 2)?
+    print(files:position(file)?)
+    buffer List[U8] := [99, 99]
+    print(files:read(file!mut, buffer!mut)?)
+    files:truncate(file!mut, 6)?
+    print(files:position(file)?)
+    print(files:read(file!mut, buffer!mut)?)
+    print(buffer)
+    files:close(file!take)?
+    reader := files:open("sample", Mode.Read)?
+    print(files:truncate(reader!mut, 0))
+    files:close(reader!take)?
+    tail := files:open("sample", Mode.Append)?
+    print(files:truncate(tail!mut, 0))
+    files:close(tail!take)?
+    fake := File("fake")
+    print(files:truncate(fake!mut, 0))
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = concat!(
+        "4\nErr(InvalidOffset)\n4\n0\n4\n2\n[0, 0]\n",
+        "Err(WrongMode)\nErr(WrongMode)\nErr(Closed)\nOk(())\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-length");
+        std::fs::write(project.0.join("sample"), [1, 2, 3, 4]).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), [1, 2, 0, 0, 0, 0]);
+    }
+}

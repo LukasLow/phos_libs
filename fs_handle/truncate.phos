@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs truncate(file File!mut, size Int) -> Result[None, FileErr]:
+    result := rs(file, size) -> Result[None, FileErr] { file.set_length(size) }
+    return result?

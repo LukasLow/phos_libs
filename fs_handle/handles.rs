@@ -74,6 +74,45 @@ impl File {
         Ok((&h.file).write(data)? as i64)
     }
 
+    pub fn read_at_offset(&self, buffer: &mut [u8], offset: i64) -> Result<i64, FileErr> {
+        if offset < 0 { return Err(FileErr::InvalidOffset); }
+        let h = self.handle()?;
+        if h.append { return Err(FileErr::WrongMode); }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            Ok(h.file.read_at(buffer, offset as u64)? as i64)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = buffer;
+            Err(FileErr::Unsupported)
+        }
+    }
+
+    pub fn write_at_offset(&self, data: &[u8], offset: i64) -> Result<i64, FileErr> {
+        if offset < 0 { return Err(FileErr::InvalidOffset); }
+        let h = self.handle()?;
+        if !h.writable || h.append { return Err(FileErr::WrongMode); }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            Ok(h.file.write_at(data, offset as u64)? as i64)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = data;
+            Err(FileErr::Unsupported)
+        }
+    }
+
+    pub fn set_length(&self, size: i64) -> Result<(), FileErr> {
+        if size < 0 { return Err(FileErr::InvalidOffset); }
+        let h = self.handle()?;
+        if !h.writable || h.append { return Err(FileErr::WrongMode); }
+        Ok(h.file.set_len(size as u64)?)
+    }
+
     pub fn seek_absolute(&self, offset: i64) -> Result<u64, FileErr> {
         use io::{Seek, SeekFrom};
         if offset < 0 { return Err(FileErr::InvalidOffset); }

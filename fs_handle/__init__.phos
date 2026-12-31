@@ -11,7 +11,14 @@ api module:
             Bei einem nichtleeren Lesepuffer bedeutet null gelesene Bytes EOF;
             write_all versucht alle Bytes zu schreiben und meldet fehlenden
             Fortschritt. seek setzt einen absoluten, nichtnegativen Offset;
-            Append erlaubt weder read noch seek. sync verlangt Schreibzugriff.
+            read_at und write_at arbeiten auf Unix mit absoluten Offsets,
+            ohne die aktuelle Dateiposition zu ändern; auf anderen Systemen
+            liefern sie Unsupported. Kurze Lese- und Schreibvorgänge sind
+            möglich, ebenso EOF bei read_at. truncate setzt die Dateilänge,
+            kann die Datei kürzen oder mit Nullbytes erweitern und lässt
+            die aktuelle Position unverändert. Negative Offsets und Längen
+            liefern InvalidOffset. Append erlaubt weder read noch seek,
+            positionale Zugriffe oder truncate. sync verlangt Schreibzugriff.
             close verbraucht das Handle und versucht bei schreibbaren Dateien
             eine vollständige Synchronisation. Automatisches Freigeben ersetzt
             nicht die prüfbare Synchronisation durch close.
@@ -30,3 +37,6 @@ from .write_all import write_all
 from .seek import seek
 from .position import position
 from .sync import sync
+from .read_at import read_at
+from .write_at import write_at
+from .truncate import truncate

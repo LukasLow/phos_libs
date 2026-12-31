@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs read_at(file File, buffer Slice[U8]!mut, offset Int) -> Result[Int, FileErr]:
+    result := rs(file, buffer, offset) -> Result[Int, FileErr] { file.read_at_offset(buffer, offset) }
+    return result?
