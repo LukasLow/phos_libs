@@ -44,8 +44,14 @@ api module:
             automatische Leerung beim Freigeben.
 
             open_duplex öffnet eine vorhandene reguläre Datei mit
-            Mode.Update, einem Handle und einem begrenzten gemeinsamen
-            Puffer. FileDuplex wechselt beim nichtleeren Schreiben von
+            Mode.Update. open_duplex_mode akzeptiert ausdrücklich Update,
+            CreateNew oder Truncate. CreateNew erstellt exklusiv, Truncate
+            verlangt eine vorhandene reguläre Datei und leert sie.
+            Die Pufferkapazität wird vor jeder Erstellung oder Trunkierung
+            geprüft. Read und Append ergeben WrongMode; dafür gibt es
+            getrennte Reader/Writer. Beide Duplex-Konstruktoren besitzen
+            ein Handle und einen begrenzten gemeinsamen Puffer.
+            FileDuplex wechselt beim nichtleeren Schreiben von
             gelesenen zu ausstehenden Bytes; vorgelesene Daten werden
             erst nach erfolgreichem Positionieren auf den logischen
             Offset verworfen. Ein nichtleeres Lesen leert zuerst
@@ -62,8 +68,9 @@ api module:
             versucht Synchronisation. Ein erfolgloses seek nach
             erfolgreichem Leeren macht die geschriebenen Bytes nicht
             rückgängig. Freigabe verwirft ungeflushten Inhalt.
-            Kein gemeinsames Append/CreateNew/Truncate, keine Netzwerk-
-            oder Prozess-Pipe.
+            Freigabe löscht keine neu erstellte Datei und stellt keine
+            vorherigen Inhalte nach Trunkierung wieder her. Kein
+            gemeinsames Append, keine Netzwerk- oder Prozess-Pipe.
 
             transfer_limit legt einen Bytehöchstwert und einen
             1 bis 1048576 Byte großen Transferpuffer fest.
@@ -101,4 +108,4 @@ from .cursor import file_position, seek_file
 from .read import StreamErr, read_into, peek, read_line
 from .writer import FileWriter, open_writer, write, flush, writer_position, seek_writer, sync_writer, close_writer
 from .transfer import Transfer, TransferErr, transfer_limit, cancel_transfer, transfer_step, transfer_files
-from .duplex import FileDuplex, open_duplex, duplex_position, seek_duplex, peek_duplex, read_duplex_into, read_duplex_line, write_duplex, flush_duplex, sync_duplex, close_duplex
+from .duplex import FileDuplex, open_duplex, open_duplex_mode, duplex_position, seek_duplex, peek_duplex, read_duplex_into, read_duplex_line, write_duplex, flush_duplex, sync_duplex, close_duplex

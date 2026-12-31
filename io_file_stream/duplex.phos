@@ -13,8 +13,14 @@ type FileDuplex all:
     writing Bool
 
 def open_duplex(path Str, capacity Int) -> Result[FileDuplex, FileErr]:
+    return open_duplex_mode(path, Mode.Update, capacity)?
+
+def open_duplex_mode(path Str, mode Mode!take, capacity Int) -> Result[FileDuplex, FileErr]:
+    if mode == Mode.Read or mode == Mode.Append:
+        return Err(FileErr.WrongMode)
+    # Validate and allocate storage before any creation or truncation.
     data := storage(capacity)?
-    handle := files:open(path, Mode.Update)?
+    handle := files:open(path, mode!take)?
     source := FileReader(handle!take, None)
     buffer := LineBuffer(data!take, 0, 0, false, false)
     stream := FileStream(source!take, buffer!take)
