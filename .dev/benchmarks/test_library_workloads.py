@@ -80,7 +80,9 @@ class WorkloadTests(unittest.TestCase):
             for suffix in ('[deps]\nother = {path = "../other"}\n',
                            '["deps"]\nother = {path = "../other"}\n',
                            '[ deps ]\n',
-                           'description = """\n[deps]\nother = {path = "../other"}\n"""\n'):
+                           '[deps.other]\npath = "../other"\n',
+                           'description = """\n[deps]\nother = {path = "../other"}\n"""\n',
+                           'description = """\n[deps.other]\npath = "../other"\n"""\n'):
                 manifest.write_text(base + suffix)
                 with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "dependency-free"):
                     package_identity("example", root)

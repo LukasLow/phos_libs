@@ -176,10 +176,10 @@ def package_identity(name, root=ROOT):
     # TOML parser. Reject both parsed deps and any header it treats as deps,
     # even inside a TOML multiline value. This driver does not resolve a
     # transitive graph: only dependency-free packages are supported.
+    headers = (line.split("#", 1)[0].strip().strip("[]").strip()
+               for line in manifest.splitlines() if line.strip().startswith("["))
     if "deps" in fields or any(
-        line.strip().startswith("[")
-        and line.split("#", 1)[0].strip().strip("[]").strip() == "deps"
-        for line in manifest.splitlines()
+        header == "deps" or header.startswith("deps.") for header in headers
     ):
         raise ValueError(f"{name}: selected packages must be dependency-free")
     files = sorted([folder / "phos.toml", *folder.rglob("*.phos")])
