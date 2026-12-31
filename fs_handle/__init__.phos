@@ -76,6 +76,18 @@ api module:
             Unterstützung sind vom Betriebssystem und Dateisystem
             abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie,
             keine blockierenden Sperroperationen oder atomare Ersetzung.
+
+            same_contents vergleicht zwei reguläre Dateien byteweise
+            mit zwei festen 16-KiB-Lesepuffern. Es liest bis zu einer
+            Abweichung oder EOF; kein Gesamtbyte- oder Zeitlimit und
+            keine Garantie bei gleichzeitiger Änderung der Dateien.
+            Die Dateien werden schreibgeschützt geöffnet; beobachtete
+            finale Symlinks werden abgelehnt. read_link liefert auf Unix
+            die nativen Bytes des Linkziels, auch bei einem ungültigen
+            UTF-8-Namen oder einem nicht vorhandenen Ziel, ohne den
+            letzten Link zu verfolgen. Auf anderen Plattformen liefert
+            read_link Unsupported. Das Ergebnis ist keine Prüfung oder
+            Auflösung eines sicheren Pfades.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -95,3 +107,5 @@ from .read_directory import read_directory
 from .set_permissions import set_permissions
 from .set_times import set_times
 from .lock import try_lock, unlock
+from .same_contents import same_contents
+from .read_link import read_link

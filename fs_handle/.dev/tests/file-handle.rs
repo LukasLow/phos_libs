@@ -743,3 +743,105 @@ def main():
         assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), b"fixture");
     }
 }
+
+#[test]
+fn same_contents_handles_block_boundaries_and_errors() {
+    let source = r#"import "fs_handle" as files
+
+def main():
+    print(files:same_contents("empty", "empty"))
+    print(files:same_contents("empty", "large"))
+    print(files:same_contents("large", "empty"))
+    print(files:same_contents("large", "equal"))
+    print(files:same_contents("large", "changed"))
+    print(files:same_contents("large", "shorter"))
+    print(files:same_contents("shorter", "large"))
+    print(files:same_contents("large", "missing"))
+    print(files:same_contents("", "large"))
+    print(files:same_contents("folder", "large"))
+"#;
+    let expected = concat!(
+        "Ok(true)\nOk(false)\nOk(false)\nOk(true)\nOk(false)\nOk(false)\n",
+        "Ok(false)\nErr(NotFound)\nErr(InvalidPath)\nErr(NotRegular)\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-compare");
+        project.write("empty", "");
+        std::fs::create_dir(project.0.join("folder")).unwrap();
+        let data: Vec<u8> = (0..32_769).map(|i| (i % 251) as u8).collect();
+        std::fs::write(project.0.join("large"), &data).unwrap();
+        std::fs::write(project.0.join("equal"), &data).unwrap();
+        std::fs::write(project.0.join("shorter"), &data[..32_768]).unwrap();
+        let mut changed = data.clone();
+        changed[16_384] ^= 0xff;
+        std::fs::write(project.0.join("changed"), &changed).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(std::fs::read(project.0.join("large")).unwrap(), data);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn read_link_returns_raw_target_without_following_it() {
+    let source = r#"import "fs_handle" as files
+
+def main():
+    print(files:read_link("raw"))
+    print(files:read_link("dangling"))
+    print(files:read_link("link"))
+    print(files:read_link("missing"))
+    print(files:read_link(""))
+    print(files:read_link("sample"))
+    print(files:same_contents("link", "sample"))
+"#;
+    let expected = concat!(
+        "Ok([255, 47, 120])\nOk([109, 105, 115, 115, 105, 110, 103])\n",
+        "Ok([115, 97, 109, 112, 108, 101])\nErr(NotFound)\n",
+        "Err(InvalidPath)\nErr(InvalidInput)\nErr(Symlink)\n"
+    );
+    for profile in ["dev", "prod"] {
+        use std::os::unix::ffi::OsStrExt;
+        let project = Project::new("file-handle-read-link");
+        project.write("sample", "fixture");
+        std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&[255, 47, 120]), project.0.join("raw")).unwrap();
+        std::os::unix::fs::symlink("missing", project.0.join("dangling")).unwrap();
+        std::os::unix::fs::symlink("sample", project.0.join("link")).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn same_contents_releases_handles_on_result_and_error() {
+    let source = r#"import "fs_handle" as files
+
+def!rs descriptor_count() -> Int:
+    return rs() -> Int { std::fs::read_dir("/proc/self/fd").map(|items| items.count() as i64).unwrap_or(-1) }
+
+def main():
+    before := descriptor_count()
+    print(before > 0)
+    print(files:same_contents("sample", "sample"))
+    print(descriptor_count() == before)
+    print(files:same_contents("sample", "other"))
+    print(descriptor_count() == before)
+    print(files:same_contents("sample", "missing"))
+    print(descriptor_count() == before)
+"#;
+    let expected = "true\nOk(true)\ntrue\nOk(false)\ntrue\nErr(NotFound)\ntrue\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-compare-drop");
+        project.write("sample", "fixture");
+        project.write("other", "different");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
