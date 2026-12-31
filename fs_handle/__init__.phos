@@ -74,8 +74,15 @@ api module:
             Schließen oder automatisches Freigeben beendet den Besitz
             des OS-Handles. Die Sperrwirkung, zulässige Zugriffsmodi und
             Unterstützung sind vom Betriebssystem und Dateisystem
-            abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie,
-            keine blockierenden Sperroperationen.
+            abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie.
+            lock verlangt zusätzlich die ausdrückliche Angabe
+            wait_for_lock: false entspricht try_lock; true ruft die
+            blockierende OS-Sperre auf. Bei einer konkurrierenden
+            Sperre kann dieser Aufruf unbegrenzt warten, auch bei
+            gegenseitigem Warten mehrerer Besitzer. Es gibt keine
+            Zeitgrenze oder automatische Freigabe fremder Sperren.
+            Eine zweite Sperranforderung
+            desselben Handles wird weiterhin mit Busy abgelehnt.
 
             same_contents vergleicht zwei reguläre Dateien byteweise
             mit zwei festen 16-KiB-Lesepuffern. Es liest bis zu einer
@@ -177,7 +184,7 @@ from .directory import DirectoryCursor, DirectoryEntry, open_directory, close_di
 from .read_directory import read_directory
 from .set_permissions import set_permissions
 from .set_times import set_times
-from .lock import try_lock, unlock
+from .lock import try_lock, lock, unlock
 from .same_contents import same_contents
 from .read_link import read_link
 from .copy_new import copy_new, copy_with_times_new

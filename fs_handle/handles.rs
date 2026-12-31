@@ -183,6 +183,17 @@ impl File {
         }
     }
 
+    pub fn wait_advisory_lock(&self, exclusive: bool) -> Result<(), FileErr> {
+        let h = self.handle()?;
+        let mut locked = h.locked.lock().unwrap_or_else(|e| e.into_inner());
+        if *locked { return Err(FileErr::Busy); }
+        // Only this owner's flag is held. The registry lock has already
+        // been released; the OS may wait until a competing lock is released.
+        if exclusive { h.file.lock()?; } else { h.file.lock_shared()?; }
+        *locked = true;
+        Ok(())
+    }
+
     pub fn unlock_advisory(&self) -> Result<(), FileErr> {
         let h = self.handle()?;
         let mut locked = h.locked.lock().unwrap_or_else(|e| e.into_inner());
