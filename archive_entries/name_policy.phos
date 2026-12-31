@@ -1,0 +1,106 @@
+from "fs_path" import PathFlavor, lexical_safe_relative
+from .types import ArchiveKind, ArchiveLimits, ArchiveLimitKind, ArchiveErr
+
+def!rs archive_byte_len(value Str) -> Int:
+    return rs(value) -> Int { value.len() as i64 }
+
+def!rs archive_byte_at(value Str, index Int) -> Int:
+    return rs(value, index) -> Int { value.as_bytes().get(index as usize).map_or(-1, |byte| i64::from(*byte)) }
+
+def is_directory(kind ArchiveKind) -> Bool:
+    return match kind:
+        Directory: true
+        _: false
+
+def portable_byte(value Int) -> Bool:
+    return (value >= 65 and value <= 90) or (value >= 97 and value <= 122) or (value >= 48 and value <= 57) or value == 46 or value == 95 or value == 45
+
+# Check raw syntax before a path parser can collapse repeated delimiters.
+# Deliberately narrow portable ASCII profile, not a generic path sanitizer.
+def check_name(value Str, kind ArchiveKind, entry Int, limits ArchiveLimits) -> Result[Bool, ArchiveErr]:
+    size := archive_byte_len(value)
+    if size == 0:
+        return Err(ArchiveErr.InvalidName(entry, 0))
+    if size > limits.name_bytes:
+        return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.NameBytes, entry, limits.name_bytes))
+    depth := 1
+    if depth > limits.depth:
+        return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.Depth, entry, limits.depth))
+    previous_separator := true
+    for index in 0..size:
+        item := archive_byte_at(value, index)
+        if item == 47:
+            if previous_separator:
+                return Err(ArchiveErr.InvalidName(entry, index))
+            if index == size - 1:
+                if not is_directory(kind):
+                    return Err(ArchiveErr.InvalidName(entry, index))
+            else:
+                if depth == limits.depth:
+                    return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.Depth, entry, limits.depth))
+                depth += 1
+            previous_separator = true
+        else:
+            if not portable_byte(item):
+                return Err(ArchiveErr.InvalidName(entry, index))
+            previous_separator = false
+    return true
+
+# Reuse the stack prerequisite for relative shape, dot/parent components,
+# Win32 device aliases and trailing periods. No filesystem calls.
+def name_components(value Str, entry Int) -> Result[List[Str], ArchiveErr]:
+    parsed := lexical_safe_relative(value, PathFlavor.Windows)
+    match parsed!take:
+        Ok(parts):
+            return parts.components!take
+        Err(cause):
+            return Err(ArchiveErr.UnsafePath(entry, cause!take))
+
+# Independent name-only check; does not validate entry size or collisions.
+def validate_entry_name(value Str, kind ArchiveKind, limits ArchiveLimits) -> Result[List[Str], ArchiveErr]:
+    if limits.entries < 0 or limits.depth < 0 or limits.name_bytes < 0 or limits.entry_bytes < 0 or limits.total_bytes < 0:
+        return Err(ArchiveErr.InvalidLimits)
+    match kind:
+        Regular:
+            _regular := true
+        Directory:
+            _directory := true
+        _:
+            return Err(ArchiveErr.UnsupportedKind(0))
+    _ := check_name(value, kind, 0, limits)?
+    return name_components(value, 0)?
+
+test "Portable relative entry names":
+    limits := ArchiveLimits(8, 4, 64, 10, 20)
+    value := validate_entry_name("dir/file.txt", ArchiveKind.Regular, limits) || []
+    assert len(value) == 2
+    if 0 in 0..len(value) and 1 in 0..len(value):
+        assert value[0] == "dir"
+        assert value[1] == "file.txt"
+    invalid := validate_entry_name("a//b", ArchiveKind.Regular, limits) || []
+    assert len(invalid) == 0
+    reserved := validate_entry_name("NUL.txt", ArchiveKind.Regular, limits) || []
+    assert len(reserved) == 0
+
+test "Exact name length and component depth":
+    exact := ArchiveLimits(3, 2, 4, 10, 20)
+    accepted := validate_entry_name("a/b/", ArchiveKind.Directory, exact)
+    match accepted!take:
+        Ok(parts):
+            assert len(parts) == 2
+        _:
+            assert false
+    too_long := validate_entry_name("ab/cd", ArchiveKind.Regular, exact)
+    match too_long!take:
+        Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.NameBytes, entry, limit)):
+            assert entry == 0
+            assert limit == 4
+        _:
+            assert false
+    too_deep := validate_entry_name("a/b", ArchiveKind.Regular, ArchiveLimits(3, 1, 4, 10, 20))
+    match too_deep!take:
+        Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.Depth, entry, limit)):
+            assert entry == 0
+            assert limit == 1
+        _:
+            assert false

@@ -1,0 +1,5 @@
+[package]
+name = "archive_entries"
+
+[deps]
+fs_path = { path = "../fs_path" }

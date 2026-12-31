@@ -35,6 +35,7 @@ Der Unterstrich gehört zum Paketnamen. Es gibt kein separates Paket `web`.
 | --- | --- |
 | [algo_sort](algo_sort/__init__.phos) | Sortierverfahren und Ordnungsprüfung |
 | [archive_compression](archive_compression/__init__.phos) | DEFLATE kodieren und dekodieren |
+| [archive_entries](archive_entries/__init__.phos) | Archiv-Metadaten vorab prüfen; kein Entpacken |
 | [cli_args](cli_args/__init__.phos) | Argumente und Fehlerausgabe |
 | [code_context](code_context/__init__.phos) | Abbruch, Fristen und Werte für Aufrufe |
 | [code_embed](code_embed/__init__.phos) | Dateien über relative Pfade einbetten |

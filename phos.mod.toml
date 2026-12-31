@@ -1,5 +1,6 @@
 algo_sort = "./algo_sort"
 archive_compression = "./archive_compression"
+archive_entries = "./archive_entries"
 cli_args = "./cli_args"
 code_context = "./code_context"
 code_embed = "./code_embed"

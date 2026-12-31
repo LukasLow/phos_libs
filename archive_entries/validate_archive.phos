@@ -1,0 +1,190 @@
+from .types import ArchiveKind, ArchiveEntry, ArchiveLimits, ArchiveLimitKind, ArchiveErr, ArchiveTarget, ArchivePlan
+from .name_policy import check_name, name_components, is_directory
+
+# Exact ASCII-case comparison is sufficient for the intentionally
+# ASCII-only portable name profile. No Unicode/filesystem equivalence claim.
+def!rs same_ascii(left Str, right Str) -> Bool:
+    return rs(left, right) -> Bool { left.eq_ignore_ascii_case(right) }
+
+def compare_targets(left ArchiveTarget, right ArchiveTarget) -> Result[Bool, ArchiveErr]:
+    shared := len(left.components)
+    if len(right.components) < shared:
+        shared = len(right.components)
+    for index in 0..shared:
+        if index in 0..len(left.components) and index in 0..len(right.components):
+            left_name := left.components[index]!read
+            right_name := right.components[index]!read
+            if not same_ascii(left_name, right_name):
+                return true
+            if left_name != right_name:
+                # Even distinct children cannot spell one shared directory
+                # with different case under the portable policy.
+                return Err(ArchiveErr.CaseCollision(left.source_index, right.source_index, index))
+    if len(left.components) == len(right.components):
+        if is_directory(left.kind) != is_directory(right.kind):
+            return Err(ArchiveErr.FileDirectoryConflict(left.source_index, right.source_index))
+        return Err(ArchiveErr.DuplicateTarget(left.source_index, right.source_index))
+    if len(left.components) < len(right.components):
+        if not is_directory(left.kind):
+            return Err(ArchiveErr.FileDirectoryConflict(left.source_index, right.source_index))
+    elseif not is_directory(right.kind):
+        return Err(ArchiveErr.FileDirectoryConflict(left.source_index, right.source_index))
+    return true
+
+def!rs reserve_targets(count Int) -> Result[List[ArchiveTarget], ArchiveErr]:
+    result := rs(count) -> Result[List[ArchiveTarget], ArchiveErr] {
+        let amount = usize::try_from(count).map_err(|_| ArchiveErr::Capacity)?;
+        let mut targets = Vec::new();
+        targets.try_reserve_exact(amount).map_err(|_| ArchiveErr::Capacity)?;
+        Ok(targets)
+    }
+    return result?
+
+def validate_archive(entries Slice[ArchiveEntry], limits ArchiveLimits) -> Result[ArchivePlan, ArchiveErr]:
+    if limits.entries < 0 or limits.depth < 0 or limits.name_bytes < 0 or limits.entry_bytes < 0 or limits.total_bytes < 0:
+        return Err(ArchiveErr.InvalidLimits)
+    if len(entries) > limits.entries:
+        return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.Entries, limits.entries, limits.entries))
+    total := 0
+    # Full size, raw name syntax and depth preflight before plan reservation.
+    for index in 0..len(entries):
+        if index in 0..len(entries):
+            item := entries[index]!read
+            match item.kind:
+                Regular:
+                    if item.size < 0:
+                        return Err(ArchiveErr.InvalidSize(index))
+                Directory:
+                    if item.size != 0:
+                        return Err(ArchiveErr.InvalidSize(index))
+                _:
+                    return Err(ArchiveErr.UnsupportedKind(index))
+            if item.size > limits.entry_bytes:
+                return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.EntryBytes, index, limits.entry_bytes))
+            if item.size > limits.total_bytes - total:
+                return Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.TotalBytes, index, limits.total_bytes))
+            _ := check_name(item.name, item.kind, index, limits)?
+            total += item.size
+    targets := reserve_targets(len(entries))?
+    for index in 0..len(entries):
+        if index in 0..len(entries):
+            item := entries[index]!read
+            parts := name_components(item.name, index)?
+            target := ArchiveTarget(index, parts!take, item.kind!copy, item.size)
+            for previous in targets:
+                _ := compare_targets(previous, target)?
+            targets.append(target!take)
+    return ArchivePlan(targets!take, total)
+
+test "Validate metadata and declared size limits":
+    limits := ArchiveLimits(8, 4, 64, 10, 20)
+    plan := validate_archive([ArchiveEntry("dir/", ArchiveKind.Directory, 0), ArchiveEntry("dir/file.txt", ArchiveKind.Regular, 5)], limits) || ArchivePlan([], -1)
+    assert len(plan.targets) == 2
+    assert plan.total_bytes == 5
+    too_large := validate_archive([ArchiveEntry("large.txt", ArchiveKind.Regular, 11)], limits) || ArchivePlan([], -1)
+    assert too_large.total_bytes == -1
+
+test "Reject incompatible logical target metadata":
+    limits := ArchiveLimits(8, 4, 64, 10, 20)
+    duplicate := validate_archive([ArchiveEntry("same", ArchiveKind.Regular, 0), ArchiveEntry("same", ArchiveKind.Regular, 0)], limits) || ArchivePlan([], -1)
+    assert duplicate.total_bytes == -1
+    conflict := validate_archive([ArchiveEntry("file", ArchiveKind.Regular, 0), ArchiveEntry("file/child", ArchiveKind.Regular, 0)], limits) || ArchivePlan([], -1)
+    assert conflict.total_bytes == -1
+    case_conflict := validate_archive([ArchiveEntry("A/x", ArchiveKind.Regular, 0), ArchiveEntry("a/y", ArchiveKind.Regular, 0)], limits) || ArchivePlan([], -1)
+    assert case_conflict.total_bytes == -1
+    unsupported := validate_archive([ArchiveEntry("alias", ArchiveKind.Symlink, 0)], limits) || ArchivePlan([], -1)
+    assert unsupported.total_bytes == -1
+
+test "Typed duplicate, case and kind errors":
+    limits := ArchiveLimits(8, 4, 64, 10, 20)
+    duplicate := validate_archive([ArchiveEntry("same", ArchiveKind.Regular, 0), ArchiveEntry("same", ArchiveKind.Regular, 0)], limits)
+    match duplicate!take:
+        Err(ArchiveErr.DuplicateTarget(first, second)):
+            assert first == 0
+            assert second == 1
+        _:
+            assert false
+    conflict := validate_archive([ArchiveEntry("A/x", ArchiveKind.Regular, 0), ArchiveEntry("a/y", ArchiveKind.Regular, 0)], limits)
+    match conflict!take:
+        Err(ArchiveErr.CaseCollision(first, second, component)):
+            assert first == 0
+            assert second == 1
+            assert component == 0
+        _:
+            assert false
+    unsupported := validate_archive([ArchiveEntry("alias", ArchiveKind.Symlink, 0)], limits)
+    match unsupported!take:
+        Err(ArchiveErr.UnsupportedKind(index)):
+            assert index == 0
+        _:
+            assert false
+
+test "Boundary at maximum declared integer size":
+    maximum Int := 9223372036854775807
+    limits := ArchiveLimits(2, 1, 1, maximum, maximum)
+    exact := validate_archive([ArchiveEntry("a", ArchiveKind.Regular, maximum)], limits)
+    match exact!take:
+        Ok(plan):
+            assert plan.total_bytes == maximum
+        _:
+            assert false
+    exceeded := validate_archive([ArchiveEntry("a", ArchiveKind.Regular, maximum), ArchiveEntry("b", ArchiveKind.Regular, 1)], limits)
+    match exceeded!take:
+        Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.TotalBytes, entry, limit)):
+            assert entry == 1
+            assert limit == maximum
+        _:
+            assert false
+
+test "Entry count boundaries and invalid declared sizes":
+    zero := ArchiveLimits(0, 0, 0, 0, 0)
+    empty := validate_archive([], zero)
+    match empty!take:
+        Ok(plan):
+            assert len(plan.targets) == 0
+            assert plan.total_bytes == 0
+        _:
+            assert false
+    over_count := validate_archive([ArchiveEntry("a", ArchiveKind.Regular, 0)], zero)
+    match over_count!take:
+        Err(ArchiveErr.LimitExceeded(ArchiveLimitKind.Entries, entry, limit)):
+            assert entry == 0
+            assert limit == 0
+        _:
+            assert false
+    invalid_limits := validate_archive([], ArchiveLimits(-1, 2, 20, 10, 20))
+    match invalid_limits!take:
+        Err(ArchiveErr.InvalidLimits):
+            assert true
+        _:
+            assert false
+    limits := ArchiveLimits(3, 2, 20, 10, 20)
+    negative := validate_archive([ArchiveEntry("a", ArchiveKind.Regular, -1)], limits)
+    match negative!take:
+        Err(ArchiveErr.InvalidSize(index)):
+            assert index == 0
+        _:
+            assert false
+    directory_size := validate_archive([ArchiveEntry("dir/", ArchiveKind.Directory, 1)], limits)
+    match directory_size!take:
+        Err(ArchiveErr.InvalidSize(index)):
+            assert index == 0
+        _:
+            assert false
+
+test "Shared directory siblings and reverse ancestor ordering":
+    limits := ArchiveLimits(3, 2, 32, 10, 20)
+    siblings := validate_archive([ArchiveEntry("dir/a", ArchiveKind.Regular, 9), ArchiveEntry("dir/b", ArchiveKind.Regular, 10), ArchiveEntry("dir/", ArchiveKind.Directory, 0)], limits)
+    match siblings!take:
+        Ok(plan):
+            assert len(plan.targets) == 3
+            assert plan.total_bytes == 19
+        _:
+            assert false
+    reverse_conflict := validate_archive([ArchiveEntry("file/child", ArchiveKind.Regular, 0), ArchiveEntry("file", ArchiveKind.Regular, 0)], limits)
+    match reverse_conflict!take:
+        Err(ArchiveErr.FileDirectoryConflict(first, second)):
+            assert first == 0
+            assert second == 1
+        _:
+            assert false
