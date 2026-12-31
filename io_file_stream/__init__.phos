@@ -14,7 +14,9 @@ api module:
             Kurze Lesevorgänge sind normal; bei nichtleerem Ziel bedeutet
             null EOF. read_line verwendet io_buffered mit dem angegebenen
             Nutzbyte-Limit (LF/CRLF werden nicht mitgezählt). Ein zu langer
-            Eintrag oder Lesefehler stoppt die Zeilenlesefunktion; seek_file
+            Eintrag oder Lesefehler stoppt den Leser; nichtleere peek/read_into
+            liefern InvalidInput bis zum erfolgreichen seek_file. Leere Ziele
+            liefern null ohne neuen I/O oder Positionsänderung. seek_file
             verwirft den Puffer und setzt den Zustand nach erfolgreichem
             Positionieren zurück. Fehler der Datei werden bei read_line als
             StreamErr.FileErr erhalten, Zeilenfehler als StreamErr.LineErr.

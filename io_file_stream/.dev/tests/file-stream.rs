@@ -66,8 +66,14 @@ def exercise() -> Result[None, StreamErr]:
     print(stream:file_position(port)?)
     print(stream:read_line(port!mut, 1))
     print(stream:read_line(port!mut, 5))
+    before := stream:file_position(port)?
+    empty List[U8] := []
+    print(stream:peek(port!mut, empty!mut))
+    print(stream:read_into(port!mut, empty!mut))
+    print(stream:file_position(port)? == before)
     target List[U8] := [99, 99]
     print(stream:peek(port!mut, target!mut))
+    print(stream:read_into(port!mut, target!mut))
     print(stream:seek_file(port!mut, 0)?)
     print(stream:read_line(port!mut, 3)?)
     port.buffer.offset = -1
@@ -81,7 +87,7 @@ def main():
 "#;
     let expected = concat!(
         "Err(InvalidInput)\nErr(InvalidInput)\nErr(NotFound)\nErr(NotRegular)\n",
-        "Err(LineErr(InvalidLimit))\n0\nErr(LineErr(LineTooLong))\nErr(LineErr(Stopped))\nErr(InvalidInput)\n",
+        "Err(LineErr(InvalidLimit))\n0\nErr(LineErr(LineTooLong))\nErr(LineErr(Stopped))\nOk(0)\nOk(0)\ntrue\nErr(InvalidInput)\nErr(InvalidInput)\n",
         "0\nSome([97, 98, 99])\nErr(InvalidInput)\nErr(FileErr(InvalidInput))\nOk(())\n"
     );
     for profile in ["dev", "prod"] {

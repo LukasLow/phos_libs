@@ -26,10 +26,10 @@ def read_line(port FileStream!mut, limit Int) -> Result[List[U8]?, StreamErr]:
 
 def peek(port FileStream!mut, target Slice[U8]!mut) -> Result[Int, FileErr]:
     validate(port)?
-    if port.buffer.stopped:
-        return Err(FileErr.InvalidInput)
     if len(target) == 0:
         return 0
+    if port.buffer.stopped:
+        return Err(FileErr.InvalidInput)
     if port.buffer.offset == port.buffer.end and not port.buffer.eof:
         count := files:read(port.source.handle!mut, port.buffer.data!mut)?
         port.buffer.offset = 0
