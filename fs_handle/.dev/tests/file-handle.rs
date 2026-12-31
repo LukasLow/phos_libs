@@ -677,3 +677,69 @@ def main():
         assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), b"fixture");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn handle_try_lock_contention_and_release() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def implicit_release() -> Result[None, FileErr]:
+    owner := files:open("sample", Mode.Update)?
+    files:try_lock(owner!mut, true)?
+    return None
+
+def error_release() -> Result[None, FileErr]:
+    owner := files:open("sample", Mode.Update)?
+    files:try_lock(owner!mut, true)?
+    files:try_lock(owner!mut, true)?
+    return None
+
+def exercise() -> Result[None, FileErr]:
+    first := files:open("sample", Mode.Read)?
+    second := files:open("sample", Mode.Read)?
+    third := files:open("sample", Mode.Update)?
+    print(files:unlock(first!mut))
+    files:try_lock(first!mut, false)?
+    files:try_lock(second!mut, false)?
+    print(files:try_lock(first!mut, false))
+    print(files:try_lock(first!mut, true))
+    print(files:try_lock(third!mut, true))
+    print(files:unlock(third!mut))
+    files:unlock(first!mut)?
+    print(files:try_lock(third!mut, true))
+    files:close(second!take)?
+    files:try_lock(third!mut, true)?
+    print(files:try_lock(first!mut, false))
+    files:unlock(third!mut)?
+    print(files:unlock(third!mut))
+    implicit_release()?
+    files:try_lock(third!mut, true)?
+    files:unlock(third!mut)?
+    print(error_release())
+    files:try_lock(third!mut, true)?
+    files:close(third!take)?
+    files:try_lock(first!mut, false)?
+    files:close(first!take)?
+    fake := File("fake")
+    print(files:try_lock(fake!mut, true))
+    print(files:unlock(fake!mut))
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = concat!(
+        "Err(NotLocked)\nErr(Busy)\nErr(Busy)\nErr(Busy)\nErr(NotLocked)\n",
+        "Err(Busy)\nErr(Busy)\nErr(NotLocked)\nErr(Busy)\nErr(Closed)\nErr(Closed)\nOk(())\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-lock");
+        project.write("sample", "fixture");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), b"fixture");
+    }
+}

@@ -1,0 +1,10 @@
+from .handle import File, FileErr
+
+# Try once; never wait for another file lock to become available.
+def!rs try_lock(file File!mut, exclusive Bool) -> Result[None, FileErr]:
+    result := rs(file, exclusive) -> Result[None, FileErr] { file.try_advisory_lock(exclusive) }
+    return result?
+
+def!rs unlock(file File!mut) -> Result[None, FileErr]:
+    result := rs(file) -> Result[None, FileErr] { file.unlock_advisory() }
+    return result?

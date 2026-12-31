@@ -9,6 +9,7 @@ struct Handle {
     file: std::fs::File,
     writable: bool,
     append: bool,
+    locked: Mutex<bool>,
 }
 
 #[derive(Default)]
@@ -40,6 +41,7 @@ impl File {
             file,
             writable,
             append,
+            locked: Mutex::new(false),
         };
         TABLE
             .lock()
@@ -165,6 +167,29 @@ impl File {
             times = times.set_modified(timestamp(ns)?);
         }
         Ok(h.file.set_times(times)?)
+    }
+
+    pub fn try_advisory_lock(&self, exclusive: bool) -> Result<(), FileErr> {
+        use std::fs::TryLockError;
+
+        let h = self.handle()?;
+        let mut locked = h.locked.lock().unwrap_or_else(|e| e.into_inner());
+        if *locked { return Err(FileErr::Busy); }
+        let result = if exclusive { h.file.try_lock() } else { h.file.try_lock_shared() };
+        match result {
+            Ok(()) => { *locked = true; Ok(()) },
+            Err(TryLockError::WouldBlock) => Err(FileErr::Busy),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+
+    pub fn unlock_advisory(&self) -> Result<(), FileErr> {
+        let h = self.handle()?;
+        let mut locked = h.locked.lock().unwrap_or_else(|e| e.into_inner());
+        if !*locked { return Err(FileErr::NotLocked); }
+        h.file.unlock()?;
+        *locked = false;
+        Ok(())
     }
 
     pub fn sync_bytes(&self, data_only: bool) -> Result<(), FileErr> {

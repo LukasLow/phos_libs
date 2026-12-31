@@ -65,7 +65,17 @@ api module:
             liefert zuerst die gültige Liste, danach bleibt der Fehler
             beim Cursor gespeichert. close_directory verbraucht den Cursor;
             beim automatischen Freigeben endet die Auflistung.
-            Keine Dateisperren oder atomare Ersetzung.
+            try_lock versucht eine vom Betriebssystem bereitgestellte
+            Dateisperre auf dem offenen Handle (exclusive = true exklusiv,
+            false gemeinsam). Es wartet nicht auf die Freigabe einer
+            konkurrierenden Sperre. Eine belegte Sperre oder eine zweite
+            Sperranforderung desselben Handles ergibt Busy; unlock auf
+            einem nicht gesperrten gültigen Handle ergibt NotLocked.
+            Schließen oder automatisches Freigeben beendet den Besitz
+            des OS-Handles. Die Sperrwirkung, zulässige Zugriffsmodi und
+            Unterstützung sind vom Betriebssystem und Dateisystem
+            abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie,
+            keine blockierenden Sperroperationen oder atomare Ersetzung.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -84,3 +94,4 @@ from .directory import DirectoryCursor, DirectoryEntry, open_directory, close_di
 from .read_directory import read_directory
 from .set_permissions import set_permissions
 from .set_times import set_times
+from .lock import try_lock, unlock
