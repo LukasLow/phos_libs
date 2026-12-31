@@ -1,0 +1,41 @@
+from .datetime_err import DateTimeErr
+
+def valid_year(year I64) -> Bool:
+    return year >= 1 and year <= 9999
+
+# The Gregorian divisibility rule also has a mathematical meaning outside
+# the supported civil date domain, so this predicate is total on I64.
+def is_leap_year(year I64) -> Bool:
+    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+def days_in_year(year I64) -> Result[I64, DateTimeErr]:
+    if not valid_year(year):
+        return Err(DateTimeErr.InvalidDate)
+    if is_leap_year(year):
+        return 366
+    return 365
+
+# Internal helpers: callers validate 1 <= year <= 9999 (or the
+# exclusive upper endpoint 10000), and 1 <= month <= 12 first.
+def month_days(year I64, month I64) -> I64:
+    if month == 2:
+        if is_leap_year(year):
+            return 29
+        return 28
+    if month == 4 or month == 6 or month == 9 or month == 11:
+        return 30
+    return 31
+
+def days_before_year(year I64) -> I64:
+    years := year - 1
+    return years * 365 + years // 4 - years // 100 + years // 400
+
+def day_index(year I64, month I64, day I64) -> I64:
+    # Count days before the month in a non-leap year, then account
+    # for February once. January and February precede the correction.
+    before := (367 * month - 362) // 12
+    if month > 2:
+        before -= 2
+        if is_leap_year(year):
+            before += 1
+    return days_before_year(year) + before + day - 1

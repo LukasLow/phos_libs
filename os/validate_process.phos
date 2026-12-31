@@ -1,0 +1,29 @@
+from .platform import platform
+from .process_spec import ProcessSpec
+from .process_spec_err import ProcessSpecErr
+from .validate_child_environment import validate_child_environment, _process_contains_nul, _process_exe_suffix
+
+# The same lexical host-path predicate already used by home/cache lookup.
+# No resolution, stat, environment access, provider or process execution.
+def!rs _absolute_process_path(value Str) -> Bool:
+    return rs(value) -> Bool { std::path::Path::new(value).is_absolute() }
+
+# Validate an owned plan by borrowing it. Success does not imply executable,
+# permissible, or secure to run. The later spawn boundary must check again.
+def validate_process(spec ProcessSpec!read) -> Result[Bool, ProcessSpecErr]:
+    host := platform()
+    if host.family != "unix" and host.family != "windows":
+        return Err(ProcessSpecErr.UnsupportedPlatform)
+    if _process_contains_nul(spec.program) or not _absolute_process_path(spec.program):
+        return Err(ProcessSpecErr.InvalidProgram)
+    if host.family == "windows" and not _process_exe_suffix(spec.program):
+        return Err(ProcessSpecErr.UnsupportedExecutable)
+    if _process_contains_nul(spec.cwd) or not _absolute_process_path(spec.cwd):
+        return Err(ProcessSpecErr.InvalidWorkingDirectory)
+    for argument in spec.arguments:
+        if _process_contains_nul(argument):
+            return Err(ProcessSpecErr.InvalidArgument)
+    _valid := validate_child_environment(spec.environment, host.family)?
+    if spec.stdout_limit < 0 or spec.stderr_limit < 0:
+        return Err(ProcessSpecErr.InvalidOutputLimit)
+    return true

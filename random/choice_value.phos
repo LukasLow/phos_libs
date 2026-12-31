@@ -1,0 +1,28 @@
+from .generator import Generator
+from .choice_index import choice_index
+from .random_err import RandomErr
+
+# Explicitly clone only the selected element of the borrowed sequence.
+def choice_value[Item Clone](generator Generator!mut, items Slice[Item]) -> Result[Item, RandomErr]:
+    index := choice_index(generator!mut, items)?
+    if index in 0..len(items):
+        return items[index]!copy
+    return Err(RandomErr.InvalidRange)
+
+test "Cloned choice preserves the input and the index stream":
+    values := ["red", "green", "blue"]
+    generator := Generator(42)
+    expected := Generator(42)
+    invalid := choice_value(generator!mut, values[0..0])
+    match invalid!take:
+        Ok(_value):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert generator.state == expected.state
+    one := choice_value(generator!mut, values[1..2]) || ""
+    index := choice_index(expected!mut, values[1..2]) || -1
+    assert index == 0
+    assert one == "green"
+    assert generator.state == expected.state
+    assert values == ["red", "green", "blue"]

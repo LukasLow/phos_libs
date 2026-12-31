@@ -1,0 +1,2 @@
+def!rs fma32(left F32, right F32, offset F32) -> F32:
+    return rs(left, right, offset) -> F32 { left.mul_add(right, offset) }

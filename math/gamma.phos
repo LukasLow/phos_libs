@@ -1,0 +1,29 @@
+from .exp import exp
+from .log import log
+from .log_gamma import log_gamma
+from .positive_gamma import positive_gamma
+from .sin import sin
+from .trunc import trunc
+
+def gamma(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value >= 172.0:
+        return Err("Ergebnis außerhalb von Float")
+    if value > 0.0:
+        return positive_gamma(value)?
+    direction := 1.0
+    whole := trunc(value)
+    fraction := value - whole
+    if fraction == 0.0:
+        return Err("Pol der Gammafunktion")
+    if fraction < -0.5:
+        fraction = -1.0 - fraction
+    if trunc(whole * 0.5) * 2.0 == whole:
+        direction = -1.0
+    sine := sin(-fraction * 3.141592653589793)?
+    log_sine := log(sine)?
+    reflected := log_gamma(1.0 - value)?
+    logarithm := 1.1447298858494002 - log_sine - reflected
+    magnitude := exp(logarithm)?
+    return direction * magnitude

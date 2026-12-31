@@ -1,0 +1,50 @@
+from .heap_sort import swap
+from .is_sorted_by import before, is_sorted_by
+
+# order[destination] names the source. Follow each cycle, closing one
+# slot of the permutation with every swap. No element needs a copy.
+def permute[Item, Entry](items Slice[Item]!mut, order List[Entry]!mut, source def(Entry) -> Int):
+    for first in 0..len(order):
+        current Int := first
+        while true:
+            if first in 0..len(order):
+                next := source(order[first]!read)
+                if next == first:
+                    break
+                swap(items!mut, current, next)
+                swap(order!mut, first, next)
+                current = next
+            else:
+                break
+
+def position(index Int!read) -> Int:
+    return index
+
+def merge_runs[Item](items Slice[Item]!mut, order List[Int]!mut, less def(Item, Item) -> Bool):
+    size := len(items)
+    if size < 2:
+        return
+    middle := size // 2
+    merge_runs(items[0..middle]!mut, order!mut, less)
+    merge_runs(items[middle..size]!mut, order!mut, less)
+    if not before(items, middle, middle - 1, less):
+        return
+    order.clear()
+    left := 0
+    right := middle
+    while left < middle or right < size:
+        # Only a strictly smaller right element can pass the left run.
+        if left == middle or (right < size and before(items, right, left, less)):
+            order.append(right)
+            right += 1
+        else:
+            order.append(left)
+            left += 1
+    permute(items!mut, order!mut, position)
+
+def stable_sort_by[Item](items List[Item]!mut, less def(Item, Item) -> Bool):
+    if is_sorted_by(items, less):
+        return
+    order List[Int] := []
+    order.reserve(items.len())
+    merge_runs(items!mut, order!mut, less)

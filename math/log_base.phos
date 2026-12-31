@@ -1,0 +1,8 @@
+from .log import log
+
+def log_base(value Float, base Float) -> Result[Float, Str]:
+    numerator := log(value)?
+    denominator := log(base)?
+    if denominator == 0.0:
+        return Err("Basis eins ist unzulässig")
+    return numerator / denominator

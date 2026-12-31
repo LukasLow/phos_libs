@@ -1,0 +1,20 @@
+from .round_even import round_even
+
+def round_digits(value Float, places Int) -> Result[Float, Str]:
+    if value - value != 0.0 or places < -15 or places > 15:
+        return Err("Endliche Zahl und −15 bis 15 Stellen erforderlich")
+    count := places
+    if count < 0:
+        count = -count
+    factor := 1.0
+    for _index in 0..count:
+        factor *= 10.0
+    scaled := value * factor
+    if places < 0:
+        scaled = value / factor
+    if scaled >= 4503599627370496.0 or scaled <= -4503599627370496.0:
+        return value
+    whole := round_even(scaled)
+    if places < 0:
+        return whole * factor
+    return whole / factor

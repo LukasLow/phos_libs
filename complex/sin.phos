@@ -1,0 +1,6 @@
+from .number import Complex
+from .sinh import sinh
+
+def sin(value Complex) -> Result[Complex, Str]:
+    result := sinh(Complex(-value.imaginary, value.real))?
+    return Complex(result.imaginary, -result.real)

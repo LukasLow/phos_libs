@@ -1,0 +1,21 @@
+from .exponential import exponential
+from .hyperbolic import hyperbolic
+
+def cosh(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if magnitude <= 20.0:
+        return hyperbolic(value, true, false)?
+    result := 0.0
+    if magnitude > 700.0:
+        half := exponential(magnitude * 0.5, false)?
+        result = (half * 0.5) * half
+        if result - result != 0.0:
+            return Err("Ergebnis außerhalb von Float")
+    else:
+        delta := exponential(magnitude, true)?
+        result = 0.5 * (delta + 1.0 + 1.0 / (delta + 1.0))
+    return result

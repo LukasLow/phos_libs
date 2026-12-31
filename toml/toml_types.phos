@@ -1,0 +1,23 @@
+# This initial flat subset exposes validated RAW quoted text, not decoded
+# strings or a general TOML tree. Offsets count input UTF-8 bytes from zero.
+type TomlEntry all:
+    key Str
+    raw_value Str
+    key_offset Int
+    value_offset Int
+    line Int
+
+type TomlErr one:
+    InvalidLimits
+    InputLimitExceeded(limit Int)
+    EntryLimitExceeded(byte_offset Int, line Int)
+    UnsupportedSyntax(byte_offset Int, line Int)
+    InvalidKey(byte_offset Int, line Int)
+    ExpectedEquals(byte_offset Int, line Int)
+    ExpectedString(byte_offset Int, line Int)
+    UnterminatedString(byte_offset Int, line Int)
+    InvalidEscape(byte_offset Int, line Int)
+    InvalidCharacter(byte_offset Int, line Int)
+    TrailingText(byte_offset Int, line Int)
+    DuplicateKey(byte_offset Int, line Int)
+    ScanFailure(byte_offset Int, line Int)

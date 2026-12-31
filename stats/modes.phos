@@ -1,0 +1,25 @@
+from .quantile import ordered
+from .stats_err import StatsErr
+
+# All tied modes, in ascending order. Signed zeros share a run.
+def modes(data Slice[F64]) -> Result[List[F64], StatsErr]:
+    values := ordered(data)?
+    result List[F64] := []
+    begin := 0
+    best := 0
+    while begin < len(values):
+        if begin in 0..len(values):
+            value := values[begin]
+            end := begin + 1
+            while end < len(values):
+                if end in 0..len(values):
+                    if values[end] != value:
+                        break
+                end += 1
+            if end - begin > best:
+                best = end - begin
+                result.clear()
+            if end - begin == best:
+                result.append(value)
+            begin = end
+    return result

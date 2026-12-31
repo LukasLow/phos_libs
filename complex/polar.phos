@@ -1,0 +1,12 @@
+from .number import Complex
+from .magnitude import magnitude
+from .phase import phase
+
+type Polar all:
+    radius Float
+    angle Float
+
+def polar(value Complex) -> Result[Polar, Str]:
+    radius Float := magnitude(value)?
+    angle Float := phase(value)?
+    return Polar(radius, angle)

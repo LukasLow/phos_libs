@@ -1,0 +1,7 @@
+from .format_err import FormatErr
+from .pad_left import padding_count
+from .pad_left import spaces_between
+
+def pad_right(value Str, width Int) -> Result[Str, FormatErr]:
+    count := padding_count(value, width)?
+    return spaces_between(value, "", count, width)?

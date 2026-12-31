@@ -1,0 +1,196 @@
+from .format_err import FormatErr
+from .integer_format_err import IntegerFormatErr
+from .integer_format_options import IntegerBase, IntegerSign
+
+type IntegerShape all:
+    radix Int
+    prefix Int
+    upper Bool
+
+def integer_shape(base IntegerBase, prefix Bool) -> IntegerShape:
+    match base:
+        IntegerBase.Binary:
+            if prefix:
+                return IntegerShape(2, 98, false)
+            return IntegerShape(2, 0, false)
+        IntegerBase.Octal:
+            if prefix:
+                return IntegerShape(8, 111, false)
+            return IntegerShape(8, 0, false)
+        IntegerBase.Decimal:
+            return IntegerShape(10, 0, false)
+        IntegerBase.HexLower:
+            if prefix:
+                return IntegerShape(16, 120, false)
+            return IntegerShape(16, 0, false)
+        IntegerBase.HexUpper:
+            if prefix:
+                return IntegerShape(16, 88, true)
+            return IntegerShape(16, 0, true)
+
+def sign_code(value Int, sign IntegerSign) -> Int:
+    if value < 0:
+        return 45
+    match sign:
+        IntegerSign.NegativeOnly:
+            return 0
+        IntegerSign.Always:
+            return 43
+        IntegerSign.Space:
+            return 32
+
+# Keep magnitudes non-positive: MIN cannot be negated as Int.
+# Divide by fixed powers to count bits/digits in at most six/five steps,
+# instead of dividing by a runtime radix once per digit.
+def binary_digit_count(value Int) -> Int:
+    current := value
+    if current > 0:
+        current = -current
+    count := 1
+    if current <= -4294967296:
+        current = current // 4294967296
+        count = count + 32
+    if current <= -65536:
+        current = current // 65536
+        count = count + 16
+    if current <= -256:
+        current = current // 256
+        count = count + 8
+    if current <= -16:
+        current = current // 16
+        count = count + 4
+    if current <= -4:
+        current = current // 4
+        count = count + 2
+    if current <= -2:
+        count = count + 1
+    return count
+
+def decimal_digit_count(value Int) -> Int:
+    current := value
+    if current > 0:
+        current = -current
+    count := 1
+    if current <= -10000000000000000:
+        current = current // 10000000000000000
+        count = count + 16
+    if current <= -100000000:
+        current = current // 100000000
+        count = count + 8
+    if current <= -10000:
+        current = current // 10000
+        count = count + 4
+    if current <= -100:
+        current = current // 100
+        count = count + 2
+    if current <= -10:
+        count = count + 1
+    return count
+
+def integer_digit_count(value Int, radix Int) -> Int:
+    if radix == 10:
+        return decimal_digit_count(value)
+    bits := binary_digit_count(value)
+    if radix == 2:
+        return bits
+    if radix == 8:
+        return (bits + 2) // 3
+    return (bits + 3) // 4
+
+# Narrow output boundary: bounded stack digit bytes plus one fallible output
+# reservation. The sign/prefix, minimum digits, width and budget are decided
+# in Phos before this function. Native checks guard platform-sized capacity.
+def!rs materialize_integer(value Int, shape IntegerShape, sign Int, zeros Int, spaces Int, width Int, byte_limit Int) -> Result[Str, IntegerFormatErr]:
+    result := rs(value, shape, sign, zeros, spaces, width, byte_limit) -> Result[Str, IntegerFormatErr] {
+        let too_large = || IntegerFormatErr::FormatErr(FormatErr::OutputTooLarge(width));
+        let radix = match shape.radix {
+            2 | 8 | 10 | 16 => shape.radix as u64,
+            _ => return Err(too_large()),
+        };
+        if !matches!(sign, 0 | 32 | 43 | 45)
+            || !matches!((radix, shape.prefix), (_, 0) | (2, 98) | (8, 111) | (16, 120 | 88)) {
+            return Err(too_large());
+        }
+        if byte_limit < 0 { return Err(IntegerFormatErr::InvalidByteLimit(byte_limit)); }
+        let alphabet = if shape.upper { b"0123456789ABCDEF" } else { b"0123456789abcdef" };
+        let mut digits = [0u8; 64];
+        let mut start = digits.len();
+        let mut remaining = value.unsigned_abs();
+        if radix == 10 {
+            loop {
+                start -= 1;
+                digits[start] = alphabet[(remaining % 10) as usize];
+                remaining /= 10;
+                if remaining == 0 { break; }
+            }
+        } else {
+            // Powers of two: avoid a runtime divide/modulo per digit.
+            let shift = radix.trailing_zeros();
+            let mask = radix - 1;
+            loop {
+                start -= 1;
+                digits[start] = alphabet[(remaining & mask) as usize];
+                remaining >>= shift;
+                if remaining == 0 { break; }
+            }
+        }
+        let zeros = usize::try_from(zeros).map_err(|_| too_large())?;
+        let spaces = usize::try_from(spaces).map_err(|_| too_large())?;
+        let bytes = (digits.len() - start)
+            .checked_add(usize::from(sign != 0))
+            .and_then(|n| n.checked_add(if shape.prefix != 0 { 2 } else { 0 }))
+            .and_then(|n| n.checked_add(zeros))
+            .and_then(|n| n.checked_add(spaces))
+            .filter(|&n| n <= isize::MAX as usize)
+            .ok_or_else(too_large)?;
+        if (bytes as u64) > (byte_limit as u64) {
+            return Err(IntegerFormatErr::OutputLimitExceeded(byte_limit));
+        }
+        let mut output = String::new();
+        output.try_reserve_exact(bytes)
+            .map_err(|_| IntegerFormatErr::FormatErr(FormatErr::AllocationFailed(width)))?;
+        output.extend(std::iter::repeat_n(' ', spaces));
+        if sign != 0 { output.push(sign as u8 as char); }
+        if shape.prefix != 0 {
+            output.push('0');
+            output.push(shape.prefix as u8 as char);
+        }
+        output.extend(std::iter::repeat_n('0', zeros));
+        for &digit in &digits[start..] { output.push(digit as char); }
+        Ok(output)
+    }
+    return result?
+
+def format_integer(value Int, base IntegerBase, prefix Bool, sign IntegerSign, width Int, precision Int, zero_fill Bool, byte_limit Int) -> Result[Str, IntegerFormatErr]:
+    if width < 0:
+        return Err(IntegerFormatErr.FormatErr(FormatErr.NegativeWidth(width)))
+    if byte_limit < 0:
+        return Err(IntegerFormatErr.InvalidByteLimit(byte_limit))
+    if precision < 0:
+        return Err(IntegerFormatErr.NegativePrecision(precision))
+    # Bound any attacker-supplied width/precision before arithmetic or materialization.
+    if width > byte_limit or precision > byte_limit:
+        return Err(IntegerFormatErr.OutputLimitExceeded(byte_limit))
+    shape := integer_shape(base, prefix)
+    marker := sign_code(value, sign)
+    overhead := 0
+    if marker != 0:
+        overhead = overhead + 1
+    if shape.prefix != 0:
+        overhead = overhead + 2
+    digits := integer_digit_count(value, shape.radix)
+    minimum := digits
+    if precision > minimum:
+        minimum = precision
+    if overhead > byte_limit or minimum > byte_limit - overhead:
+        return Err(IntegerFormatErr.OutputLimitExceeded(byte_limit))
+    # All additions fit Int after the difference check above.
+    occupied := overhead + minimum
+    zeros := minimum - digits
+    spaces := 0
+    if width > occupied:
+        if zero_fill:
+            zeros = zeros + (width - occupied)
+        else:
+            spaces = width - occupied
+    return materialize_integer(value, shape, marker, zeros, spaces, width, byte_limit)?

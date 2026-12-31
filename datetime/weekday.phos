@@ -1,0 +1,25 @@
+from .date import Date
+from .datetime_err import DateTimeErr
+from .make_date import make_date
+from .calendar import day_index, days_before_year
+
+type IsoWeek all:
+    week_year I64
+    week I64
+    day I64
+
+# ISO 8601: Monday=1, Sunday=7, week 1 contains 4 January.
+def weekday(value Date) -> Result[IsoWeek, DateTimeErr]:
+    date := make_date(value.year, value.month, value.day)?
+    index := day_index(date.year, date.month, date.day)
+    iso_day := index % 7 + 1
+    thursday := index + 4 - iso_day
+    week_year := date.year
+    if thursday < days_before_year(date.year):
+        week_year -= 1
+    else:
+        if thursday >= days_before_year(date.year + 1):
+            week_year += 1
+    # Supported endpoints are Monday 0001-01-01 / Friday 9999-12-31;
+    # their ISO week years are inside the civil domain as well.
+    return IsoWeek(week_year, (thursday - days_before_year(week_year)) // 7 + 1, iso_day)

@@ -1,0 +1,83 @@
+import "math"
+from .number import Complex
+from .finite import finite
+
+# Für |y/x| < 2^-128 und 0 < p ≤ 1024 unterscheiden sich sowohl
+# atan(y/x) von y/x als auch sin(p·atan(y/x)) von p·y/x relativ um
+# weniger als 2^-235. Erst nach der Projektion auf Float zurückskalieren.
+def near_axis(value Complex) -> Bool:
+    width := math:copysign(value.real, 1.0)
+    limit := 0.000000000000000000000000000000000000002938735877055719
+    height := math:copysign(value.imaginary, 1.0)
+    return height > 0.0 and height < width * limit
+
+def project_angle(value Complex, power Float, radius Float) -> Result[Float, Str]:
+    height := math:frexp(value.imaginary)?
+    width := math:frexp(math:copysign(value.real, 1.0))?
+    scale := math:frexp(radius)?
+    factor := math:frexp(power)?
+    fraction := (height.mantissa / width.mantissa) * scale.mantissa * factor.mantissa
+    return math:ldexp(fraction, height.exponent - width.exponent + scale.exponent + factor.exponent)?
+
+# Gemeinsame Horner-Reihe für atan(t) mit square = -t² und
+# atanh(t) mit square = t². Für |t| ≤ 0.415 ist der Rest
+# höchstens |t|^43 / (43 (1-t²)).
+def odd_series(argument Float, square Float) -> Float:
+    # Vier unabhängige Horner-Ketten für die gerundeten 1/41 bis 1/3.
+    power4 := square * square
+    power8 := power4 * power4
+    first := 0.024390243902439025
+    second := 0.02564102564102564
+    third := 0.02702702702702703
+    fourth := 0.02857142857142857
+    first = math:fma(first, power8, 0.030303030303030304)
+    second = math:fma(second, power8, 0.03225806451612903)
+    third = math:fma(third, power8, 0.034482758620689655)
+    fourth = math:fma(fourth, power8, 0.037037037037037035)
+    first = math:fma(first, power8, 0.04)
+    second = math:fma(second, power8, 0.043478260869565216)
+    third = math:fma(third, power8, 0.047619047619047616)
+    fourth = math:fma(fourth, power8, 0.05263157894736842)
+    first = math:fma(first, power8, 0.058823529411764705)
+    second = math:fma(second, power8, 0.06666666666666667)
+    third = math:fma(third, power8, 0.07692307692307693)
+    fourth = math:fma(fourth, power8, 0.09090909090909091)
+    first = math:fma(first, power8, 0.1111111111111111)
+    second = math:fma(second, power8, 0.14285714285714285)
+    third = math:fma(third, power8, 0.2)
+    fourth = math:fma(fourth, power8, 0.3333333333333333)
+    upper := math:fma(first, power4, third)
+    lower := math:fma(second, power4, fourth)
+    total := math:fma(upper, square, lower)
+    return argument * math:fma(total, square, 1.0)
+
+def phase(value Complex) -> Result[Float, Str]:
+    if not finite(value):
+        return Err("Endliche Koordinaten erforderlich")
+    return principal(value)
+
+# Beide Aufrufer haben die Endlichkeit bereits geprüft.
+def principal(value Complex) -> Float:
+    if value.imaginary == 0.0:
+        if math:signbit(value.real):
+            return math:copysign(math:pi(), value.imaginary)
+        return value.imaginary
+    # Erst in den ersten Oktanten, danach um höchstens π/4 drehen.
+    # Der Quotient ist auch für zwei extreme Komponenten endlich.
+    width := math:copysign(value.real, 1.0)
+    height := math:copysign(value.imaginary, 1.0)
+    ratio := 0.0
+    if height > width:
+        ratio = width / height
+    else:
+        ratio = height / width
+    offset := 0.0
+    if ratio > 0.41421356237309503:
+        ratio = (ratio - 1.0) / (ratio + 1.0)
+        offset = 0.7853981633974483
+    angle := offset + odd_series(ratio, -ratio * ratio)
+    if height > width:
+        angle = 1.5707963267948966 - angle
+    if value.real < 0.0:
+        angle = math:pi() - angle
+    return math:copysign(angle, value.imaginary)

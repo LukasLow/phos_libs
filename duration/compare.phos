@@ -1,0 +1,8 @@
+from .duration import Duration
+
+def compare(left Duration, right Duration) -> Int:
+    if left.nanoseconds < right.nanoseconds:
+        return -1
+    if left.nanoseconds > right.nanoseconds:
+        return 1
+    return 0

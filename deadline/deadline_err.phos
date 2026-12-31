@@ -1,0 +1,5 @@
+type DeadlineErr one:
+    NegativeTimeout
+    DifferentClock
+    Overflow
+    Expired

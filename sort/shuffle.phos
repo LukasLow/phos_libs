@@ -1,0 +1,28 @@
+from .heap_sort import swap
+
+# Fisher-Yates with a reproducible MINSTD stream. The returned state
+# continues the stream. Reject the incomplete bucket before reducing.
+def shuffle[Item](items List[Item]!mut, seed Int) -> Result[Int, Str]:
+    span := 2147483646
+    if seed < 1 or seed > span:
+        return Err("Seed outside 1..=2147483646")
+    size := len(items)
+    if size > span:
+        return Err("Too many elements for MINSTD")
+    state := seed
+    while size > 1:
+        limit := span - span % size
+        state = state * 48271 % 2147483647
+        while state > limit:
+            state = state * 48271 % 2147483647
+        swap(items!mut, size - 1, (state - 1) % size)
+        size -= 1
+    return state
+
+test "Mischen validiert den Startwert vor der ersten Änderung":
+    values := [0, 1, 2, 3, 4]
+    invalid := shuffle(values!mut, 0) || -1
+    assert invalid == -1
+    assert values == [0, 1, 2, 3, 4]
+    state := shuffle(values!mut, 247665088) || 0
+    assert state == 232763010

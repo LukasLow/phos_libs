@@ -1,0 +1,2 @@
+def!rs copysign(value Float, source Float) -> Float:
+    return rs(value, source) -> Float { value.copysign(source) }

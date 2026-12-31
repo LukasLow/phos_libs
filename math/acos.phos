@@ -1,0 +1,4 @@
+from .inverse_circle import inverse_circle
+
+def acos(value Float) -> Result[Float, Str]:
+    return inverse_circle(value, true)?

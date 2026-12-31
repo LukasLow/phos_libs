@@ -1,0 +1,252 @@
+import "list"
+from .heap_sort import swap
+from .sort_by import sort_by
+from .stable_sort_by import permute, position
+from .is_sorted_by import before
+
+type Ranked[Key] all:
+    key Key
+    index Int
+
+def original[Key](entry Ranked[Key]) -> Int:
+    return entry.index
+
+def key_less[Key Ord](left Ranked[Key], right Ranked[Key]) -> Bool:
+    return left.key < right.key
+
+def stable_less[Key Ord](left Ranked[Key], right Ranked[Key]) -> Bool:
+    comparison := left.key.cmp(right.key!read)
+    if comparison.is_eq():
+        return left.index < right.index
+    return comparison.is_lt()
+
+# The first inversion identifies two keys. A third key cancels the fast
+# path before any original position has been overwritten.
+def binary_split[Key Ord](order Slice[Ranked[Key]], low Int, high Int) -> Int:
+    if low in 0..len(order):
+        if high in 0..len(order):
+            split := 0
+            for entry in order:
+                if entry.key == order[low].key:
+                    split += 1
+                elseif entry.key != order[high].key:
+                    return -1
+            return split
+    return -1
+
+# Read keys in input order and write only the index fields. The two
+# output ranges [0, split) and [split, n) preserve ties independently.
+def binary_order[Key Ord](order List[Ranked[Key]]!mut, low Int, split Int):
+    lower := 0
+    upper := split
+    for source in 0..len(order):
+        if source in 0..len(order):
+            if low in 0..len(order):
+                if order[source].key == order[low].key:
+                    if lower in 0..len(order):
+                        order[lower].index = source
+                    lower += 1
+                else:
+                    if upper in 0..len(order):
+                        order[upper].index = source
+                    upper += 1
+
+# Maintain one head per distinct key, sorted by key. Each source points
+# to the next equal source. Scanning backwards keeps each chain stable.
+def link_source[Key Ord](order List[Ranked[Key]]!mut, heads List[Int]!mut, source Int, limit Usize) -> Bool:
+    left := 0
+    right := len(heads)
+    if source in 0..len(order):
+        while left < right:
+            middle := (left + right) // 2
+            if middle in 0..len(heads):
+                head := heads[middle]
+                if head in 0..len(order):
+                    comparison := order[source].key.cmp(order[head].key!read)
+                    if comparison.is_eq():
+                        order[source].index = head
+                        heads[middle] = source
+                        return true
+                    if comparison.is_lt():
+                        right = middle
+                    else:
+                        left = middle + 1
+        if heads.len() == limit:
+            return false
+        list:insert(heads!mut, left, source) || -1
+        order[source].index = -1
+        return true
+    return false
+
+# Index links describe a sorted run without moving keys or items.
+type Run all:
+    first Int
+    last Int
+
+def prefix_run[Key Ord](order List[Ranked[Key]]!mut, begin Int, end Int) -> Run:
+    if end - begin == 1:
+        if begin in 0..len(order):
+            order[begin].index = -1
+        return Run(first=begin, last=begin)
+    middle := begin + (end - begin) // 2
+    left := prefix_run(order!mut, begin, middle)
+    right := prefix_run(order!mut, middle, end)
+    if not before(order, right.first, left.last, key_less):
+        tail := left.last
+        if tail in 0..len(order):
+            order[tail].index = right.first
+        return Run(first=left.first, last=right.last)
+    # Merge by rewiring links. The left run wins every tie.
+    left_pos := left.first
+    right_pos := right.first
+    first := -1
+    last := -1
+    while left_pos >= 0 and right_pos >= 0:
+        take_right := before(order, right_pos, left_pos, key_less)
+        next := left_pos
+        if take_right:
+            next = right_pos
+        if last in 0..len(order):
+            order[last].index = next
+        else:
+            first = next
+        last = next
+        if next in 0..len(order):
+            if take_right:
+                right_pos = order[next].index
+            else:
+                left_pos = order[next].index
+    if last in 0..len(order):
+        if left_pos >= 0:
+            order[last].index = left_pos
+            return Run(first=first, last=left.last)
+        order[last].index = right_pos
+    return Run(first=first, last=right.last)
+
+# Replace a link by its final destination and return its old successor.
+def assign[Key](order List[Ranked[Key]]!mut, source Int, destination Int) -> Int:
+    if source in 0..len(order):
+        following := order[source].index
+        order[source].index = destination
+        return following
+    return -1
+
+# Merge a sorted prefix with the remaining groups. A prefix entry
+# precedes all suffix entries with the same key.
+def distribute[Item, Key Ord](items List[Item]!mut, order List[Ranked[Key]]!mut, heads Slice[Int], prefix Int):
+    destination := 0
+    cursor := prefix
+    for head in heads:
+        source := position(head)
+        while cursor >= 0 and not before(order, source, cursor, key_less):
+            cursor = assign(order!mut, cursor, destination)
+            destination += 1
+        while source >= 0:
+            source = assign(order!mut, source, destination)
+            destination += 1
+    while cursor >= 0:
+        cursor = assign(order!mut, cursor, destination)
+        destination += 1
+    # Each swap puts one item in its final slot.
+    for first in 0..len(order):
+        if first in 0..len(order):
+            while order[first].index != first:
+                target := order[first].index
+                if target in 0..len(order):
+                    swap(items!mut, first, target)
+                    order[first].index = order[target].index
+                    order[target].index = target
+
+# Reversal preserves stability only when every pair is strictly decreasing.
+def descending[Key Ord](order Slice[Ranked[Key]]) -> Bool:
+    for index in 1..len(order):
+        if not before(order, index, index - 1, key_less):
+            return false
+    return true
+
+def group_keys[Item, Key Ord](items List[Item]!mut, order List[Ranked[Key]]!mut) -> Bool:
+    # Bound total shifts during sorted insertion by O(n). Each factor
+    # of four in the input permits twice as many distinct keys.
+    limit Usize := 1
+    size := len(order)
+    while size >= 4:
+        size = size // 4
+        limit *= 2
+    if limit < 3:
+        return false
+    heads List[Int] := []
+    heads.reserve(limit)
+    source := len(order)
+    while source > 0:
+        source -= 1
+        if not link_source(order!mut, heads!mut, source, limit):
+            if descending(order):
+                list:reverse(items!mut)
+                return true
+            # Keep the entire linked suffix. Only the untouched prefix
+            # (including the rejected source) needs a separate sort.
+            run := prefix_run(order!mut, 0, source + 1)
+            distribute(items!mut, order!mut, heads, run.first)
+            return true
+    distribute(items!mut, order!mut, heads, -1)
+    return true
+
+def stable_order[Item, Key Ord](items List[Item]!mut, order List[Ranked[Key]]!mut):
+    for index in 1..len(order):
+        previous := index - 1
+        if before(order, index, previous, key_less):
+            split := binary_split(order, index, previous)
+            if split >= 0:
+                binary_order(order!mut, index, split)
+            elseif group_keys(items!mut, order!mut):
+                return
+            else:
+                sort_by(order!mut, stable_less)
+            permute(items!mut, order!mut, original)
+            return
+
+def keyed[Item, Key Ord](items List[Item]!mut, project def(Item) -> Key, stable Bool):
+    order List[Ranked[Key]] := []
+    order.reserve(items.len())
+    for item in items:
+        key := project(item)
+        entry := Ranked(key=key!take, index=len(order))
+        order.append(entry!take)
+    if stable:
+        stable_order(items!mut, order!mut)
+    else:
+        sort_by(order!mut, key_less)
+        permute(items!mut, order!mut, original)
+
+def sort_by_key[Item, Key Ord](items List[Item]!mut, project def(Item) -> Key):
+    keyed(items!mut, project, true)
+
+def last_digit(value Int!read) -> Int:
+    return value % 10
+
+test "Gleiche Schlüssel behalten die Eingabereihenfolge":
+    values := [21, 12, 11, 20, 32]
+    sort_by_key(values!mut, last_digit)
+    assert values == [20, 21, 11, 12, 32]
+
+test "Zwei Schlüssel mit größerem Anfangswert":
+    values := [22, 12, 31, 32, 21, 11]
+    sort_by_key(values!mut, last_digit)
+    assert values == [31, 21, 11, 22, 12, 32]
+
+test "Dritter Schlüssel am Ende":
+    values := [22, 11, 32, 12, 31, 21, 10]
+    sort_by_key(values!mut, last_digit)
+    assert values == [10, 11, 31, 21, 22, 32, 12]
+
+def section(value Int!read) -> Str:
+    if value % 3 == 0:
+        return "c"
+    if value % 3 == 1:
+        return "a"
+    return "b"
+
+test "Stabile Gruppen mit gespeicherten Zeichenketten":
+    values := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    sort_by_key(values!mut, section)
+    assert values == [1, 4, 7, 10, 13, 2, 5, 8, 11, 14, 0, 3, 6, 9, 12, 15]

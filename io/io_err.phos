@@ -1,0 +1,4 @@
+type IoErr one:
+    NotFound
+    PermissionDenied
+    UnexpectedEof

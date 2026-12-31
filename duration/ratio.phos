@@ -1,0 +1,17 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+type Ratio all:
+    whole I64
+    remainder I64
+    divisor I64
+
+# Exact ratio as whole + remainder/divisor, not a floating approximation.
+def ratio(numerator Duration, denominator Duration) -> Result[Ratio, ArithmeticErr]:
+    divisor := denominator.nanoseconds
+    lowest I64 := -9223372036854775807 - 1
+    if divisor == 0:
+        return Err(ArithmeticErr.ZeroDivisor)
+    if numerator.nanoseconds == lowest and divisor == -1:
+        return Err(ArithmeticErr.Overflow)
+    return Ratio(numerator.nanoseconds // divisor, numerator.nanoseconds % divisor, divisor)

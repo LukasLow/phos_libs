@@ -1,0 +1,8 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+def checked_neg(value Duration) -> Result[Duration, ArithmeticErr]:
+    lowest I64 := -9223372036854775807 - 1
+    if value.nanoseconds == lowest:
+        return Err(ArithmeticErr.Overflow)
+    return Duration(-value.nanoseconds)

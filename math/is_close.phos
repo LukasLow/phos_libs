@@ -1,0 +1,25 @@
+def is_close(left Float, right Float, relative Float, absolute Float) -> Bool:
+    if relative < 0.0 or absolute < 0.0:
+        return false
+    if relative - relative != 0.0 or absolute - absolute != 0.0:
+        return false
+    if left == right:
+        return true
+    if left - left != 0.0 or right - right != 0.0:
+        return false
+    distance := left - right
+    if distance < 0.0:
+        distance = -distance
+    if distance <= absolute:
+        return true
+    first := left
+    second := right
+    if first < 0.0:
+        first = -first
+    if second < 0.0:
+        second = -second
+    if first < second:
+        first = second
+    if distance - distance != 0.0:
+        return left / first - right / first <= relative and right / first - left / first <= relative
+    return distance / first <= relative

@@ -1,0 +1,5 @@
+# Sample variance uses n-1 and is undefined for a single observation.
+type Summary all:
+    count Int
+    mean F64
+    sample_variance F64?

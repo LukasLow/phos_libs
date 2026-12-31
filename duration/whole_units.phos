@@ -1,0 +1,35 @@
+from .duration import Duration
+from .unit import Unit, unit_nanoseconds
+from .split_units import split_units
+
+type Rounding one:
+    TowardZero
+    Floor
+    Ceil
+    Nearest
+
+def whole_units(value Duration, unit Unit, rounding Rounding) -> I64:
+    parts := split_units(value, unit)
+    remainder := parts.fractional_nanoseconds
+    if remainder == 0:
+        return parts.whole
+    # A nonzero remainder implies scale > 1, hence whole +/- 1
+    # cannot overflow the I64 result.
+    match rounding:
+        Rounding.TowardZero:
+            return parts.whole
+        Rounding.Floor:
+            if remainder < 0:
+                return parts.whole - 1
+        Rounding.Ceil:
+            if remainder > 0:
+                return parts.whole + 1
+        Rounding.Nearest:
+            scale := unit_nanoseconds(unit)
+            # Remainder magnitude is strictly below the largest fixed
+            # scale (24 h), so doubling it cannot overflow.
+            if remainder * 2 >= scale:
+                return parts.whole + 1
+            if remainder * 2 <= -scale:
+                return parts.whole - 1
+    return parts.whole

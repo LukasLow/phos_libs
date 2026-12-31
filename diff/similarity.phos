@@ -1,0 +1,19 @@
+from .search import Budget, budget, search, DiffErr
+
+def score[Item Ord](left Slice[Item], right Slice[Item], work Budget!mut) -> Result[Float, DiffErr]:
+    if len(left) == 0 and len(right) == 0:
+        return 1.0
+    path := search(left, right, work!mut, false)?
+    total := len(left) + len(right)
+    return (total - path.distance) / total
+
+def similarity[Item Ord](left Slice[Item], right Slice[Item]) -> Result[Float, DiffErr]:
+    work := budget()
+    return score(left, right, work!mut)?
+
+test "Symmetric LCS score":
+    empty List[Int] := []
+    same := similarity(empty, empty) || -1.0
+    assert same == 1.0
+    partial := similarity([1, 2, 1], [1]) || -1.0
+    assert partial == 0.5

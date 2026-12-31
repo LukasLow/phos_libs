@@ -1,0 +1,22 @@
+from .variant import Variant
+from .decode import scan
+
+def validate(value Str, variant Variant) -> Bool:
+    result := scan(value, variant, false)
+    match result!take:
+        Ok(_):
+            return true
+        Err(_):
+            return false
+
+test "ASCII85: Rahmen und Nullgruppe":
+    assert validate("<~z!!~>", Variant.Ascii85)
+    assert not validate("<~!!z~>", Variant.Ascii85)
+
+test "Base85: Grenze für ein 32-Bit-Wort":
+    assert validate("|NsC0", Variant.Base85)
+    assert not validate("|NsC1", Variant.Base85)
+
+test "Z85: nur vollständige Gruppen":
+    assert validate("HelloWorld", Variant.ZeroMq85)
+    assert not validate("HelloWorl", Variant.ZeroMq85)

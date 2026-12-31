@@ -1,0 +1,16 @@
+from .fabs import fabs
+
+def fsum(values List[Float]) -> Result[Float, Str]:
+    total := 0.0
+    correction := 0.0
+    for term in values:
+        combined := total + term
+        if fabs(total) >= fabs(term):
+            correction += (total - combined) + term
+        else:
+            correction += (term - combined) + total
+        total = combined
+    result := total + correction
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

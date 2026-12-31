@@ -1,0 +1,10 @@
+from .duration import Duration
+from .unit import Unit, unit_nanoseconds
+
+type Parts all:
+    whole I64
+    fractional_nanoseconds I64
+
+def split_units(value Duration, unit Unit) -> Parts:
+    scale := unit_nanoseconds(unit)
+    return Parts(value.nanoseconds // scale, value.nanoseconds % scale)

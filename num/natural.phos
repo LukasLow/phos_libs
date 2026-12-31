@@ -1,0 +1,26 @@
+import .digits
+
+type Natural all:
+    value digits:Digits
+
+def parse_nat(text Str) -> Result[Natural, Str]:
+    value := digits:parse_digits(text, false, false)?
+    return Natural(value!take)
+
+def Natural.text(self) -> Str:
+    return self.value.text()
+
+def Natural.equals(self, other Natural) -> Bool:
+    return self.value.compare(other.value) == 0
+
+def Natural.less(self, other Natural) -> Bool:
+    return self.value.compare(other.value) < 0
+
+def Natural.greater(self, other Natural) -> Bool:
+    return self.value.compare(other.value) > 0
+
+def Natural.add(self, other Natural) -> Natural:
+    return Natural(self.value.add(other.value))
+
+def Natural.multiply(self, other Natural) -> Natural:
+    return Natural(self.value.multiply(other.value))

@@ -1,0 +1,2 @@
+def!rs argument_count() -> Int:
+    return rs() -> Int { std::env::args_os().skip(1).count() as i64 }

@@ -1,0 +1,22 @@
+def fmod(dividend Float, divisor Float) -> Result[Float, Str]:
+    if dividend - dividend != 0.0 or divisor - divisor != 0.0 or divisor == 0.0:
+        return Err("Endliche Zahlen und Divisor ungleich null erforderlich")
+    remaining := dividend
+    unit := divisor
+    if remaining < 0.0:
+        remaining = -remaining
+    if unit < 0.0:
+        unit = -unit
+    chunk := unit
+    while chunk <= remaining * 0.5 and chunk * 2.0 <= remaining:
+        chunk *= 2.0
+    while chunk > unit:
+        if remaining >= chunk:
+            remaining -= chunk
+        chunk *= 0.5
+    odd := remaining >= unit
+    if odd:
+        remaining -= unit
+    if dividend < 0.0:
+        return -remaining
+    return remaining

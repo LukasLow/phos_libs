@@ -1,0 +1,10 @@
+def lerp(left Float, right Float, weight Float) -> Result[Float, Str]:
+    if left - left != 0.0 or right - right != 0.0:
+        return Err("Endliche Zahlen erforderlich")
+    if weight - weight != 0.0 or weight < 0.0 or weight > 1.0:
+        return Err("Gewicht außerhalb des Intervalls")
+    if weight == 1.0:
+        return right
+    if (left < 0.0 and right > 0.0) or (left > 0.0 and right < 0.0):
+        return left * (1.0 - weight) + right * weight
+    return left + weight * (right - left)

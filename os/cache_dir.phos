@@ -1,0 +1,33 @@
+from .home_dir import _configured_dir, home_dir
+from .os_err import OsErr
+from .platform import platform
+
+def!rs _cache_suffix(home Str, macos Bool) -> Result[Str, OsErr]:
+    result := rs(home, macos) -> Result[Str, OsErr] {
+        let path = if macos {
+            std::path::Path::new(home).join("Library").join("Caches")
+        } else {
+            std::path::Path::new(home).join(".cache")
+        };
+        path.into_os_string().into_string().map_err(|_| OsErr::InvalidUnicode)
+    }
+    return result?
+
+def cache_dir() -> Result[Str, OsErr]:
+    machine := platform()
+    if machine.family == "windows":
+        return _configured_dir("LOCALAPPDATA")?
+    if machine.os == "macos":
+        home := home_dir()?
+        return _cache_suffix(home, true)?
+    if machine.family == "unix" and machine.os != "ios" and machine.os != "android":
+        configured := _configured_dir("XDG_CACHE_HOME")
+        match configured!take:
+            Ok(value):
+                return value
+            Err(OsErr.Missing):
+                home := home_dir()?
+                return _cache_suffix(home, false)?
+            Err(err):
+                return Err(err)
+    return Err(OsErr.UnsupportedPlatform)

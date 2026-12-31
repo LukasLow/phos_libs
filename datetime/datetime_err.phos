@@ -1,0 +1,7 @@
+type DateTimeErr one:
+    InvalidDate
+    InvalidTime
+    OutOfRange
+    InvalidOffset
+    InvalidSyntax
+    UnknownZone

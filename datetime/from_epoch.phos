@@ -1,0 +1,43 @@
+from .date import Date
+from .time_of_day import TimeOfDay
+from .datetime import DateTime
+from .datetime_err import DateTimeErr
+from .make_time import valid_nanosecond
+
+# All intermediates bounded by the 1..9999 civil domain after the guard.
+def from_epoch(seconds I64, nanosecond I64) -> Result[DateTime, DateTimeErr]:
+    if not valid_nanosecond(nanosecond):
+        return Err(DateTimeErr.InvalidTime)
+    if seconds < -62135596800 or seconds > 253402300799:
+        return Err(DateTimeErr.OutOfRange)
+    # Count from 0000-03-01, 719468 days before the Unix epoch.
+    # After validation this is nonnegative, even before 1970.
+    absolute := seconds + 62162035200
+    within := absolute % 86400
+
+    # March-based years end with February. A 400-year cycle averages
+    # 146097 quarter-days per century. Within a century, four years
+    # give 1461 quarter-days per year on average up to its last day.
+    # Setting the low two bits selects the last quarter of each day
+    # both from the origin and relative to the start of the century.
+    quarters := (absolute // 21600) | 3
+    in_century := (quarters % 146097) | 3
+    century := quarters // 146097
+    # Drop partial days, retaining 4 times the zero-based day of year.
+    ordinal_quarters := (in_century % 1461) & -4
+    year := century * 100 + in_century // 1461
+
+    hour := within // 3600
+    minute := within // 60 % 60
+    second := within % 60
+
+    # Neri–Schneider month split, scaled by four (see REVIEW.md).
+    # The high bits give March=3 through February=14. The low 18 bits
+    # count days within that month at 4 * 2141 units per day.
+    packed := 2141 * ordinal_quarters + 791652
+    month := packed >> 18
+    day := (packed & 262143) // 8564 + 1
+    if month > 12:
+        month -= 12
+        year += 1
+    return DateTime(Date(year, month, day), TimeOfDay(hour, minute, second, nanosecond))

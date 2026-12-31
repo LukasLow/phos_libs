@@ -1,0 +1,11 @@
+def factorial(value Int) -> Result[Int, Str]:
+    if value < 0:
+        return Err("Negative Fakultät")
+    if value > 20:
+        return Err("Fakultät außerhalb von Int")
+    result := 1
+    factor := value
+    while factor > 1:
+        result *= factor
+        factor -= 1
+    return result

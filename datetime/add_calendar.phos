@@ -1,0 +1,39 @@
+from .date import Date
+from .datetime_err import DateTimeErr
+from .calendar import day_index, month_days, valid_year
+from .make_date import make_date
+from .from_epoch import from_epoch
+
+type MonthEnd one:
+    Reject
+    Clamp
+
+def days_in_month(year I64, month I64) -> Result[I64, DateTimeErr]:
+    if not valid_year(year) or month < 1 or month > 12:
+        return Err(DateTimeErr.InvalidDate)
+    return month_days(year, month)
+
+# Shift months first. Then count civil midnights, independent of DST.
+def add_calendar(value Date, months I64, days I64, policy MonthEnd) -> Result[Date, DateTimeErr]:
+    date := make_date(value.year, value.month, value.day)?
+    index := (date.year - 1) * 12 + date.month - 1
+    if months < -index or months >= 119988 - index:
+        return Err(DateTimeErr.OutOfRange)
+    index += months
+    year := index // 12 + 1
+    month := index % 12 + 1
+    day := date.day
+    last := month_days(year, month)
+    if day > last:
+        match policy:
+            MonthEnd.Reject:
+                return Err(DateTimeErr.InvalidDate)
+            MonthEnd.Clamp:
+                day = last
+    if days == 0:
+        return Date(year, month, day)
+    origin := day_index(year, month, day)
+    if days < -origin or days >= 3652059 - origin:
+        return Err(DateTimeErr.OutOfRange)
+    result := from_epoch((origin + days - 719162) * 86400, 0)?
+    return result.date

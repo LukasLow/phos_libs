@@ -1,0 +1,29 @@
+from .fabs import fabs
+
+def sumprod(values List[Float], weights List[Float]) -> Result[Float, Str]:
+    if len(values) != len(weights):
+        return Err("Unterschiedliche Längen")
+    total := 0.0
+    correction := 0.0
+    for index in 0..len(values):
+        if index in 0..len(values):
+            if index in 0..len(weights):
+                term := values[index] * weights[index]
+                combined := total + term
+                if fabs(total) >= fabs(term):
+                    correction += (total - combined) + term
+                else:
+                    correction += (term - combined) + total
+                total = combined
+    result := total + correction
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result
+
+test "Skalarprodukt prüft beide Längen":
+    left := [1.0, 2.0, 3.0]
+    right := [4.0, 5.0, 6.0]
+    value := sumprod(left, right) || 0.0
+    assert value == 32.0
+    invalid := sumprod(left, [1.0]) || -1.0
+    assert invalid == -1.0

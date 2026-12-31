@@ -1,0 +1,92 @@
+from .exp_series import exp_series
+from .fma import fma
+from .trunc import trunc
+
+def gaussian(value Float, complement Bool) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if magnitude == 0.0:
+        if complement:
+            return 1.0
+        return value
+    if magnitude <= 1.5:
+        # erf(x) = 2/sqrt(pi) * Summe (-1)^n x^(2n+1) / (n! (2n+1)).
+        square := magnitude * magnitude
+        square_low := fma(magnitude, magnitude, -square)
+        term := magnitude
+        term_low := 0.0
+        total := term
+        low := 0.0
+        degree := 1.0
+        for _step in 0..36:
+            product := -term * square
+            residual := fma(-term, square, -product) - term_low * square - term * square_low
+            term = product / degree
+            term_low = (fma(-term, degree, product) + residual) / degree
+            divisor := 2.0 * degree + 1.0
+            part := term / divisor
+            updated := total + part
+            low += ((total - updated) + part) + (fma(-part, divisor, term) + term_low) / divisor
+            total = updated
+            degree += 1.0
+        factor := 1.1283791670955126
+        area := factor * total
+        low = fma(factor, total, -area) + factor * low + total * 0.00000000000000001533545961316588
+        if value < 0.0:
+            area = -area
+            low = -low
+        if complement:
+            tail := 1.0 - area
+            return tail + (((1.0 - tail) - area) - low)
+        return area + low
+    scaled_tail := 0.0
+    if magnitude < 27.3:
+        tail_square := magnitude * magnitude
+        # exp(-x²) erst nach der Division skalieren, damit die
+        # Rundung des Quadrats und ein früher Unterlauf nicht dominieren.
+        power := trunc(tail_square / 0.6931471805599453 + 0.5)
+        leading := power * 0.6931471803691238 - tail_square
+        trailing := power * 0.00000000019082149292705877
+        argument := leading + trailing
+        lost := (leading - argument) + trailing
+        lost += fma(power, 0.00000000019082149292705877, -trailing)
+        lost -= fma(magnitude, magnitude, -tail_square)
+        reduced := argument + lost
+        parts := exp_series(reduced, (argument - reduced) + lost)?
+        weight := 1.0 + parts.high
+        weight_low := ((1.0 - weight) + parts.high) + parts.low
+        fraction := 0.0
+        fraction_low := 0.0
+        level := 192.0
+        while level > 0.0:
+            denominator := magnitude + fraction
+            recovered := denominator - magnitude
+            denominator_low := ((magnitude - (denominator - recovered)) + (fraction - recovered)) + fraction_low
+            numerator := 0.5 * level
+            fraction = numerator / denominator
+            fraction_low = (fma(-fraction, denominator, numerator) - fraction * denominator_low) / denominator
+            level -= 1.0
+        bottom := magnitude + fraction
+        bottom_low := ((magnitude - bottom) + fraction) + fraction_low
+        tail_factor := 0.5641895835477563
+        top := tail_factor * weight
+        top_low := fma(tail_factor, weight, -top) + tail_factor * weight_low
+        top_low += weight * 0.00000000000000000766772980658294
+        scaled_tail = top / bottom
+        scaled_tail += ((fma(-scaled_tail, bottom, top) + top_low) - scaled_tail * bottom_low) / bottom
+        while power >= 32.0:
+            scaled_tail /= 4294967296.0
+            power -= 32.0
+        while power > 0.0:
+            scaled_tail *= 0.5
+            power -= 1.0
+    if complement:
+        if value < 0.0:
+            return 2.0 - scaled_tail
+        return scaled_tail
+    if value < 0.0:
+        return scaled_tail - 1.0
+    return 1.0 - scaled_tail

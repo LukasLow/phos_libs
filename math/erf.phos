@@ -1,0 +1,4 @@
+from .gaussian import gaussian
+
+def erf(value Float) -> Result[Float, Str]:
+    return gaussian(value, false)?

@@ -1,0 +1,19 @@
+from .epoch import Epoch
+from .datetime_err import DateTimeErr
+from .unix import Precision, from_unix
+
+# Read-only Rust std boundary. The signed magnitude fits i128 for every
+# std::time::Duration. Check the narrower Unix nanosecond range explicitly.
+def!rs wall_ns() -> Result[I64, DateTimeErr]:
+    sample := rs() -> Result[I64, DateTimeErr] {
+        let nanos = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            Ok(span) => span.as_nanos() as i128,
+            Err(before) => -(before.duration().as_nanos() as i128),
+        };
+        i64::try_from(nanos).map_err(|_| DateTimeErr::OutOfRange)
+    }
+    return sample?
+
+def wall() -> Result[Epoch, DateTimeErr]:
+    count := wall_ns()?
+    return from_unix(count, Precision.Nanoseconds)

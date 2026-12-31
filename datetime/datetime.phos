@@ -1,0 +1,7 @@
+from .date import Date
+from .time_of_day import TimeOfDay
+
+# Civil fields. to_epoch interprets these as UTC, zone:resolve as local.
+type DateTime all:
+    date Date
+    time TimeOfDay

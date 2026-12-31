@@ -1,0 +1,9 @@
+from .format_err import FormatErr
+
+# Preserve exhaustive matches on the original padding API's error type.
+type TextFormatErr one:
+    from FormatErr
+    NegativePrecision(precision Int)
+    InvalidFill(fill U32)
+    InvalidByteLimit(limit Int)
+    OutputLimitExceeded(limit Int)

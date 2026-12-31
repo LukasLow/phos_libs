@@ -1,0 +1,15 @@
+from .hyperbolic import hyperbolic
+
+def tanh(value Float) -> Result[Float, Str]:
+    if value >= -0.000000000931322574615478515625 and value <= 0.000000000931322574615478515625:
+        return value
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if magnitude <= 20.0:
+        return hyperbolic(value, false, true)?
+    if value < 0.0:
+        return -1.0
+    return 1.0

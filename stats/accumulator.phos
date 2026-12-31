@@ -1,0 +1,27 @@
+# Construct with accumulator(); the numeric fields are internal bookkeeping.
+# No observations are retained. Fields are visible under current type rules.
+type Accumulator all:
+    count Int
+    origin F64
+    centered_mean F64
+    sample_variance F64
+    direct_sum F64
+    correction F64
+    direct_valid Bool
+    constant Bool
+    minimum F64
+    maximum F64
+
+def accumulator() -> Accumulator:
+    return Accumulator(0, 0.0, 0.0, 0.0, 0.0, 0.0, true, true, 0.0, 0.0)
+
+type OnlineSummary all:
+    count Int
+    sum F64?
+    min F64
+    max F64
+    mean F64
+    sample_variance F64?
+    population_variance F64
+    sample_stddev F64?
+    population_stddev F64

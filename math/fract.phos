@@ -1,0 +1,7 @@
+from .trunc import trunc
+
+def fract(value Float) -> Float:
+    fraction := value - trunc(value)
+    if fraction == 0.0:
+        return value * 0.0
+    return fraction

@@ -1,0 +1,22 @@
+from "io" import IoErr
+
+type LineErr one:
+    InvalidLimit
+    InvalidCount
+    NoProgress
+    LineTooLong
+    Io(cause IoErr)
+    Stopped
+
+type LineBuffer all:
+    data List[U8]
+    offset Int
+    end Int
+    eof Bool
+    stopped Bool
+
+def line_buffer() -> LineBuffer:
+    data List[U8] := []
+    for _index in 0..4096:
+        data.append(0)
+    return LineBuffer(data!take, 0, 0, false, false)

@@ -1,0 +1,8 @@
+# Path discovery errors deliberately omit actual paths, variables and values.
+type OsErr one:
+    Missing
+    InvalidUnicode
+    NotAbsolute
+    PermissionDenied
+    Unavailable
+    UnsupportedPlatform

@@ -1,0 +1,23 @@
+from .fma import fma
+from .log_scaled import log_scaled
+
+def atanh(value Float) -> Result[Float, Str]:
+    if value >= -0.000000000931322574615478515625 and value <= 0.000000000931322574615478515625:
+        return value
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if magnitude >= 1.0:
+        return Err("Betrag muss kleiner als eins sein")
+    denominator := 1.0 - magnitude
+    denominator_low := (1.0 - denominator) - magnitude
+    quotient := 2.0 * magnitude / denominator
+    residual := fma(-quotient, denominator, 2.0 * magnitude)
+    offset := (residual - quotient * denominator_low) / (1.0 + magnitude)
+    total := log_scaled(quotient, true, 0, offset)?
+    result := 0.5 * total
+    if value < 0.0:
+        return -result
+    return result

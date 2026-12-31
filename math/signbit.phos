@@ -1,0 +1,2 @@
+def!rs signbit(value Float) -> Bool:
+    return rs(value) -> Bool { value.is_sign_negative() }

@@ -1,0 +1,56 @@
+from .fma import fma
+from .sqrt import sqrt
+
+def inverse_circle(value Float, cosine Bool) -> Result[Float, Str]:
+    if value - value != 0.0 or value < -1.0 or value > 1.0:
+        return Err("Wert außerhalb des Einheitsintervalls")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if magnitude <= 0.000000000931322574615478515625:
+        if not cosine:
+            return value
+    # asin(x) = pi/2 - 2 asin(sqrt((1-x)/2)) für x > 1/2.
+    reduced := magnitude
+    square := magnitude * magnitude
+    square_low := fma(magnitude, magnitude, -square)
+    low := 0.0
+    if magnitude > 0.5:
+        square = (1.0 - magnitude) * 0.5
+        square_low = 0.0
+        reduced = sqrt(square)?
+        if reduced != 0.0:
+            low = fma(-reduced, reduced, square) / (2.0 * reduced)
+    total := reduced
+    term := reduced
+    term_low := low
+    degree := 1.0
+    for _step in 0..42:
+        factor := degree * degree
+        divisor := (degree + 1.0) * (degree + 2.0)
+        product := term * square
+        residual := fma(term, square, -product) + term * square_low + term_low * square
+        numerator := product * factor
+        residual = fma(product, factor, -numerator) + residual * factor
+        term = numerator / divisor
+        term_low = (fma(-term, divisor, numerator) + residual) / divisor
+        updated := total + term
+        low += ((total - updated) + term) + term_low
+        total = updated
+        degree += 2.0
+    multiplier := 1.0
+    offset := 0.0
+    if magnitude > 0.5:
+        multiplier = -2.0
+        offset = 1.0
+    if value < 0.0:
+        multiplier = -multiplier
+        offset = -offset
+    if cosine:
+        multiplier = -multiplier
+        offset = 1.0 - offset
+    major := offset * 1.5707963267948966
+    minor := multiplier * total
+    high := major + minor
+    low = multiplier * low + offset * 0.00000000000000006123233995736766
+    return high + (((major - high) + minor) + low)

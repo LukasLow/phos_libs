@@ -1,0 +1,26 @@
+from .os_err import OsErr
+from .platform import platform
+
+# Private helper. Caller provides a fixed environment variable name.
+# The path remains lexical; no file metadata, user-account or directory writes.
+def!rs _configured_dir(name Str) -> Result[Str, OsErr]:
+    result := rs(name) -> Result[Str, OsErr] {
+        let value = std::env::var_os(name).ok_or(OsErr::Missing)?;
+        let text = value.into_string().map_err(|_| OsErr::InvalidUnicode)?;
+        if text.is_empty() {
+            return Err(OsErr::Missing);
+        }
+        if !std::path::Path::new(&text).is_absolute() {
+            return Err(OsErr::NotAbsolute);
+        }
+        Ok(text)
+    }
+    return result?
+
+def home_dir() -> Result[Str, OsErr]:
+    machine := platform()
+    if machine.family == "windows":
+        return _configured_dir("USERPROFILE")?
+    if machine.family == "unix":
+        return _configured_dir("HOME")?
+    return Err(OsErr.UnsupportedPlatform)

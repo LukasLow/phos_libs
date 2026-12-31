@@ -1,0 +1,5 @@
+[package]
+name = "random"
+
+[deps]
+math = { path = "../math" }

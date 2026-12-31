@@ -1,0 +1,28 @@
+from .sqrt import sqrt
+
+def dist(left List[Float], right List[Float]) -> Result[Float, Str]:
+    if len(left) != len(right):
+        return Err("Unterschiedliche Dimensionen")
+    scale := 0.0
+    total := 0.0
+    for index in 0..len(left):
+        if index in 0..len(left):
+            if index in 0..len(right):
+                distance := left[index] - right[index]
+                if distance - distance != 0.0:
+                    return Err("Nicht endlicher Abstand")
+                if distance < 0.0:
+                    distance = -distance
+                if distance > scale:
+                    ratio := scale / distance
+                    total = 1.0 + total * ratio * ratio
+                    scale = distance
+                else:
+                    if distance > 0.0:
+                        relative_distance := distance / scale
+                        total += relative_distance * relative_distance
+    root := sqrt(total)?
+    result := scale * root
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

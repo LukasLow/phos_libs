@@ -1,0 +1,5 @@
+from .number import Complex
+from .asin import inverse_circle
+
+def acos(value Complex) -> Result[Complex, Str]:
+    return inverse_circle(value, true)?

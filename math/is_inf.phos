@@ -1,0 +1,2 @@
+def is_inf(value Float) -> Bool:
+    return value == value and value - value != 0.0

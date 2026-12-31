@@ -1,0 +1,7 @@
+from .quantile import quantile
+from .stats_err import StatsErr
+
+def percentile(data Slice[F64], percent F64) -> Result[F64, StatsErr]:
+    if percent < 0.0 or percent > 100.0:
+        return Err(StatsErr.InvalidProbability)
+    return quantile(data, percent / 100.0)?

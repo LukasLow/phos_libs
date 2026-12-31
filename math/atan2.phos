@@ -1,0 +1,25 @@
+from .atan import atan
+from .signbit import signbit
+
+def atan2(vertical Float, horizontal Float) -> Result[Float, Str]:
+    if vertical - vertical != 0.0 or horizontal - horizontal != 0.0:
+        return Err("Endliche Koordinaten erforderlich")
+    height := vertical
+    width := horizontal
+    if height < 0.0:
+        height = -height
+    if width < 0.0:
+        width = -width
+    if height == 0.0 and width == 0.0:
+        return Err("Ursprung ohne Richtung")
+    angle := 0.0
+    if height > width:
+        complement := atan(width / height)?
+        angle = 1.5707963267948966 - complement
+    else:
+        angle = atan(height / width)?
+    if horizontal < 0.0:
+        angle = 3.141592653589793 - angle
+    if signbit(vertical):
+        return -angle
+    return angle

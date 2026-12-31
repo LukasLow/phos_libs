@@ -1,0 +1,10 @@
+from .exp import exp
+from .log1p import log1p
+
+def softplus(value Float) -> Result[Float, Str]:
+    if value > 0.0:
+        weight := exp(-value)?
+        tail := log1p(weight)?
+        return value + tail
+    positive_weight := exp(value)?
+    return log1p(positive_weight)?

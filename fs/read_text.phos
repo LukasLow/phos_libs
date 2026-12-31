@@ -1,0 +1,11 @@
+# std:fs — liest eine Textdatei als UTF-8 ueber def!rs + rs(...)-Handshake
+
+def!rs read_text(path Str) -> Result[Str, Str]:
+    if path == "":
+        return Err("Pfad darf nicht leer sein")
+
+    content := rs(path) -> Result[Str, Str] {
+        std::fs::read_to_string(path)
+            .map_err(|e| format!("Datei nicht lesbar ({path}): {e}"))
+    }
+    return content?

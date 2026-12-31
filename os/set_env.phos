@@ -1,0 +1,55 @@
+from .env_entry import EnvEntry
+from .validate_child_environment import _process_valid_name, _process_contains_nul, _process_ascii, _process_equal_name
+
+type EnvEditErr one:
+    InvalidName
+    InvalidValue
+    UnsupportedFamily
+    UnsupportedName
+    DuplicateName
+
+# Validate before mutation. Windows follows the conservative ASCII policy
+# of validate_child_environment until ordinal comparison is available.
+def _env_position(entries List[EnvEntry], name Str, family Str) -> Result[Int, EnvEditErr]:
+    if family != "unix" and family != "windows":
+        return Err(EnvEditErr.UnsupportedFamily)
+    if not _process_valid_name(name):
+        return Err(EnvEditErr.InvalidName)
+    windows := family == "windows"
+    if windows and not _process_ascii(name):
+        return Err(EnvEditErr.UnsupportedName)
+    found := -1
+    index := 0
+    for entry in entries:
+        if windows and not _process_ascii(entry.name):
+            return Err(EnvEditErr.UnsupportedName)
+        if _process_equal_name(entry.name, name, windows):
+            if found >= 0:
+                return Err(EnvEditErr.DuplicateName)
+            found = index
+        index += 1
+    return found
+
+# Only the caller's list changes. True means an existing key was replaced.
+def set_env(entries List[EnvEntry]!mut, name Str, value Str, family Str) -> Result[Bool, EnvEditErr]:
+    if _process_contains_nul(value):
+        return Err(EnvEditErr.InvalidValue)
+    pos := _env_position(entries, name, family)?
+    if pos in 0..len(entries):
+        entries[pos] = EnvEntry(name!copy, value!copy)
+        return true
+    entries.append(EnvEntry(name!copy, value!copy))
+    return false
+
+test "Reject ambiguous keys without changing the list":
+    entries := [EnvEntry("Path", "first"), EnvEntry("PATH", "second")]
+    result := set_env(entries!mut, "path", "new", "windows")
+    match result!take:
+        Ok(_unexpected):
+            assert false
+        Err(error):
+            assert error == EnvEditErr.DuplicateName
+    assert len(entries) == 2
+    for pos in 0..len(entries):
+        if pos in 0..len(entries):
+            assert entries[pos].value != "new"

@@ -1,0 +1,6 @@
+from .number import Complex
+from .tanh import tanh
+
+def tan(value Complex) -> Result[Complex, Str]:
+    result := tanh(Complex(-value.imaginary, value.real))?
+    return Complex(result.imaginary, -result.real)

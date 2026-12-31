@@ -1,0 +1,13 @@
+from .normal import NormalDist, validate
+from .inv_cdf import inv_cdf
+from .stats_err import StatsErr
+
+# Inverse-transform sampling. Caller supplies independent uniforms in (0, 1).
+def!rs samples(dist NormalDist, uniforms Slice[F64]) -> Result[List[F64], StatsErr]:
+    _ := validate(dist)?
+    count := len(uniforms)
+    result := rs(count) -> List[F64] { Vec::with_capacity(count as usize) }
+    for probability in uniforms:
+        draw := inv_cdf(dist, probability)?
+        result.append(draw)
+    return result

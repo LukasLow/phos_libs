@@ -1,0 +1,4 @@
+# POSIX epoch seconds plus nonnegative fractional nanoseconds.
+type Epoch all:
+    seconds I64
+    nanosecond I64

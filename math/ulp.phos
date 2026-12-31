@@ -1,0 +1,12 @@
+from .fabs import fabs
+from .is_finite import is_finite
+
+def!rs ulp(value Float) -> Result[Float, Str]:
+    if not is_finite(value):
+        return Err("Endliche Zahl erforderlich")
+    magnitude := fabs(value)
+    above := rs(magnitude) -> Float { magnitude.next_up() }
+    if is_finite(above):
+        return above - magnitude
+    below := rs(magnitude) -> Float { magnitude.next_down() }
+    return magnitude - below

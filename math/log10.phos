@@ -1,0 +1,4 @@
+from .log_scaled import log_scaled
+
+def log10(value Float) -> Result[Float, Str]:
+    return log_scaled(value, false, 10, 0.0)?

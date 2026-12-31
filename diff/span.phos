@@ -1,0 +1,12 @@
+type Kind one:
+    Equal
+    Insert
+    Remove
+    Replace
+
+type Span all:
+    kind Kind
+    old_start Int
+    old_end Int
+    new_start Int
+    new_end Int

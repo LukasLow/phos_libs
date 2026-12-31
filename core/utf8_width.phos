@@ -1,0 +1,28 @@
+def utf8_width(data List[U8], offset Int) -> Int:
+    if offset < 0 or offset >= len(data):
+        return 0
+    first := byte_at(data, offset)
+    if first < 128:
+        return 1
+    if first < 194 or first > 244:
+        return 0
+    width := 2
+    if first >= 224:
+        width = 3
+    if first >= 240:
+        width = 4
+    if len(data) - offset < width:
+        return 0
+    second := byte_at(data, offset + 1)
+    if (first == 224 and second < 160) or (first == 237 and second >= 160):
+        return 0
+    if (first == 240 and second < 144) or (first == 244 and second >= 144):
+        return 0
+    for index in 1..width:
+        part := byte_at(data, offset + index)
+        if part < 128 or part > 191:
+            return 0
+    return width
+
+def!rs byte_at(data List[U8], index Int) -> Int:
+    return rs(data, index) -> Int { i64::from(data[index as usize]) }

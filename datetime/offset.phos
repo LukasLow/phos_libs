@@ -1,0 +1,30 @@
+from .datetime import DateTime
+from .datetime_err import DateTimeErr
+from .epoch import Epoch
+from .from_epoch import from_epoch
+from .to_epoch import to_epoch
+from .make_time import valid_nanosecond
+
+# Seconds east of UTC, including historical sub-minute offsets.
+type OffsetDateTime all:
+    local DateTime
+    offset_seconds I64
+
+def at_offset(stamp Epoch, offset_seconds I64) -> Result[OffsetDateTime, DateTimeErr]:
+    if offset_seconds <= -86400 or offset_seconds >= 86400:
+        return Err(DateTimeErr.InvalidOffset)
+    if not valid_nanosecond(stamp.nanosecond):
+        return Err(DateTimeErr.InvalidTime)
+    if stamp.seconds < -62135596800 or stamp.seconds > 253402300799:
+        return Err(DateTimeErr.OutOfRange)
+    local := from_epoch(stamp.seconds + offset_seconds, stamp.nanosecond)?
+    return OffsetDateTime(local!take, offset_seconds)
+
+def to_utc(value OffsetDateTime) -> Result[Epoch, DateTimeErr]:
+    if value.offset_seconds <= -86400 or value.offset_seconds >= 86400:
+        return Err(DateTimeErr.InvalidOffset)
+    fields := to_epoch(value.local)?
+    seconds := fields.seconds - value.offset_seconds
+    if seconds < -62135596800 or seconds > 253402300799:
+        return Err(DateTimeErr.OutOfRange)
+    return Epoch(seconds, fields.nanosecond)

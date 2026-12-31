@@ -1,0 +1,95 @@
+from "core" import text_slice
+from .validate_child_environment import _process_byte
+from .env_err import EnvErr
+from .get_env import get_env
+
+type MissingEnv one:
+    Empty
+    Keep
+    Fail
+
+type ExpandErr one:
+    InvalidReference
+    InvalidUnicode
+    Missing
+
+def _name_start(byte Int) -> Bool:
+    return byte == 95 or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+
+# One borrowed append, without copying each literal into a temporary Str.
+# The scanner only splits at ASCII delimiters. A negative end means the rest.
+def!rs _append_range(output Str!mut, source Str, first Int, end Int):
+    rs(output, source, first, end) {
+        let until = if end < 0 { source.len() } else { end as usize };
+        output.push_str(&source[first as usize..until]);
+    }
+
+def _replacement(source Str, mark Int, end Int, name Str, missing MissingEnv) -> Result[Str, ExpandErr]:
+    result := get_env(name)
+    match result!take:
+        Ok(value):
+            match value!take:
+                Some(content):
+                    return content
+                None:
+                    match missing:
+                        MissingEnv.Fail:
+                            return Err(ExpandErr.Missing)
+                        MissingEnv.Keep:
+                            return text_slice(source, mark, end) || ""
+                        MissingEnv.Empty:
+                            return ""
+        Err(reason):
+            match reason:
+                EnvErr.InvalidName:
+                    return Err(ExpandErr.InvalidReference)
+                EnvErr.InvalidUnicode:
+                    return Err(ExpandErr.InvalidUnicode)
+
+# Single pass. Only the original input supplies references.
+def expand_env(source Str, missing MissingEnv) -> Result[Str, ExpandErr]:
+    output := ""
+    offset := 0
+    literal := 0
+    while _process_byte(source, offset) != -1:
+        if _process_byte(source, offset) != 36:
+            offset += 1
+        else:
+            mark := offset
+            offset += 1
+            byte := _process_byte(source, offset)
+            if byte == 36:
+                _append_range(output!mut, source, literal, offset)
+                offset += 1
+                literal = offset
+            elseif byte == 123 or _name_start(byte):
+                _append_range(output!mut, source, literal, mark)
+                braced := byte == 123
+                if braced:
+                    offset += 1
+                begin := offset
+                byte = _process_byte(source, offset)
+                if braced:
+                    while byte != -1 and byte != 125:
+                        offset += 1
+                        byte = _process_byte(source, offset)
+                    if byte != 125:
+                        return Err(ExpandErr.InvalidReference)
+                else:
+                    while _name_start(byte) or (byte >= 48 and byte <= 57):
+                        offset += 1
+                        byte = _process_byte(source, offset)
+                name := text_slice(source, begin, offset) || ""
+                if braced:
+                    offset += 1
+                value := _replacement(source, mark, offset, name, missing)?
+                _append_range(output!mut, value, 0, -1)
+                literal = offset
+    _append_range(output!mut, source, literal, offset)
+    return output
+
+test "Escaped dollars are never expanded":
+    result := expand_env("ä$$DEMO/$$/$$$1/$", MissingEnv.Fail) || "failed"
+    assert result == "ä$DEMO/$/$$1/$"
+    empty := expand_env("", MissingEnv.Fail) || "failed"
+    assert empty == ""

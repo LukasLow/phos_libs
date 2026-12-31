@@ -1,0 +1,10 @@
+# Alignment describes the text, not the side receiving padding.
+type TextAlignment one:
+    Left
+    Right
+    Center
+
+# A limit truncates to a Unicode scalar prefix, before alignment.
+type TextPrecision one:
+    Unlimited
+    Limit(scalars Int)

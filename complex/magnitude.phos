@@ -1,0 +1,5 @@
+import "math"
+from .number import Complex
+
+def magnitude(value Complex) -> Result[Float, Str]:
+    return math:hypot(value.real, value.imaginary)?

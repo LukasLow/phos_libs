@@ -1,0 +1,35 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+from .whole_units import Rounding
+from .checked_add import checked_add
+from .checked_sub import checked_sub
+
+def round_multiple(value Duration, multiple Duration, rounding Rounding) -> Result[Duration, ArithmeticErr]:
+    scale := multiple.nanoseconds
+    if scale <= 0:
+        return Err(ArithmeticErr.InvalidMultiple)
+    remainder := value.nanoseconds % scale
+    if remainder == 0:
+        return Duration(value.nanoseconds)
+    # The truncated multiple is between value and zero.
+    base := Duration(value.nanoseconds - remainder)
+    match rounding:
+        Rounding.TowardZero:
+            return base
+        Rounding.Floor:
+            if remainder < 0:
+                return checked_sub(base, multiple)?
+        Rounding.Ceil:
+            if remainder > 0:
+                return checked_add(base, multiple)?
+        Rounding.Nearest:
+            # abs(remainder) < scale, never MIN. Compare against
+            # scale - magnitude instead of doubling, which can overflow.
+            if remainder < 0:
+                magnitude := -remainder
+                if magnitude >= scale - magnitude:
+                    return checked_sub(base, multiple)?
+            else:
+                if remainder >= scale - remainder:
+                    return checked_add(base, multiple)?
+    return base

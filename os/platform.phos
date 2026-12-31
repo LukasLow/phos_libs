@@ -1,0 +1,14 @@
+type Platform all:
+    os Str
+    arch Str
+    family Str
+
+# Build target identity, not live OS release, hostname or user information.
+def!rs platform() -> Platform:
+    return rs() -> Platform {
+        Platform {
+            os: std::env::consts::OS.to_owned(),
+            arch: std::env::consts::ARCH.to_owned(),
+            family: std::env::consts::FAMILY.to_owned()
+        }
+    }

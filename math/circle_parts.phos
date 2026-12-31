@@ -1,0 +1,121 @@
+from .fma import fma
+from .trunc import trunc
+
+type CircleParts all:
+    high Float
+    low Float
+
+def circle_parts(value Float, cosine Bool) -> Result[CircleParts, Str]:
+    if value >= -0.000000000931322574615478515625 and value <= 0.000000000931322574615478515625:
+        if cosine:
+            return CircleParts(1.0, 0.0)
+        return CircleParts(value, 0.0)
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    angle := value
+    angle_low := 0.0
+    direction := 1.0
+    if angle < 0.0:
+        angle = -angle
+        if not cosine:
+            direction = -1.0
+    quadrant := 0
+    if angle > 1048576.0:
+        # Payne-Hanek in Basis 2^20. Die 64 Ziffern von 2/π stammen aus
+        # π = 16 atan(1/5) - 4 atan(1/239), berechnet mit 450 Dezimalstellen.
+        digits := [667544.0, 224846.0, 278866.0, 654375.0, 359711.0, 341213.0, 789942.0, 169369.0, 246841.0, 16894.0, 333370.0, 777915.0, 808475.0, 468078.0, 238628.0, 905952.0, 25746.0, 977417.0, 858401.0, 851485.0, 963019.0, 76199.0, 257672.0, 144885.0, 191412.0, 296169.0, 640770.0, 439391.0, 517139.0, 627158.0, 235573.0, 211444.0, 641093.0, 1018813.0, 1020547.0, 729080.0, 622589.0, 918936.0, 65266.0, 987531.0, 368806.0, 860013.0, 223212.0, 993227.0, 39796.0, 1001023.0, 420325.0, 1042989.0, 479867.0, 706539.0, 941847.0, 736519.0, 237432.0, 676498.0, 960191.0, 745393.0, 129237.0, 854102.0, 13060.0, 457851.0, 441023.0, 53180.0, 133551.0, 275997.0]
+        radix := 1048576.0
+        shift := 0
+        while angle >= radix:
+            angle /= radix
+            shift += 1
+        # Vier Ziffern reichen für alle 53 Bits des Eingabewerts.
+        first := trunc(angle)
+        angle = (angle - first) * radix
+        second := trunc(angle)
+        angle = (angle - second) * radix
+        third := trunc(angle)
+        fourth := trunc((angle - third) * radix)
+        parts := [first, second, third, fourth]
+        # Nur die Spalten ab den Einern bestimmen Quadrant und Rest.
+        # Die Summen bleiben kleiner als 2^43 und damit exakt.
+        carry := 0.0
+        tail := 0.0
+        tail_low := 0.0
+        for index in 0..11:
+            column := 10 - index
+            product := carry
+            for offset in 0..len(parts):
+                position := shift + column - offset - 1
+                if offset in 0..len(parts):
+                    if position in 0..len(digits):
+                        product += parts[offset] * digits[position]
+            carry = trunc(product / radix)
+            digit := product - carry * radix
+            if column == 0:
+                units := digit - trunc(digit * 0.25) * 4.0
+                while units >= 1.0:
+                    quadrant += 1
+                    units -= 1.0
+            else:
+                if column == 1 and digit >= 524288.0:
+                    quadrant = 1
+                    digit -= radix
+                combined := digit + tail
+                tail_low = (((digit - combined) + tail) + tail_low) / radix
+                tail = combined / radix
+        quadrant = quadrant % 4
+        angle = tail * 1.5707963267948966
+        angle_low = fma(tail, 1.5707963267948966, -angle) + tail * 0.00000000000000006123233995736766
+        angle_low += tail_low * 1.5707963267948966
+    else:
+        # π/2 ist dreigeteilt, damit nahe einem Vielfachen die Reststellen erhalten bleiben.
+        multiple := 0.0
+        stride := 524288.0
+        while stride >= 1.0:
+            if angle >= (stride - 0.5) * 1.5707963267948966:
+                multiple += stride
+                if stride == 2.0:
+                    quadrant += 2
+                if stride == 1.0:
+                    quadrant += 1
+                angle = value
+                if value < 0.0:
+                    angle = -value
+                # Rest der dreiteiligen Subtraktion bis zur Auswertung erhalten.
+                first := angle - multiple * 1.5707963267341256
+                angle = first - multiple * 0.00000000006077100506303966
+                angle_low = fma(-multiple, 0.00000000006077100506303966, first - angle)
+                angle_low -= multiple * 0.0000000000000000000020222662487959506
+                adjusted := angle + angle_low
+                angle_low = (angle - adjusted) + angle_low
+                angle = adjusted
+            stride *= 0.5
+    if cosine:
+        quadrant = (quadrant + 1) % 4
+    if quadrant >= 2:
+        direction = -direction
+    term := angle
+    degree := 1.0
+    if quadrant % 2 == 1:
+        term = 1.0
+        degree = 0.0
+    total := term
+    low := 0.0
+    if degree == 1.0:
+        low = angle_low
+    square := angle * angle
+    square_low := fma(angle, angle, -square) + 2.0 * angle * angle_low
+    term_low := low
+    for _series_step in 0..11:
+        divisor := (degree + 1.0) * (degree + 2.0)
+        term_product := -term * square
+        residual := fma(-term, square, -term_product) - term_low * square - term * square_low
+        term = term_product / divisor
+        term_low = (fma(-term, divisor, term_product) + residual) / divisor
+        updated := total + term
+        low += ((total - updated) + term) + term_low
+        total = updated
+        degree += 2.0
+    high := total + low
+    return CircleParts(direction * high, direction * ((total - high) + low))

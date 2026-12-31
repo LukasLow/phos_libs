@@ -1,0 +1,2 @@
+def!rs sqrt32(value F32) -> F32:
+    return rs(value) -> F32 { value.sqrt() }

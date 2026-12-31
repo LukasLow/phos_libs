@@ -1,0 +1,108 @@
+from .cos import cos
+from .log import log
+from .sin import sin
+from .sqrt import sqrt
+
+def bessel(value Float, first Bool, second Bool) -> Result[Float, Str]:
+    if value - value != 0.0 or (second and value <= 0.0):
+        return Err("Ungültiges Bessel-Argument")
+    if value == 0.0:
+        if first:
+            return value
+        return 1.0
+    argument := value
+    sign := 1.0
+    if value < 0.0:
+        argument = -value
+        if first:
+            sign = -1.0
+    if argument >= 24.0:
+        # Asymptotische Entwicklung. Die Phasenverschiebung erfolgt nach
+        # der Winkelreduktion, damit sie auch bei großen Werten erhalten bleibt.
+        sine := sin(argument)?
+        cosine := cos(argument)?
+        real := cosine + sine
+        imaginary := sine - cosine
+        parameter := 0.0
+        if first:
+            parameter = 4.0
+            saved := real
+            real = imaginary
+            imaginary = -saved
+        even := 1.0
+        odd := 0.0
+        term := 1.0
+        degree := 1.0
+        for step in 1..21:
+            factor := 2.0 * degree - 1.0
+            term *= (parameter - factor * factor) / (8.0 * degree) / argument
+            if step % 2 == 0:
+                term = -term
+                even += term
+            else:
+                odd += term
+            degree += 1.0
+        root := sqrt(argument)?
+        weight := sign * 0.5641895835477563 / root
+        if second:
+            return weight * (imaginary * even + real * odd)
+        return weight * (real * even - imaginary * odd)
+    # Potenzreihe von J0 und logarithmischer Zusatz für Y0.
+    point := argument
+    if point > 2.0:
+        point = 2.0
+    series_term := 1.0
+    total := 1.0
+    derivative := 0.0
+    harmonic := 0.0
+    extra := 0.0
+    extra_derivative := 0.0
+    series_degree := 1.0
+    for _series_step in 0..18:
+        series_term *= -0.25 * point * point / (series_degree * series_degree)
+        slope := 2.0 * series_degree * series_term / point
+        total += series_term
+        derivative += slope
+        harmonic += 1.0 / series_degree
+        extra -= harmonic * series_term
+        extra_derivative -= harmonic * slope
+        series_degree += 1.0
+    if second:
+        logarithm := log(point)?
+        offset := logarithm - 0.11593151565841245
+        derivative = 0.6366197723675814 * (total / point + offset * derivative + extra_derivative)
+        total = 0.6366197723675814 * (offset * total + extra)
+    else:
+        if argument < 0.00000001 and first:
+            return value * 0.5
+    # Taylor-Fortsetzung der Gleichung x² y'' + x y' + x² y = 0.
+    while point < argument:
+        distance := argument - point
+        if distance > 0.5:
+            distance = 0.5
+        earlier := 0.0
+        previous := 0.0
+        current := total
+        following := derivative
+        total += distance * derivative
+        power := distance
+        order := 0.0
+        for _taylor_step in 0..31:
+            taylor_factor := point * (order + 1.0) * (2.0 * order + 1.0)
+            numerator := taylor_factor * following + (order * order + point * point) * current
+            numerator += 2.0 * point * previous + earlier
+            coefficient := -numerator / (point * point * (order + 2.0) * (order + 1.0))
+            derivative += (order + 2.0) * coefficient * power
+            power *= distance
+            total += coefficient * power
+            earlier = previous
+            previous = current
+            current = following
+            following = coefficient
+            order += 1.0
+        point += distance
+    if first:
+        if derivative - derivative != 0.0:
+            return Err("Besselfunktion außerhalb von Float")
+        return -sign * derivative
+    return total

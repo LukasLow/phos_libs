@@ -1,0 +1,8 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+from .checked_neg import checked_neg
+
+def checked_abs(value Duration) -> Result[Duration, ArithmeticErr]:
+    if value.nanoseconds < 0:
+        return checked_neg(value)?
+    return Duration(value.nanoseconds)

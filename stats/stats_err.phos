@@ -1,0 +1,13 @@
+type StatsErr one:
+    Empty
+    NonFiniteInput
+    NumericOverflow
+    LengthMismatch
+    InvalidWeight
+    InvalidCorrection
+    InvalidProbability
+    InvalidWindow
+    InvalidEdges
+    ConstantInput
+    InvalidScale
+    InvalidDomain

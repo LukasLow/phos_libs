@@ -1,0 +1,10 @@
+from .is_sorted_by import ascending
+from .sort_by import sort_by
+
+def quick_sort[Item Ord](items List[Item]!mut):
+    sort_by(items!mut, ascending)
+
+test "Pivot mit mehreren gleichen Werten":
+    values := [3, 1, 2, 0, 4, 2, 2, 3, 1, 0, 2, 2, 4]
+    quick_sort(values!mut)
+    assert values == [0, 0, 1, 1, 2, 2, 2, 2, 2, 3, 3, 4, 4]

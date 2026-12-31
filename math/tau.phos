@@ -1,0 +1,2 @@
+def tau() -> Float:
+    return 6.283185307179586

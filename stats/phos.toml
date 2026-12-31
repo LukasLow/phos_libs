@@ -1,0 +1,5 @@
+[package]
+name = "stats"
+
+[deps]
+math = { path = "../math" }

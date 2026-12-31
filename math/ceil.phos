@@ -1,0 +1,7 @@
+from .trunc import trunc
+
+def ceil(value Float) -> Float:
+    whole := trunc(value)
+    if value > whole:
+        return whole + 1.0
+    return whole

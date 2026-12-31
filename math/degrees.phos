@@ -1,0 +1,2 @@
+def degrees(value Float) -> Float:
+    return value * 57.29577951308232

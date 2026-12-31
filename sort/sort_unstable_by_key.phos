@@ -1,0 +1,4 @@
+from .sort_by_key import keyed
+
+def sort_unstable_by_key[Item, Key Ord](items List[Item]!mut, project def(Item) -> Key):
+    keyed(items!mut, project, false)

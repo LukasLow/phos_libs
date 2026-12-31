@@ -1,0 +1,6 @@
+def abs(value Int) -> Result[Int, Str]:
+    if value == -9223372036854775807 - 1:
+        return Err("Betrag außerhalb von Int")
+    if value < 0:
+        return -value
+    return value

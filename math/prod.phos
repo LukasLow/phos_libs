@@ -1,0 +1,7 @@
+def prod(values List[Float]) -> Result[Float, Str]:
+    result := 1.0
+    for value in values:
+        result *= value
+        if result - result != 0.0:
+            return Err("Produkt außerhalb von Float")
+    return result

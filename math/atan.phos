@@ -1,0 +1,55 @@
+from .fma import fma
+
+def atan(value Float) -> Result[Float, Str]:
+    if value >= -0.000000000931322574615478515625 and value <= 0.000000000931322574615478515625:
+        return value
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    ratio := value
+    if ratio < 0.0:
+        ratio = -ratio
+    reciprocal := ratio > 1.0
+    correction := 0.0
+    if reciprocal:
+        original := ratio
+        ratio = 1.0 / original
+        correction = fma(-ratio, original, 1.0) / original
+    offset := 0.0
+    if ratio > 0.41421356237309503:
+        numerator := ratio - 1.0
+        denominator := ratio + 1.0
+        remainder := (ratio - (numerator + 1.0)) + correction
+        denominator_low := (ratio - (denominator - 1.0)) + correction
+        ratio = numerator / denominator
+        remainder += fma(-ratio, denominator, numerator)
+        correction = (remainder - ratio * denominator_low) / denominator
+        offset = 0.7853981633974483
+    square := ratio * ratio
+    square_low := fma(ratio, ratio, -square)
+    term := ratio
+    term_low := 0.0
+    total := ratio
+    low := correction / (1.0 + square)
+    divisor := 3.0
+    for _step in 0..28:
+        product := -term * square
+        term_low = fma(-term, square, -product) - term_low * square - term * square_low
+        term = product
+        part := term / divisor
+        updated := total + part
+        low += ((total - updated) + part) + (fma(-part, divisor, term) + term_low) / divisor
+        total = updated
+        divisor += 2.0
+    if offset != 0.0:
+        low += 0.00000000000000003061616997868383
+    combined := offset + total
+    low += (offset - combined) + total
+    total = combined
+    if reciprocal:
+        difference := 1.5707963267948966 - total
+        low = (0.00000000000000006123233995736766 - low) + ((1.5707963267948966 - difference) - total)
+        total = difference
+    total += low
+    if value < 0.0:
+        return -total
+    return total

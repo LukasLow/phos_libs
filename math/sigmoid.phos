@@ -1,0 +1,8 @@
+from .exp import exp
+
+def sigmoid(value Float) -> Result[Float, Str]:
+    if value >= 0.0:
+        weight := exp(-value)?
+        return 1.0 / (1.0 + weight)
+    negative_weight := exp(value)?
+    return negative_weight / (1.0 + negative_weight)

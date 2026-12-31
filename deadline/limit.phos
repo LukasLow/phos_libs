@@ -1,0 +1,6 @@
+from .deadline import Deadline
+
+# An unlimited operation has no clock domain or reserved coordinate.
+type Limit one:
+    Finite(bound Deadline)
+    Unlimited

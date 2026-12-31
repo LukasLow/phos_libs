@@ -1,0 +1,12 @@
+# std:math — gekapselter C-Kernel via def!c + c(...)-Handshake
+
+def!c fast_sum(limit Int) -> Int:
+    if limit <= 0:
+        return 0
+    return c(limit) -> Int {
+        int64_t acc = 0;
+        for (int64_t i = 1; i <= limit; i++) {
+            acc += i;
+        }
+        return acc;
+    }

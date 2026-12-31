@@ -1,0 +1,4 @@
+def!rs argument_bytes(index Int) -> List[U8]:
+    if index < 0:
+        return []
+    return rs(index) -> List[U8] { std::env::args_os().skip(1).nth(index as usize).map(|s| s.into_encoded_bytes()).unwrap_or_default() }

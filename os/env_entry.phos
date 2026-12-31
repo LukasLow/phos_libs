@@ -1,0 +1,4 @@
+# Owns the exact Unicode name and value of one environment entry.
+type EnvEntry all:
+    name Str
+    value Str

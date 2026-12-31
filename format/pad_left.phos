@@ -1,0 +1,30 @@
+from .format_err import FormatErr
+
+# These helpers are internal to the exported padding operations.
+def padding_count(value Str, width Int) -> Result[Int, FormatErr]:
+    if width < 0:
+        return Err(FormatErr.NegativeWidth(width))
+    size := len(value)
+    if width <= size:
+        return 0
+    return width - size
+
+def!rs spaces_between(before Str, after Str, count Int, width Int) -> Result[Str, FormatErr]:
+    result := rs(before, after, count, width) -> Result[Str, FormatErr] {
+        let extra = usize::try_from(count).map_err(|_| FormatErr::OutputTooLarge(width))?;
+        let size = before.len().checked_add(after.len())
+            .and_then(|n| n.checked_add(extra))
+            .filter(|&n| n <= isize::MAX as usize)
+            .ok_or(FormatErr::OutputTooLarge(width))?;
+        let mut output = String::new();
+        output.try_reserve_exact(size).map_err(|_| FormatErr::AllocationFailed(width))?;
+        output.push_str(before);
+        output.extend(std::iter::repeat_n(' ', extra));
+        output.push_str(after);
+        Ok(output)
+    }
+    return result?
+
+def pad_left(value Str, width Int) -> Result[Str, FormatErr]:
+    count := padding_count(value, width)?
+    return spaces_between("", value, count, width)?

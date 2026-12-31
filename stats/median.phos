@@ -1,0 +1,5 @@
+from .quantile import quantile
+from .stats_err import StatsErr
+
+def median(data Slice[F64]) -> Result[F64, StatsErr]:
+    return quantile(data, 0.5)?

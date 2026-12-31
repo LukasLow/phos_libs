@@ -1,0 +1,5 @@
+[package]
+name = "duration"
+
+[deps]
+core = { path = "../core" }

@@ -1,0 +1,16 @@
+from .env_entry import EnvEntry
+from .set_env import EnvEditErr, _env_position
+
+# Move the last entry into the free slot. An edited list has no sort guarantee.
+def remove_env(entries List[EnvEntry]!mut, name Str, family Str) -> Result[Bool, EnvEditErr]:
+    pos := _env_position(entries, name, family)?
+    if pos < 0:
+        return false
+    last := entries.pop()
+    match last!take:
+        Some(entry):
+            if pos in 0..len(entries):
+                entries[pos] = entry!take
+            return true
+        None:
+            return false

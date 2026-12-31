@@ -29,9 +29,10 @@ with tempfile.TemporaryDirectory() as work:
 def main():
     word U64 := 13
     print(bit:count_ones(word))
+    print(http:ok("Phos").status)
 """, encoding="utf-8")
     for profile in ("dev", "prod"):
         output = subprocess.check_output([compiler, "run", "main.phos", "-p", profile],
                                          cwd=app, env=env, text=True)
-        if output.strip() != "3":
+        if output.strip() != "3\n200":
             raise ValueError(f"{profile}: unexpected consumer output {output!r}")

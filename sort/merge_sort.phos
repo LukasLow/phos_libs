@@ -1,0 +1,10 @@
+from .is_sorted_by import ascending
+from .stable_sort_by import stable_sort_by
+
+def merge_sort[Item Ord](items List[Item]!mut):
+    stable_sort_by(items!mut, ascending)
+
+test "Ungerade Anzahl von Elementen":
+    values := ["z", "aa", "a", "z", "aa"]
+    merge_sort(values!mut)
+    assert values == ["a", "aa", "aa", "z", "z"]

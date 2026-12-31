@@ -1,0 +1,7 @@
+type CodecErr one:
+    InvalidLength
+    InvalidDigit
+    InvalidFrame
+    InvalidZero
+    Overflow
+    Capacity

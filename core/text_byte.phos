@@ -1,0 +1,2 @@
+def!rs text_byte(value Str, offset Int) -> Int?:
+    return rs(value, offset) -> Int? { value.as_bytes().get(offset as usize).copied().map(i64::from) }

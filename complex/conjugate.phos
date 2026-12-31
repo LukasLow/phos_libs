@@ -1,0 +1,4 @@
+from .number import Complex
+
+def conjugate(value Complex) -> Complex:
+    return Complex(value.real, -value.imaginary)

@@ -1,0 +1,135 @@
+from "math" import fabs, fma, is_finite
+from .stats_err import StatsErr
+
+# Exact sum = carry * unit + leading + sum(parts), with unit = 2^1023.
+# At most two units per input fit in Int for any addressable F64 slice.
+type WindowSum all:
+    unit F64
+    carry Int
+    leading F64
+
+# An expansion represents the sum as non-overlapping terms, smallest first.
+# FastTwoSum recovers each rounding error, even below an earlier correction.
+# Keep the leading term separate so exact additions need no scratch buffer.
+def accumulate(state WindowSum!mut, parts List[F64]!mut, term F64):
+    high := term
+    limit := state.unit * 0.5
+    # Exact additions without a carry are common. FastTwoSum can settle
+    # these immediately, before touching the expansion or the counter.
+    if len(parts) == 0:
+        direct := state.leading + term
+        if fabs(direct) <= limit:
+            residue := term - (direct - state.leading)
+            if fabs(term) > fabs(state.leading):
+                residue = state.leading - (direct - term)
+            if residue != 0.0:
+                parts.append(residue)
+            state.leading = direct
+            return
+    # Subtract at most twice. Each subtraction is exact by Sterbenz's lemma.
+    while high > limit:
+        high -= state.unit
+        state.carry += 1
+    while high < -limit:
+        high += state.unit
+        state.carry -= 1
+    kept := 0
+    for index in 0..=len(parts):
+        low := state.leading
+        if index in 0..len(parts):
+            low = parts[index]
+        if fabs(high) < fabs(low):
+            swap := high
+            high = low
+            low = swap
+        combined := high + low
+        residue := low - (combined - high)
+        if residue != 0.0:
+            if kept in 0..len(parts):
+                parts[kept] = residue
+            else:
+                parts.append(residue)
+            kept += 1
+        high = combined
+    while len(parts) > kept:
+        _ := parts.pop()
+    # Each leading term was bounded by half a unit. Reducing the sum
+    # preserves every lower bit, including subnormal residues.
+    if high > limit:
+        high -= state.unit
+        state.carry += 1
+    elseif high < -limit:
+        high += state.unit
+        state.carry -= 1
+    if high == 0.0 and len(parts) > 0:
+        high = parts.pop() || 0.0
+    state.leading = high
+
+def!rs integer_residue(value Int) -> F64:
+    return rs(value) -> F64 { (value - value as f64 as i64) as f64 }
+
+def!rs average(state WindowSum, parts Slice[F64], width Int, size F64) -> F64:
+    correction := 0.0
+    for part in parts:
+        correction += part
+    if state.carry == 0:
+        return (state.leading + correction) / size
+    # Scale only for the final division. The remainder is at most half
+    # a unit, so there is no cancellation into the tiny residuals here.
+    count := state.carry
+    units := rs(count) -> F64 { count as f64 }
+    scale := 18446744073709551616.0
+    base := units * (state.unit / scale)
+    rest := state.leading / scale
+    total := base + rest
+    lost := (rest - (total - base)) + correction / scale
+    quotient := total / size
+    residual := fma(-quotient, size, total)
+    # Above 2^52 observations the carry can exceed the exact integer
+    # range of F64. Keep the low bits of both operands in the residual.
+    if width > 4503599627370496:
+        extra := integer_residue(count) * (state.unit / scale)
+        residual += fma(-quotient, integer_residue(width), extra)
+    change := (residual + lost) / size
+    rounded := quotient + change
+    # Halfway between neighbours, even the smallest unscaled term may
+    # decide the direction. Subtract the midpoint from the original sum
+    # before adding the lower terms from largest to smallest.
+    step := 2.0 * (change - (rounded - quotient))
+    other := rounded + step
+    if step != 0.0 and other - rounded == step:
+        delta := (fma(-change, size, residual) - (total - base)) * scale
+        delta += state.leading
+        index := len(parts)
+        while index > 0:
+            index -= 1
+            if index in 0..len(parts):
+                delta += parts[index]
+        if (delta > 0.0 and step > 0.0) or (delta < 0.0 and step < 0.0):
+            return other * scale
+    return rounded * scale
+
+def!rs moving_mean(data Slice[F64], width Int) -> Result[List[F64], StatsErr]:
+    if width <= 0 or width > len(data):
+        return Err(StatsErr.InvalidWindow)
+    size := rs(width) -> F64 { width as f64 }
+    capacity := len(data) - width + 1
+    result := rs(capacity) -> List[F64] { Vec::with_capacity(capacity as usize) }
+    parts List[F64] := []
+    unit := rs() -> F64 { f64::from_bits(0x7fe0_0000_0000_0000) }
+    state := WindowSum(unit, 0, 0.0)
+    for index in 0..len(data):
+        if index in 0..len(data):
+            value := data[index]
+            if not is_finite(value):
+                return Err(StatsErr.NonFiniteInput)
+            outgoing := index - width
+            if outgoing in 0..len(data):
+                accumulate(state!mut, parts!mut, -data[outgoing])
+            accumulate(state!mut, parts!mut, value)
+            if index >= width - 1:
+                if state.carry == 0 and len(parts) == 0:
+                    result.append(state.leading / size)
+                else:
+                    result.append(average(state, parts, width, size))
+    return result

@@ -1,0 +1,23 @@
+from .sqrt import sqrt
+
+def hypot(left Float, right Float) -> Result[Float, Str]:
+    if left - left != 0.0 or right - right != 0.0:
+        return Err("Endliche Zahlen erforderlich")
+    large := left
+    small := right
+    if large < 0.0:
+        large = -large
+    if small < 0.0:
+        small = -small
+    if small > large:
+        saved := large
+        large = small
+        small = saved
+    if large == 0.0:
+        return 0.0
+    ratio := small / large
+    root := sqrt(1.0 + ratio * ratio)?
+    result := large * root
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

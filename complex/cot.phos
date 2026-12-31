@@ -1,0 +1,7 @@
+from .number import Complex
+from .tan import tan
+from .inverse import inverse
+
+def cot(value Complex) -> Result[Complex, Str]:
+    tangent := tan(value)?
+    return inverse(tangent)?

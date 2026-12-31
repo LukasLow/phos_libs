@@ -1,0 +1,11 @@
+def nanoseconds_to_seconds(nanoseconds I64) -> I64:
+    scale I64 := 1000000000
+    return nanoseconds // scale
+
+test "Ganze Sekunden gegen null":
+    assert nanoseconds_to_seconds(-1) == 0
+    assert nanoseconds_to_seconds(-999999999) == 0
+    assert nanoseconds_to_seconds(-1000000000) == -1
+    assert nanoseconds_to_seconds(-1000000001) == -1
+    assert nanoseconds_to_seconds(-1999999999) == -1
+    assert nanoseconds_to_seconds(1999999999) == 1

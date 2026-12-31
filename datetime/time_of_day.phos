@@ -1,0 +1,6 @@
+# Civil time: 00:00:00 through 23:59:59.999999999, no leap seconds.
+type TimeOfDay all:
+    hour I64
+    minute I64
+    second I64
+    nanosecond I64

@@ -1,0 +1,3 @@
+# Signed, exact nanoseconds. Every I64 value is a valid duration.
+type Duration all:
+    nanoseconds I64

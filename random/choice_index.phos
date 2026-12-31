@@ -1,0 +1,28 @@
+from .generator import Generator
+from .random_err import RandomErr
+
+# Borrow the sequence. Return its relative index without copying an item.
+def choice_index[Item](generator Generator!mut, items Slice[Item]) -> Result[Int, RandomErr]:
+    return generator.range_int(0, len(items))?
+
+test "Choice leaves the source unchanged and rejects empty slices":
+    values := ["red", "green", "blue"]
+    generator := Generator(0)
+    expected := Generator(0)
+    empty := choice_index(generator!mut, values[0..0])
+    match empty!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert generator.state == expected.state
+    singleton := choice_index(generator!mut, values[1..2]) || -1
+    assert singleton == 0
+    expected_single := expected.range_int(0, 1) || -1
+    assert expected_single == 0
+    assert generator.state == expected.state
+    index := choice_index(generator!mut, values) || -1
+    expected_index := expected.range_int(0, 3) || -1
+    assert index == expected_index
+    assert generator.state == expected.state
+    assert values == ["red", "green", "blue"]

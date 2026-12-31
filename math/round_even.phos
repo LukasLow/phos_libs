@@ -1,0 +1,10 @@
+from .trunc import trunc
+
+def round_even(value Float) -> Float:
+    whole := trunc(value)
+    odd := trunc(whole * 0.5) * 2.0 != whole
+    if value - whole > 0.5 or (odd and value - whole == 0.5):
+        return whole + 1.0
+    if whole - value > 0.5 or (odd and whole - value == 0.5):
+        return whole - 1.0
+    return whole

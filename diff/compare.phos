@@ -1,0 +1,76 @@
+from .span import Kind, Span
+from .search import DiffErr, budget, search, at, first_column, column_stop
+
+def change(old Int, end_old Int, new Int, end_new Int) -> Span:
+    kind := Kind.Replace
+    if old == end_old:
+        kind = Kind.Insert
+    elseif new == end_new:
+        kind = Kind.Remove
+    return Span(kind!take, old, end_old, new, end_new)
+
+def compare[Item Ord](left Slice[Item], right Slice[Item]) -> Result[List[Span], DiffErr]:
+    if len(left) == 0 and len(right) == 0:
+        return []
+    work := budget()
+    path := search(left, right, work!mut, true)?
+    spans List[Span] := []
+    end_old := len(left) - path.suffix
+    end_new := len(right) - path.suffix
+    if path.suffix > 0:
+        spans.append(Span(Kind.Equal, end_old, len(left), end_new, len(right)))
+
+    old := end_old
+    new := end_new
+    depth := path.distance
+    old_count := end_old - path.prefix
+    new_count := end_new - path.prefix
+    row := len(path.trace)
+    while depth > 0 and len(path.trace) > 0:
+        col := (old - new + depth) // 2
+        # Row zero consists solely of the common prefix.
+        prev_depth := 0
+        prev_col := 0
+        prev := path.prefix
+        if row > 0:
+            prev_depth = at(path.trace, row - 1)
+            first := first_column(prev_depth, new_count)
+            stop := column_stop(prev_depth, old_count)
+            row -= stop - first + 1
+            # Across g edits without a match, col can grow by 0..g.
+            # Maximize x - column (prefix plus matched elements).
+            # The rightmost maximum preserves the insertion tie rule.
+            low := col - (depth - prev_depth)
+            if low < first:
+                low = first
+            if stop > col + 1:
+                stop = col + 1
+            prev_col = low
+            prev = at(path.trace, row + low - first)
+            for candidate in low + 1..stop:
+                value := at(path.trace, row + candidate - first)
+                if value - candidate >= prev - prev_col:
+                    prev = value
+                    prev_col = candidate
+        begin := prev + col - prev_col
+        if begin < old:
+            if old < end_old or new < end_new:
+                spans.append(change(old, end_old, new, end_new))
+            end_old = begin
+            end_new = new - (old - begin)
+            spans.append(Span(Kind.Equal, begin, old, end_new, new))
+        old = prev
+        new = prev + prev_depth - 2 * prev_col
+        depth = prev_depth
+    if path.prefix < end_old or path.prefix < end_new:
+        spans.append(change(path.prefix, end_old, path.prefix, end_new))
+    if path.prefix > 0:
+        spans.append(Span(Kind.Equal, 0, path.prefix, 0, path.prefix))
+    spans.reverse()
+    return spans
+
+test "Matching blocks and coalesced replacements":
+    spans := compare([1, 2, 3], [1, 4, 5, 3]) || []
+    assert len(spans) == 3
+    expected := [Span(Kind.Equal, 0, 1, 0, 1), Span(Kind.Replace, 1, 2, 1, 3), Span(Kind.Equal, 2, 3, 3, 4)]
+    assert spans == expected

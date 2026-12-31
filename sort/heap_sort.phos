@@ -1,0 +1,38 @@
+from .is_sorted_by import ascending, before
+
+def sift[Item](items Slice[Item]!mut, begin Int, size Int, less def(Item, Item) -> Bool):
+    root := begin
+    while root < size // 2:
+        child := root * 2 + 1
+        if child + 1 < size and before(items, child, child + 1, less):
+            child += 1
+        if not before(items, root, child, less):
+            return
+        swap(items!mut, root, child)
+        root = child
+
+def heap_by[Item](items Slice[Item]!mut, less def(Item, Item) -> Bool):
+    size := len(items)
+    parent := size // 2
+    while parent > 0:
+        parent -= 1
+        sift(items!mut, parent, size, less)
+    while size > 1:
+        size -= 1
+        swap(items!mut, 0, size)
+        sift(items!mut, 0, size, less)
+
+def heap_sort[Item Ord](items List[Item]!mut):
+    heap_by(items!mut, ascending)
+
+# Int indices are bounded by the originating slice length. Phos's
+# swap method requires Usize, without an implicit Int conversion.
+def!rs swap[Item](items Slice[Item]!mut, left Int, right Int):
+    rs(items, left, right) {
+        items.swap(usize::try_from(left).unwrap(), usize::try_from(right).unwrap())
+    }
+
+test "Heap mit unvollständiger letzter Ebene":
+    values := [4, 2, -1, 1, 0, 2]
+    heap_sort(values!mut)
+    assert values == [-1, 0, 1, 2, 2, 4]

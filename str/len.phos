@@ -1,0 +1,2 @@
+def!rs len(text Str) -> Int:
+    return rs(text) -> Int { text.len() as i64 }

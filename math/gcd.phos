@@ -1,0 +1,14 @@
+def gcd(left Int, right Int) -> Result[Int, Str]:
+    first := left
+    second := right
+    while second != 0:
+        if second == -1:
+            return 1
+        remainder := first % second
+        first = second
+        second = remainder
+    if first == -9223372036854775807 - 1:
+        return Err("Teiler außerhalb von Int")
+    if first < 0:
+        return -first
+    return first

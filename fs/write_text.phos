@@ -1,0 +1,11 @@
+# std:fs — schreibt Text in eine Datei ueber def!rs + rs(...)-Handshake
+
+def!rs write_text(path Str, content Str) -> Result[None, Str]:
+    if path == "":
+        return Err("Pfad darf nicht leer sein")
+
+    res := rs(path, content) -> Result[None, Str] {
+        std::fs::write(path, content)
+            .map_err(|e| format!("Datei nicht schreibbar ({path}): {e}"))
+    }
+    return res?

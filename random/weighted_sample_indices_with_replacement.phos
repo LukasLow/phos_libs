@@ -1,0 +1,54 @@
+from .generator import Generator
+from .random_err import RandomErr
+from .weighted_choice_index import checked_weight_total, choose_weighted_from_total
+
+# Caller chooses the sample length through the existing output slice.
+# Validate the weight population once before modifying output or state.
+def weighted_sample_indices_with_replacement(generator Generator!mut, weights Slice[U64], output Slice[Int]!mut) -> Result[None, RandomErr]:
+    count := len(output)
+    if count > 4096 or len(weights) > 4096:
+        return Err(RandomErr.InvalidRange)
+    # No choice is needed for an empty target, even with no positive
+    # weight. The hard population and destination ceilings still apply.
+    if count == 0:
+        return None
+    total := checked_weight_total(weights)?
+    for index in 0..count:
+        if index in 0..len(output):
+            output[index] = choose_weighted_from_total(generator!mut, weights, total)?
+    return None
+
+test "Invalid weighted samples preserve the existing target and state":
+    generator := Generator(42)
+    empty List[U64] := []
+    zero List[U64] := [0, 0]
+    overflow List[U64] := [18446744073709551615, 1]
+    output := [-9, -9]
+    invalid := weighted_sample_indices_with_replacement(generator!mut, empty, output!mut)
+    match invalid!take:
+        Ok(_value):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    invalid_zero := weighted_sample_indices_with_replacement(generator!mut, zero, output!mut)
+    match invalid_zero!take:
+        Ok(_value):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    invalid_overflow := weighted_sample_indices_with_replacement(generator!mut, overflow, output!mut)
+    match invalid_overflow!take:
+        Ok(_value):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert output == [-9, -9]
+    assert generator.state == 42
+    unused := weighted_sample_indices_with_replacement(generator!mut, overflow, output[0..0]!mut)
+    match unused!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    assert output == [-9, -9]
+    assert generator.state == 42

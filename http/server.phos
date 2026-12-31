@@ -1,0 +1,23 @@
+# std:http — TCP-Server & Client ueber def!rs + externe server_impl.rs
+import .types
+
+def!rs serve(addr Str, handler def(types:Request) -> types:Response) -> Result[None, Str]:
+    extern "./server_impl.rs"
+    res := rs(addr, handler) -> Result[None, Str] {
+        server_impl::serve(addr, handler)
+    }
+    return res?
+
+def!rs serve_requests(addr Str, max_requests Int, handler def(types:Request) -> types:Response) -> Result[None, Str]:
+    extern "./server_impl.rs"
+    res := rs(addr, max_requests, handler) -> Result[None, Str] {
+        server_impl::serve_requests(addr, max_requests, handler)
+    }
+    return res?
+
+def!rs get_local(addr Str, path Str) -> Result[Str, Str]:
+    extern "./server_impl.rs"
+    res := rs(addr, path) -> Result[Str, Str] {
+        server_impl::get_local(addr, path)
+    }
+    return res?

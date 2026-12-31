@@ -1,0 +1,16 @@
+from .os_err import OsErr
+
+# Discovery only: the path need not exist or be private.
+def!rs temp_dir() -> Result[Str, OsErr]:
+    result := rs() -> Result[Str, OsErr] {
+        let path = std::env::temp_dir();
+        if path.as_os_str().is_empty() {
+            return Err(OsErr::Missing);
+        }
+        let text = path.into_os_string().into_string().map_err(|_| OsErr::InvalidUnicode)?;
+        if !std::path::Path::new(&text).is_absolute() {
+            return Err(OsErr::NotAbsolute);
+        }
+        Ok(text)
+    }
+    return result?

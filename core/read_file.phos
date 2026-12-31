@@ -1,0 +1,3 @@
+def!rs read_file(path Str) -> Result[List[U8], Str]:
+    result := rs(path) -> Result[List[U8], Str] { std::fs::read(path).map_err(|err| err.to_string()) }
+    return result?

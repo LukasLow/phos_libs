@@ -1,0 +1,10 @@
+from .date import Date
+from .datetime_err import DateTimeErr
+from .calendar import valid_year, month_days
+
+def make_date(year I64, month I64, day I64) -> Result[Date, DateTimeErr]:
+    if not valid_year(year) or month < 1 or month > 12:
+        return Err(DateTimeErr.InvalidDate)
+    if day < 1 or day > month_days(year, month):
+        return Err(DateTimeErr.InvalidDate)
+    return Date(year, month, day)

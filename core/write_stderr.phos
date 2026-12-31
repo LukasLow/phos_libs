@@ -1,0 +1,2 @@
+def!rs write_stderr(text Str):
+    rs(text) { eprint!("{}", text) }

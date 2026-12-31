@@ -1,0 +1,31 @@
+import "math"
+from .number import Complex
+from .finite import finite
+from .inverse import inverse
+from .log import log_radius
+
+def atanh(value Complex) -> Result[Complex, Str]:
+    if not finite(value):
+        return Err("Endliche Komponenten erforderlich")
+    real := math:fabs(value.real)
+    imag := math:fabs(value.imaginary)
+    if real == 1.0 and imag == 0.0:
+        return Err("Pol von atanh bei ±1")
+    if real > 10000000000000000.0 or imag > 10000000000000000.0:
+        reciprocal := inverse(value)?
+        return Complex(math:copysign(reciprocal.real, value.real), math:copysign(0.5 * math:pi(), value.imaginary))
+    distance := 1.0 - real
+    square := distance * distance + imag * imag
+    horizontal := 0.0
+    if square < 0.25:
+        # Am Pol darf auch das Quadrat eines von Null verschiedenen
+        # Abstands auf Null runden. Logarithmen vor dem Quadrieren.
+        far := log_radius(1.0 + real, imag)?
+        near := log_radius(distance, imag)?
+        horizontal = 0.5 * (far - near)
+    else:
+        ratio := math:log1p((4.0 * real) / square)?
+        horizontal = 0.25 * ratio
+    divisor := math:fma(-imag, imag, distance * (1.0 + real))
+    angle := math:atan2(2.0 * imag, divisor)?
+    return Complex(math:copysign(horizontal, value.real), math:copysign(0.5 * angle, value.imaginary))

@@ -1,0 +1,12 @@
+from .duration import Duration
+from .duration_err import DurationErr
+from .unit import Unit, unit_nanoseconds
+
+def from_units(amount I64, unit Unit) -> Result[Duration, DurationErr]:
+    scale := unit_nanoseconds(unit)
+    highest I64 := 9223372036854775807
+    lowest I64 := -9223372036854775807 - 1
+    # Positive scales; the signed division rounds toward zero.
+    if amount > highest // scale or amount < lowest // scale:
+        return Err(DurationErr.Overflow)
+    return Duration(amount * scale)

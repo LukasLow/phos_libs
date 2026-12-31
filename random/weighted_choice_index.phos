@@ -1,0 +1,82 @@
+from .generator import Generator
+from .random_err import RandomErr
+
+# Validate the complete relative-weight population before any draw.
+def checked_weight_total(weights Slice[U64]) -> Result[U64, RandomErr]:
+    if len(weights) == 0 or len(weights) > 4096:
+        return Err(RandomErr.InvalidRange)
+    highest U64 := 18446744073709551615
+    total U64 := 0
+    for weight in weights:
+        if weight > highest - total:
+            return Err(RandomErr.InvalidRange)
+        total += weight
+    if total == 0:
+        return Err(RandomErr.InvalidRange)
+    return total
+
+# Internal: total is the checked positive sum of these unchanged weights.
+def choose_weighted_from_total(generator Generator!mut, weights Slice[U64], total U64) -> Result[Int, RandomErr]:
+    # This is one existing bounded selection, possibly with rejected words.
+    ticket := generator.range_u64(0, total)?
+    index := 0
+    for weight in weights:
+        if ticket < weight:
+            return index
+        ticket -= weight
+        index += 1
+    # Unreachable for valid weights: ticket < their total before subtraction.
+    return Err(RandomErr.InvalidRange)
+
+# Pure simulation over relative positions, no temporary cumulative array.
+def weighted_choice_index(generator Generator!mut, weights Slice[U64]) -> Result[Int, RandomErr]:
+    total := checked_weight_total(weights)?
+    return choose_weighted_from_total(generator!mut, weights, total)?
+
+test "Invalid integer weights consume no random word":
+    generator := Generator(42)
+    empty List[U64] := []
+    zero List[U64] := [0, 0]
+    overflow List[U64] := [18446744073709551615, 1]
+    result_empty := weighted_choice_index(generator!mut, empty)
+    match result_empty!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    result_zero := weighted_choice_index(generator!mut, zero)
+    match result_zero!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    result_overflow := weighted_choice_index(generator!mut, overflow)
+    match result_overflow!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert generator.state == 42
+
+test "Weighted choice count bound and a single nonzero index":
+    generator := Generator(42)
+    weights List[U64] := []
+    for _index in 0..4097:
+        weights.append(0)
+    last := 4095
+    if last in 0..len(weights):
+        weights[last] = 1
+    else:
+        assert false
+    invalid := weighted_choice_index(generator!mut, weights)
+    match invalid!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert generator.state == 42
+    index := weighted_choice_index(generator!mut, weights[0..4096]) || -1
+    assert index == 4095
+    expected := Generator(42)
+    _ := expected.next_u64()
+    assert generator.state == expected.state

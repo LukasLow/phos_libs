@@ -1,0 +1,16 @@
+from .duration_err import DurationErr
+
+def seconds_to_nanoseconds_u64(seconds U64) -> Result[U64, DurationErr]:
+    scale U64 := 1000000000
+    highest U64 := 18446744073709551615
+    if seconds > highest // scale:
+        return Err(DurationErr.Overflow)
+    return seconds * scale
+
+test "Vorzeichenlose Grenzen":
+    value_1 := seconds_to_nanoseconds_u64(0) || 1
+    assert value_1 == 0
+    value_2 := seconds_to_nanoseconds_u64(18446744073) || 0
+    assert value_2 == 18446744073000000000
+    value_3 := seconds_to_nanoseconds_u64(18446744074) || 1
+    assert value_3 == 1

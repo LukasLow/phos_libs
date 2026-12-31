@@ -1,0 +1,5 @@
+from .circle_parts import circle_parts
+
+def cos(value Float) -> Result[Float, Str]:
+    parts := circle_parts(value, true)?
+    return parts.high

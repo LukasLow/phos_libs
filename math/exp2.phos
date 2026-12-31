@@ -1,0 +1,32 @@
+from .exp_series import exp_series
+from .fma import fma
+from .trunc import trunc
+
+def exp2(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value >= 1024.0:
+        return Err("Exponent zu groß")
+    if value <= -1075.0:
+        return 0.0
+    power := trunc(value)
+    result := 1.0
+    if value != power:
+        fraction := value - power
+        argument := fraction * 0.6931471805599453
+        residue := fma(fraction, 0.6931471805599453, -argument)
+        residue += fraction * 0.000000000000000023190468138462996
+        parts := exp_series(argument, residue)?
+        result += parts.high
+        result += ((1.0 - result) + parts.high) + parts.low
+    while power > 0.0:
+        result *= 2.0
+        power -= 1.0
+    scale := 1.0
+    while power < -1022.0:
+        result *= 0.5
+        power += 1.0
+    while power < 0.0:
+        scale *= 0.5
+        power += 1.0
+    return result * scale

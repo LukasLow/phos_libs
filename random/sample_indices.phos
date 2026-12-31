@@ -1,0 +1,102 @@
+from .generator import Generator
+from .random_err import RandomErr
+
+type SampleMode one:
+    WithReplacement
+    WithoutReplacement
+
+# A bounded first simulation API. The destination length is the number
+# of samples, no source item is copied and no temporary list is allocated.
+def sample_indices[Item](generator Generator!mut, items Slice[Item], output Slice[Int]!mut, mode SampleMode) -> Result[None, RandomErr]:
+    size := len(items)
+    count := len(output)
+    distinct := match mode:
+        SampleMode.WithReplacement: false
+        SampleMode.WithoutReplacement: true
+    if count > 4096 or (count > 0 and size == 0) or (distinct and count > size):
+        return Err(RandomErr.InvalidRange)
+    for index in 0..count:
+        if index in 0..len(output):
+            bound := size
+            if distinct:
+                bound -= index
+            output[index] = generator.range_int(0, bound)?
+    if distinct:
+        # Raw draw positions form a shrinking swap-tail permutation.
+        # Decode in reverse output order; all earlier raw draws remain
+        # intact while we trace where their prior swap put the original.
+        index := count
+        while index > 0:
+            index -= 1
+            if index in 0..len(output):
+                position := output[index]
+                previous := index
+                while previous > 0:
+                    previous -= 1
+                    if previous in 0..len(output):
+                        if position == output[previous]:
+                            position = size - 1 - previous
+                output[index] = position
+    return None
+
+test "Invalid sample requests do not change output or generator":
+    generator := Generator(42)
+    values := ["red", "red", "blue"]
+    output := [-9, -9, -9, -9]
+    invalid := sample_indices(generator!mut, values, output!mut, SampleMode.WithoutReplacement)
+    match invalid!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert output == [-9, -9, -9, -9]
+    assert generator.state == 42
+    empty := sample_indices(generator!mut, values[0..0], output!mut, SampleMode.WithReplacement)
+    match empty!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert output == [-9, -9, -9, -9]
+    assert generator.state == 42
+    zero := sample_indices(generator!mut, values[0..0], output[0..0]!mut, SampleMode.WithoutReplacement)
+    match zero!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    assert generator.state == 42
+    assert output == [-9, -9, -9, -9]
+
+test "Sample count bound is inclusive and checked before any draw":
+    generator := Generator(42)
+    values := [13]
+    output List[Int] := []
+    for _index in 0..4097:
+        output.append(-9)
+    invalid := sample_indices(generator!mut, values, output!mut, SampleMode.WithReplacement)
+    match invalid!take:
+        Ok(_position):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert generator.state == 42
+    for value in output:
+        assert value == -9
+    capped := sample_indices(generator!mut, values, output[0..4096]!mut, SampleMode.WithReplacement)
+    match capped!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    expected := Generator(42)
+    for index in 0..4096:
+        _ := expected.next_u64()
+        if index in 0..len(output):
+            assert output[index] == 0
+    assert generator.state == expected.state
+    last := 4096
+    if last in 0..len(output):
+        assert output[last] == -9
+    else:
+        assert false

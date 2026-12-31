@@ -1,0 +1,11 @@
+from .cos import cos
+from .sin import sin
+
+type SinCos all:
+    sine Float
+    cosine Float
+
+def sincos(value Float) -> Result[SinCos, Str]:
+    sine := sin(value)?
+    cosine := cos(value)?
+    return SinCos(sine, cosine)

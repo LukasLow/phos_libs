@@ -1,0 +1,12 @@
+from .env_entry import EnvEntry
+
+# Owned data only. This is not a running child or authority to start one.
+# An empty environment and stdin are explicit empty values, not inheritance.
+type ProcessSpec all:
+    program Str
+    arguments List[Str]
+    environment List[EnvEntry]
+    cwd Str
+    stdin_bytes List[U8]
+    stdout_limit Int
+    stderr_limit Int

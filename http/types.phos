@@ -1,0 +1,11 @@
+# std:http — reine Phos-Datentypen
+
+type Request all:
+    method Str
+    path Str
+
+type Response all:
+    status Int
+    status_text Str
+    content_type Str
+    body Str

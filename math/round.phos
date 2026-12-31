@@ -1,0 +1,9 @@
+from .trunc import trunc
+
+def round(value Float) -> Float:
+    whole := trunc(value)
+    if value - whole >= 0.5:
+        return whole + 1.0
+    if whole - value >= 0.5:
+        return whole - 1.0
+    return whole

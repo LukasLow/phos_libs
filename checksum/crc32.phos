@@ -1,0 +1,13 @@
+from .crc32_update import crc32_update
+
+# CRC-32/ISO-HDLC (ZIP, gzip), keine kryptografische Prüfsumme.
+def crc32(data Slice[U8]) -> U32:
+    return crc32_update(0, data)
+
+test "CRC32-Standardtestvektor und leere Eingabe":
+    assert crc32([]) == 0
+    expected U32 := 3421780262
+    assert crc32([49, 50, 51, 52, 53, 54, 55, 56, 57]) == expected
+    first := crc32([49, 50, 51, 52])
+    assert crc32_update(first, [53, 54, 55, 56, 57]) == expected
+    assert crc32_update(expected, []) == expected

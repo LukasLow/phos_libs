@@ -1,0 +1,24 @@
+from .os_err import OsErr
+
+type SystemInfo all:
+    parallelism Int
+    pointer_bits Int
+    little_endian Bool
+
+# Standard runtime estimate for the calling process, not a physical core count.
+def!rs system_info() -> Result[SystemInfo, OsErr]:
+    info := rs() -> Result[SystemInfo, OsErr] {
+        let count = std::thread::available_parallelism().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                OsErr::PermissionDenied
+            } else {
+                OsErr::Unavailable
+            }
+        })?;
+        Ok(SystemInfo {
+            parallelism: i64::try_from(count.get()).map_err(|_| OsErr::Unavailable)?,
+            pointer_bits: usize::BITS.into(),
+            little_endian: cfg!(target_endian = "little"),
+        })
+    }
+    return info?

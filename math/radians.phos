@@ -1,0 +1,2 @@
+def radians(value Float) -> Float:
+    return value * 0.017453292519943295

@@ -1,0 +1,7 @@
+[package]
+name = "format"
+
+[deps]
+core = { path = "../core" }
+io = { path = "../io" }
+text = { path = "../string" }

@@ -1,0 +1,212 @@
+from "core" import reserved_bytes, text_byte
+from .variant import Variant, is_ascii, is_z85
+from .codec_err import CodecErr
+
+# Index by raw byte. Each valid entry holds 33 + digit. Tildes for
+# bytes 0..32 and spaces for missing symbols fall outside 33..117.
+BASE85_INVERSE := "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~_ `abc defg h  !\"#$%&'()* ijklmn+,-./0123456789:;<=>?@ABCD   opqEFGHIJKLMNOPQRSTUVWXYZ[\\]^rstu"
+Z85_INVERSE := "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~e utsi lmgb `_f!\"#$%&'()*a jckhrEFGHIJKLMNOPQRSTUVWXYZ[\\]^n od  +,-./0123456789:;<=>?@ABCDp q "
+
+# Select the lookup string once. Passing a constant directly to
+# text_byte inside the loop would allocate an owned Str per digit.
+def inverse_table(variant Variant) -> Str:
+    return match variant:
+        Variant.Ascii85: ""
+        Variant.Base85: BASE85_INVERSE
+        Variant.ZeroMq85: Z85_INVERSE
+
+type Group all:
+    first Int
+    second Int
+    third Int
+    fourth Int
+    fifth Int
+
+# Called only with at least five bytes remaining. Borrow the block,
+# widening each byte exactly once without a substring allocation.
+def!rs read_group(value Str, index Int) -> Group:
+    return rs(value, index) -> Group {
+        let bytes = &value.as_bytes()[index as usize..][..5];
+        Group {
+            first: i64::from(bytes[0]),
+            second: i64::from(bytes[1]),
+            third: i64::from(bytes[2]),
+            fourth: i64::from(bytes[3]),
+            fifth: i64::from(bytes[4]),
+        }
+    }
+
+def valid(entry Int) -> Bool:
+    return entry >= 33 and entry <= 117
+
+# Each symbol includes 33. The weighted offset is
+# 33 * (85^4 + 85^3 + 85^2 + 85 + 1). Compare before subtracting
+# so validation never has to materialize the unbiased word.
+WORD_OFFSET := 1743128013
+# WORD_OFFSET + 4294967295
+MAX_BIASED_WORD := 6038095308
+
+def biased_word(first Int, second Int, third Int, fourth Int, fifth Int) -> Int:
+    return (((first * 85 + second) * 85 + third) * 85 + fourth) * 85 + fifth
+
+def symbol(code Int, ascii Bool, inverse Str) -> Int:
+    if ascii:
+        return code
+    return text_byte(inverse, code) || 32
+
+def whitespace(code Int) -> Bool:
+    return code == 32 or (code >= 9 and code <= 13)
+
+def at(value Str, index Int) -> Int:
+    return text_byte(value, index) || -1
+
+def skip_space(value Str, offset Int) -> Int:
+    index := offset
+    while whitespace(at(value, index)):
+        index += 1
+    return index
+
+# Copy 1..4 leading bytes of a checked 32-bit word to the caller's list.
+def!rs emit(output List[U8]!mut, word Int, count Int):
+    rs(output, word, count) {
+        output.extend_from_slice(&(word as u32).to_be_bytes()[..count as usize]);
+    }
+
+# Compact an ASCII85 group in place. The first digit is already valid.
+# Discard one internal space per iteration, keeping the other digits.
+# On any other interruption the ordered scan restarts at the group.
+def fill_group(value Str, offset Int, size Int, raw Group!mut) -> Int:
+    after := offset
+    while after < size:
+        if whitespace(raw.second):
+            raw.second = raw.third
+            raw.third = raw.fourth
+            raw.fourth = raw.fifth
+        elseif whitespace(raw.third):
+            raw.third = raw.fourth
+            raw.fourth = raw.fifth
+        elseif whitespace(raw.fourth):
+            raw.fourth = raw.fifth
+        elseif not whitespace(raw.fifth):
+            break
+        raw.fifth = at(value, after)
+        after += 1
+        if valid(raw.second) and valid(raw.third) and valid(raw.fourth) and valid(raw.fifth):
+            return after
+    return -1
+
+# Read complete groups until the end or an interruption that needs
+# the ordered scan. An unsuccessful read leaves the group untouched.
+def full_groups(value Str, offset Int, size Int, ascii Bool, inverse Str, output List[U8]!mut, collect Bool) -> Result[Int, CodecErr]:
+    last := size - 5
+    index := offset
+    while index <= last:
+        raw := read_group(value, index)
+        if not ascii:
+            raw.first = at(inverse, raw.first)
+            raw.second = at(inverse, raw.second)
+            raw.third = at(inverse, raw.third)
+            raw.fourth = at(inverse, raw.fourth)
+            raw.fifth = at(inverse, raw.fifth)
+        if not valid(raw.first):
+            break
+        after := index + 5
+        if not valid(raw.second) or not valid(raw.third) or not valid(raw.fourth) or not valid(raw.fifth):
+            if not ascii:
+                break
+            after = fill_group(value, after, size, raw!mut)
+            if after < 0:
+                break
+        block := biased_word(raw.first, raw.second, raw.third, raw.fourth, raw.fifth)
+        if block > MAX_BIASED_WORD:
+            return Err(CodecErr.Overflow)
+        if collect:
+            emit(output!mut, block - WORD_OFFSET, 4)
+        index = after
+    return index
+
+def zeros_end(value Str, offset Int, size Int) -> Int:
+    for cursor in offset..size:
+        if at(value, cursor) != 122:
+            return cursor
+    return size
+
+def scan(value Str, variant Variant, collect Bool) -> Result[List[U8], CodecErr]:
+    output List[U8] := []
+    # len counts characters. Every accepted character is one byte,
+    # so the first non-ASCII byte is always in the scanned range.
+    size := len(value)
+    if size == 0:
+        return output
+    ascii := is_ascii(variant)
+    if collect:
+        # Exact for full groups. Whitespace, framing and z can change
+        # the size. Bound speculative storage for invalid inputs.
+        capacity := size - size // 5
+        # A single z among full groups leaves one extra character.
+        # Allow its four bytes without doubling the entire allocation.
+        if ascii and size % 5 == 1:
+            capacity += 3
+        if capacity > 1048576:
+            capacity = 1048576
+        output = reserved_bytes(capacity) || []
+    inverse := inverse_table(variant)
+    index := 0
+    framed := false
+    if ascii:
+        index = skip_space(value, index)
+        if at(value, index) == 60 and at(value, index + 1) == 126:
+            framed = true
+            index += 2
+    word := 0
+    count := 0
+    while index < size:
+        index = full_groups(value, index, size, ascii, inverse, output!mut, collect)?
+        # A complete digit group, even with embedded whitespace,
+        # was consumed above. Only boundary markers, a short final
+        # group or an invalid byte remain before the next retry.
+        resume := size
+        for cursor in index..size:
+            code := at(value, cursor)
+            if ascii:
+                if code == 122:
+                    if count != 0:
+                        return Err(CodecErr.InvalidZero)
+                    resume = zeros_end(value, cursor, size)
+                    if collect:
+                        for _zero in cursor..resume:
+                            emit(output!mut, 0, 4)
+                    break
+                if whitespace(code):
+                    continue
+                if code == 126:
+                    if not framed or at(value, cursor + 1) != 62:
+                        return Err(CodecErr.InvalidFrame)
+                    if at(value, skip_space(value, cursor + 2)) != -1:
+                        return Err(CodecErr.InvalidFrame)
+                    framed = false
+                    break
+                if count == 0 and cursor > index:
+                    resume = cursor
+                    break
+            entry := symbol(code, ascii, inverse)
+            if not valid(entry):
+                return Err(CodecErr.InvalidDigit)
+            word = word * 85 + (entry - 33)
+            count += 1
+        index = resume
+    if framed:
+        return Err(CodecErr.InvalidFrame)
+    if count != 0:
+        if count == 1 or is_z85(variant):
+            return Err(CodecErr.InvalidLength)
+        for _missing in count..5:
+            word = word * 85 + 84
+        if word > 4294967295:
+            return Err(CodecErr.Overflow)
+        if collect:
+            emit(output!mut, word, count - 1)
+    return output
+
+def decode(value Str, variant Variant) -> Result[List[U8], CodecErr]:
+    return scan(value, variant, true)?

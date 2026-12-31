@@ -1,0 +1,6 @@
+# A process-local monotonic coordinate, not Unix time. Domain 0 is the
+# live process clock; nonzero labels are caller-controlled test domains.
+# Current public record fields are not an opaque/security boundary.
+type Instant all:
+    nanoseconds I64
+    clock_id U64

@@ -1,0 +1,29 @@
+import .digits
+
+type Integer all:
+    value digits:Digits
+
+def parse_int(text Str) -> Result[Integer, Str]:
+    value := digits:parse_digits(text, true, false)?
+    return Integer(value!take)
+
+def Integer.text(self) -> Str:
+    return self.value.text()
+
+def Integer.equals(self, other Integer) -> Bool:
+    return self.value.compare(other.value) == 0
+
+def Integer.less(self, other Integer) -> Bool:
+    return self.value.compare(other.value) < 0
+
+def Integer.greater(self, other Integer) -> Bool:
+    return self.value.compare(other.value) > 0
+
+def Integer.add(self, other Integer) -> Integer:
+    return Integer(self.value.add(other.value))
+
+def Integer.subtract(self, other Integer) -> Integer:
+    return Integer(self.value.add(other.value.negate()))
+
+def Integer.multiply(self, other Integer) -> Integer:
+    return Integer(self.value.multiply(other.value))

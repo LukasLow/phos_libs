@@ -1,0 +1,13 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+def checked_add(left Duration, right Duration) -> Result[Duration, ArithmeticErr]:
+    lhs := left.nanoseconds
+    rhs := right.nanoseconds
+    highest I64 := 9223372036854775807
+    lowest I64 := -9223372036854775807 - 1
+    if rhs > 0 and lhs > highest - rhs:
+        return Err(ArithmeticErr.Overflow)
+    if rhs < 0 and lhs < lowest - rhs:
+        return Err(ArithmeticErr.Overflow)
+    return Duration(lhs + rhs)

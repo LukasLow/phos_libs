@@ -1,0 +1,12 @@
+def trunc(value Float) -> Float:
+    if value == 0.0 or value >= 4503599627370496.0 or value <= -4503599627370496.0:
+        return value
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    nearest := (magnitude + 4503599627370496.0) - 4503599627370496.0
+    if nearest > magnitude:
+        nearest -= 1.0
+    if value < 0.0:
+        return -nearest
+    return nearest

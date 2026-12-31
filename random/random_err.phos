@@ -1,0 +1,2 @@
+type RandomErr one:
+    InvalidRange

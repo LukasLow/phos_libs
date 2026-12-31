@@ -1,0 +1,102 @@
+from .format_err import FormatErr
+from .text_format_err import TextFormatErr
+from .text_format_options import TextAlignment, TextPrecision
+
+type TextShape all:
+    units Int
+    bytes Int
+
+# Borrow the source; stop at precision or first scalar over the byte limit.
+def!rs text_shape(value Str, maximum Int, byte_limit Int) -> TextShape:
+    return rs(value, maximum, byte_limit) -> TextShape {
+        let bound = usize::try_from(maximum).unwrap_or(usize::MAX);
+        let mut bytes = 0usize;
+        let mut scalars = 0usize;
+        for ch in value.chars().take(bound) {
+            bytes += ch.len_utf8();
+            scalars += 1;
+            if (bytes as u64) > (byte_limit as u64) {
+                break;
+            }
+        }
+        TextShape { units: scalars as i64, bytes: bytes as i64 }
+    }
+
+def scalar_fill_width(fill U32) -> Result[Int, TextFormatErr]:
+    if fill > 1114111 or (fill >= 55296 and fill <= 57343):
+        return Err(TextFormatErr.InvalidFill(fill))
+    if fill < 128:
+        return 1
+    if fill < 2048:
+        return 2
+    if fill < 65536:
+        return 3
+    return 4
+
+# Materialize only the final string, never a separate prefix or fill string.
+# Native checks protect usize/isize capacity and UTF-8 boundaries.
+def!rs materialize_text(value Str, fill U32, prefix_bytes Int, left Int, right Int, width Int, byte_limit Int) -> Result[Str, TextFormatErr]:
+    result := rs(value, fill, prefix_bytes, left, right, width, byte_limit) -> Result[Str, TextFormatErr] {
+        let too_large = || TextFormatErr::FormatErr(FormatErr::OutputTooLarge(width));
+        let ch = char::from_u32(fill).ok_or(TextFormatErr::InvalidFill(fill))?;
+        let prefix = usize::try_from(prefix_bytes).map_err(|_| too_large())?;
+        let text = value.get(..prefix).ok_or_else(too_large)?;
+        let before = usize::try_from(left).map_err(|_| too_large())?;
+        let after = usize::try_from(right).map_err(|_| too_large())?;
+        let bytes = before.checked_add(after)
+            .and_then(|n| n.checked_mul(ch.len_utf8()))
+            .and_then(|n| n.checked_add(text.len()))
+            .filter(|&n| n <= isize::MAX as usize)
+            .ok_or_else(too_large)?;
+        if (bytes as u64) > (byte_limit as u64) {
+            return Err(TextFormatErr::OutputLimitExceeded(byte_limit));
+        }
+        let mut output = String::new();
+        output.try_reserve_exact(bytes)
+            .map_err(|_| TextFormatErr::FormatErr(FormatErr::AllocationFailed(width)))?;
+        output.extend(std::iter::repeat_n(ch, before));
+        output.push_str(text);
+        output.extend(std::iter::repeat_n(ch, after));
+        Ok(output)
+    }
+    return result?
+
+def precision_bound(precision TextPrecision) -> Result[Int, TextFormatErr]:
+    match precision:
+        TextPrecision.Unlimited:
+            return 9223372036854775807
+        TextPrecision.Limit(scalars):
+            if scalars < 0:
+                return Err(TextFormatErr.NegativePrecision(scalars))
+            return scalars
+
+def format_text(value Str, width Int, precision TextPrecision, alignment TextAlignment, fill U32, byte_limit Int) -> Result[Str, TextFormatErr]:
+    if width < 0:
+        return Err(TextFormatErr.FormatErr(FormatErr.NegativeWidth(width)))
+    if byte_limit < 0:
+        return Err(TextFormatErr.InvalidByteLimit(byte_limit))
+    maximum := precision_bound(precision)?
+    fill_bytes := scalar_fill_width(fill)?
+    shape := text_shape(value, maximum, byte_limit)
+    return align_prefix(value, shape, width, alignment, fill, fill_bytes, byte_limit)?
+
+def align_prefix(value Str, shape TextShape, width Int, alignment TextAlignment, fill U32, fill_bytes Int, byte_limit Int) -> Result[Str, TextFormatErr]:
+    if shape.bytes > byte_limit:
+        return Err(TextFormatErr.OutputLimitExceeded(byte_limit))
+    padding Int := 0
+    if width > shape.units:
+        padding = width - shape.units
+    # Compare before multiplying or adding, including Int::MAX widths.
+    if padding > (byte_limit - shape.bytes) // fill_bytes:
+        return Err(TextFormatErr.OutputLimitExceeded(byte_limit))
+    left Int := 0
+    right Int := 0
+    match alignment:
+        TextAlignment.Left:
+            right = padding
+        TextAlignment.Right:
+            left = padding
+        TextAlignment.Center:
+            left = padding // 2
+            right = padding - left
+    return materialize_text(value, fill, shape.bytes, left, right, width, byte_limit)?

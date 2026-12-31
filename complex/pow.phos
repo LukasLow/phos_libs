@@ -1,0 +1,87 @@
+import "math"
+from .number import Complex
+from .finite import finite
+from .inverse import inverse
+from .sqrt import sqrt
+from .log import log
+from .mul import mul
+from .exp import exp
+from .phase import near_axis, project_angle
+
+# Nahe der reellen Achse ist die relative Korrektur des Radius
+# kleiner als 2^-245. |x| = 2^scale · rest, damit der ganzzahlige
+# Anteil des binären Logarithmus beim Potenzieren exakt bleibt.
+def axis_power(base Complex, power Float) -> Result[Complex, Str]:
+    width := math:copysign(base.real, 1.0)
+    scale := math:trunc(math:log2(width)?)
+    if scale > 1023.0:
+        scale = 1023.0
+    rest := width / math:exp2(scale)?
+    shift := math:trunc(scale * power)
+    # Auch ein auf 1024 gerundetes Produkt kann nach der FMA-Korrektur
+    # noch darstellbar sein. Nur den Skalierungsfaktor begrenzen.
+    if shift > 1023.0:
+        shift = 1023.0
+    # Nur die letzte Multiplikation darf subnormal runden.
+    if shift < -1022.0:
+        shift = -1022.0
+    residual := math:fma(scale, power, -shift) + power * math:log2(rest)?
+    radius Float := math:exp2(shift)? * math:exp2(residual)?
+    if not math:is_finite(radius):
+        return Err("Potenz außerhalb von Float")
+    small Float := project_angle(base, power, radius)?
+    if base.real > 0.0:
+        return Complex(radius, small)
+    # Negative Achse nur bei p = n + 1/2. Der Hauptwert ist um
+    # ±π/2 gedreht, mit zusätzlichem Vorzeichen (-1)^n.
+    whole := math:trunc(power)
+    vertical Float := math:copysign(radius, base.imaginary)
+    horizontal Float := math:copysign(small, 1.0)
+    if whole != 2.0 * math:trunc(whole * 0.5):
+        return Complex(-horizontal, -vertical)
+    return Complex(horizontal, vertical)
+
+def pow(base Complex, exponent Complex) -> Result[Complex, Str]:
+    if not finite(base) or not finite(exponent):
+        return Err("Endliche Komponenten erforderlich")
+    if exponent.real == 0.0 and exponent.imaginary == 0.0:
+        return Complex(1.0, 0.0)
+    if base.real == 0.0 and base.imaginary == 0.0:
+        if exponent.imaginary != 0.0 or exponent.real < 0.0:
+            return Err("Null verlangt einen positiven reellen Exponenten")
+        return Complex(0.0, base.imaginary)
+    if exponent.imaginary == 0.0:
+        if exponent.real == 0.5:
+            return sqrt(base)?
+        if exponent.real == 1.0:
+            return Complex(base.real, base.imaginary)
+        if exponent.real == -1.0:
+            return inverse(base)?
+        # Ganze und halbzahlige Potenzen ohne den Rundungsfehler
+        # eines Vielfachen von π. Bei -0.5 erst die Wurzel ziehen,
+        # damit auch der Kehrwert der Wurzel von min_subnormal passt.
+        size := math:fabs(exponent.real)
+        remaining := math:trunc(size)
+        if exponent.real > 0.0 and size <= 1024.0 and size != remaining:
+            if (base.real > 0.0 or size - remaining == 0.5) and near_axis(base):
+                return axis_power(base, size)?
+        if size == remaining or size - remaining == 0.5:
+            result := Complex(1.0, 0.0)
+            if size != remaining:
+                result = sqrt(base)?
+                if exponent.real < 0.0:
+                    result = inverse(result)?
+            factor := Complex(base.real, base.imaginary)
+            if exponent.real < 0.0 and remaining > 0.0:
+                factor = inverse(base)?
+            while remaining > 0.0:
+                half := math:trunc(remaining * 0.5)
+                if remaining != 2.0 * half:
+                    result = mul(result, factor)?
+                if half > 0.0:
+                    factor = mul(factor, factor)?
+                remaining = half
+            return result
+    logarithm := log(base)?
+    product := mul(exponent, logarithm)?
+    return exp(product)?

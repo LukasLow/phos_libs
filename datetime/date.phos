@@ -1,0 +1,5 @@
+# Public alpha record. Use make_date; consumers revalidate direct values.
+type Date all:
+    year I64
+    month I64
+    day I64

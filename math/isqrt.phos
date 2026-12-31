@@ -1,0 +1,14 @@
+def isqrt(value Int) -> Result[Int, Str]:
+    if value < 0:
+        return Err("Negative Zahl hat keine ganzzahlige Quadratwurzel")
+    if value < 2:
+        return value
+    low := 1
+    high := value // 2 + 1
+    while low < high:
+        middle := low + (high - low + 1) // 2
+        if middle <= value // middle:
+            low = middle
+        else:
+            high = middle - 1
+    return low

@@ -1,0 +1,13 @@
+def perm(count Int, chosen Int) -> Result[Int, Str]:
+    if count < 0 or chosen < 0:
+        return Err("Negative Anzahl")
+    if chosen > count:
+        return 0
+    limit := chosen
+    result := 1
+    for index in 0..limit:
+        factor := count - index
+        if result > 9223372036854775807 // factor:
+            return Err("Ergebnis außerhalb von Int")
+        result *= factor
+    return result

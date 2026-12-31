@@ -1,0 +1,2 @@
+def!rs fma(left Float, right Float, offset Float) -> Float:
+    return rs(left, right, offset) -> Float { left.mul_add(right, offset) }

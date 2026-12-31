@@ -1,0 +1,50 @@
+import .digits
+
+type Rational all:
+    numerator digits:Digits
+    denominator digits:Digits
+
+def ratio(numerator Str, denominator Str) -> Result[Rational, Str]:
+    top := digits:parse_digits(numerator, true, false)?
+    bottom := digits:parse_digits(denominator, true, false)?
+    if len(bottom.places) == 0:
+        return Err("Nenner darf nicht null sein")
+    if bottom.negative:
+        return Rational(top.negate(), bottom.negate())
+    return Rational(top!take, bottom!take)
+
+def Rational.text(self) -> Str:
+    top := self.numerator.text()
+    bottom := self.denominator.text()
+    return f"{top}/{bottom}"
+
+def Rational.equals(self, other Rational) -> Bool:
+    return self.numerator.multiply(other.denominator).compare(other.numerator.multiply(self.denominator)) == 0
+
+def Rational.less(self, other Rational) -> Bool:
+    return self.numerator.multiply(other.denominator).compare(other.numerator.multiply(self.denominator)) < 0
+
+def Rational.greater(self, other Rational) -> Bool:
+    return self.numerator.multiply(other.denominator).compare(other.numerator.multiply(self.denominator)) > 0
+
+def Rational.add(self, other Rational) -> Rational:
+    return Rational(self.numerator.multiply(other.denominator).add(other.numerator.multiply(self.denominator)), self.denominator.multiply(other.denominator))
+
+def Rational.subtract(self, other Rational) -> Rational:
+    return Rational(self.numerator.multiply(other.denominator).add(other.numerator.multiply(self.denominator).negate()), self.denominator.multiply(other.denominator))
+
+def Rational.multiply(self, other Rational) -> Rational:
+    return Rational(self.numerator.multiply(other.numerator), self.denominator.multiply(other.denominator))
+
+def Rational.divide_exact(self, other Rational) -> Result[Rational, Str]:
+    if len(other.numerator.places) == 0:
+        return Err("Division durch null")
+    if len(self.denominator.places) == 0 or len(other.denominator.places) == 0:
+        return Err("Nenner darf nicht null sein")
+    top := self.numerator.multiply(other.denominator)
+    bottom := self.denominator.multiply(other.numerator)
+    if len(bottom.places) == 0:
+        return Err("Division durch null")
+    if bottom.negative:
+        return Rational(top.negate(), bottom.negate())
+    return Rational(top!take, bottom!take)

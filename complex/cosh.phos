@@ -1,0 +1,5 @@
+from .number import Complex
+from .sinh import hyperbolic
+
+def cosh(value Complex) -> Result[Complex, Str]:
+    return hyperbolic(value, true)?

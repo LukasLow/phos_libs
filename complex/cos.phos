@@ -1,0 +1,6 @@
+from .number import Complex
+from .cosh import cosh
+
+def cos(value Complex) -> Result[Complex, Str]:
+    result := cosh(Complex(-value.imaginary, value.real))?
+    return result

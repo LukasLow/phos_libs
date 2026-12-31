@@ -1,0 +1,18 @@
+type BinaryParts all:
+    mantissa Float
+    exponent Int
+
+def frexp(value Float) -> Result[BinaryParts, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value == 0.0:
+        return BinaryParts(value, 0)
+    mantissa := value
+    exponent := 0
+    while mantissa >= 1.0 or mantissa <= -1.0:
+        mantissa *= 0.5
+        exponent += 1
+    while mantissa < 0.5 and mantissa > -0.5:
+        mantissa *= 2.0
+        exponent -= 1
+    return BinaryParts(mantissa, exponent)

@@ -1,0 +1,5 @@
+# Kooperativer Prüfpunkt für laufende Aufgaben.
+def!rs cancelled() -> Bool:
+    return rs() -> Bool {
+        phos_runtime::prelude::CancelToken::cancelled()
+    }

@@ -1,0 +1,5 @@
+from .circle_parts import circle_parts
+
+def sin(value Float) -> Result[Float, Str]:
+    parts := circle_parts(value, false)?
+    return parts.high

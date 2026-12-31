@@ -1,0 +1,5 @@
+# Separate from legacy DurationErr so exhaustive old matches stay compatible.
+type ArithmeticErr one:
+    Overflow
+    ZeroDivisor
+    InvalidMultiple

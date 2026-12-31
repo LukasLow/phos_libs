@@ -1,0 +1,18 @@
+from .instant import Instant
+from .instant_err import InstantErr
+
+
+# Only this boundary reads the native clock. The origin is initialized once
+# per process; no wall-clock epoch or external provider is used.
+def!rs read_monotonic_ns() -> Result[I64, InstantErr]:
+    result := rs() -> Result[I64, InstantErr] {
+        static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let origin = ORIGIN.get_or_init(std::time::Instant::now);
+        let sample = std::time::Instant::now().checked_duration_since(*origin).ok_or(InstantErr::Reversed)?;
+        i64::try_from(sample.as_nanos()).map_err(|_| InstantErr::Overflow)
+    }
+    return result?
+
+def monotonic() -> Result[Instant, InstantErr]:
+    ticks I64 := read_monotonic_ns()?
+    return Instant(ticks, 0)

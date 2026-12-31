@@ -1,0 +1,10 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+def checked_div(value Duration, divisor I64) -> Result[Duration, ArithmeticErr]:
+    lowest I64 := -9223372036854775807 - 1
+    if divisor == 0:
+        return Err(ArithmeticErr.ZeroDivisor)
+    if value.nanoseconds == lowest and divisor == -1:
+        return Err(ArithmeticErr.Overflow)
+    return Duration(value.nanoseconds // divisor)

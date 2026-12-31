@@ -1,0 +1,23 @@
+from .log import log
+from .log_gamma import log_gamma
+from .sin import sin
+from .trunc import trunc
+
+def lgamma(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    logarithm := 0.0
+    if value > 0.0:
+        logarithm = log_gamma(value)?
+    else:
+        whole := trunc(value)
+        fraction := value - whole
+        if fraction == 0.0:
+            return Err("Pol der Gammafunktion")
+        if fraction < -0.5:
+            fraction = -1.0 - fraction
+        sine := sin(-fraction * 3.141592653589793)?
+        log_sine := log(sine)?
+        reflected := log_gamma(1.0 - value)?
+        logarithm = 1.1447298858494002 - log_sine - reflected
+    return logarithm

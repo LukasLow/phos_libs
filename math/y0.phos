@@ -1,0 +1,4 @@
+from .bessel import bessel
+
+def y0(value Float) -> Result[Float, Str]:
+    return bessel(value, false, true)?

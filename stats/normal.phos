@@ -1,0 +1,22 @@
+from "math" import is_finite
+from .stats_err import StatsErr
+
+type NormalDist all:
+    mean F64
+    stddev F64
+
+def validate(dist NormalDist) -> Result[Bool, StatsErr]:
+    if not is_finite(dist.mean) or not is_finite(dist.stddev):
+        return Err(StatsErr.NonFiniteInput)
+    if dist.stddev <= 0.0:
+        return Err(StatsErr.InvalidScale)
+    return true
+
+def standardize(dist NormalDist, value F64) -> Result[F64, StatsErr]:
+    _ := validate(dist)?
+    if not is_finite(value):
+        return Err(StatsErr.NonFiniteInput)
+    delta := value - dist.mean
+    if not is_finite(delta):
+        return value / dist.stddev - dist.mean / dist.stddev
+    return delta / dist.stddev

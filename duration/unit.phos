@@ -1,0 +1,18 @@
+type Unit one:
+    Nanosecond
+    Microsecond
+    Millisecond
+    Second
+    Minute
+    Hour
+    Day24h
+
+def unit_nanoseconds(unit Unit) -> I64:
+    return match unit:
+        Unit.Nanosecond: 1
+        Unit.Microsecond: 1000
+        Unit.Millisecond: 1000000
+        Unit.Second: 1000000000
+        Unit.Minute: 60000000000
+        Unit.Hour: 3600000000000
+        Unit.Day24h: 86400000000000

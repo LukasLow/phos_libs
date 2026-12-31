@@ -1,0 +1,23 @@
+# std:math — reine Phos-Funktion
+
+api def clamp:
+    version "0.0.1"
+    description "Begrenzt den Wert auf das geschlossene Intervall von low bis high."
+    input:
+        value Int
+        low Int
+        high Int
+    output Int
+    errors None
+
+    test "Intervall und Grenzen":
+        assert clamp(-1, 0, 10) == 0
+        assert clamp(5, 0, 10) == 5
+        assert clamp(11, 0, 10) == 10
+
+def clamp(value Int, low Int, high Int) -> Int:
+    if value < low:
+        return low
+    if value > high:
+        return high
+    return value

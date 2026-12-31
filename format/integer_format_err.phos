@@ -1,0 +1,8 @@
+from .format_err import FormatErr
+
+# Preserve exhaustive matches on FormatErr and TextFormatErr.
+type IntegerFormatErr one:
+    from FormatErr
+    NegativePrecision(precision Int)
+    InvalidByteLimit(limit Int)
+    OutputLimitExceeded(limit Int)

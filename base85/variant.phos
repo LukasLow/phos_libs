@@ -1,0 +1,24 @@
+type Variant one:
+    Ascii85
+    Base85
+    ZeroMq85
+
+ASCII85_ALPHABET := "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstu"
+BASE85_ALPHABET := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~"
+Z85_ALPHABET := "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
+
+def alphabet(variant Variant) -> Str:
+    return match variant:
+        Variant.Ascii85: ASCII85_ALPHABET
+        Variant.Base85: BASE85_ALPHABET
+        Variant.ZeroMq85: Z85_ALPHABET
+
+def is_ascii(variant Variant) -> Bool:
+    return match variant:
+        Variant.Ascii85: true
+        _: false
+
+def is_z85(variant Variant) -> Bool:
+    return match variant:
+        Variant.ZeroMq85: true
+        _: false

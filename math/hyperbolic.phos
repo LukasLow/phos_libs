@@ -1,0 +1,44 @@
+from .fma import fma
+
+def hyperbolic(value Float, cosine Bool, tangent Bool) -> Result[Float, Str]:
+    if value - value != 0.0 or value < -20.0 or value > 20.0 or (cosine and tangent):
+        return Err("Ungültiges Argument für die Hyperbelreihe")
+    if value == 0.0 and not cosine:
+        return value
+    square := value * value
+    square_low := fma(value, value, -square)
+    sine_high := 0.0
+    sine_low := 0.0
+    for pass_index in 0..2:
+        degree := 1.0
+        term := value
+        if cosine or pass_index == 1:
+            degree = 0.0
+            term = 1.0
+        term_low := 0.0
+        total := term
+        low := 0.0
+        steps := 13
+        if value > 1.0 or value < -1.0:
+            steps = 52
+        for _step in 0..steps:
+            divisor := (degree + 1.0) * (degree + 2.0)
+            product := term * square
+            residual := fma(term, square, -product) + term_low * square + term * square_low
+            term = product / divisor
+            term_low = (fma(-term, divisor, product) + residual) / divisor
+            updated := total + term
+            recovered := updated - total
+            low += ((total - (updated - recovered)) + (term - recovered)) + term_low
+            total = updated
+            degree += 2.0
+        if not tangent:
+            return total + low
+        if pass_index == 0:
+            sine_high = total
+            sine_low = low
+        else:
+            quotient := sine_high / total
+            quotient_residual := fma(-quotient, total, sine_high)
+            return quotient + ((quotient_residual + sine_low) - quotient * low) / total
+    return Err("Fehlender Nenner")

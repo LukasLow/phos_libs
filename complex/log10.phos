@@ -1,0 +1,6 @@
+from .number import Complex
+from .log import log
+
+def log10(value Complex) -> Result[Complex, Str]:
+    result := log(value)?
+    return Complex(result.real / 2.302585092994046, result.imaginary / 2.302585092994046)

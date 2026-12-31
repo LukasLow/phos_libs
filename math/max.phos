@@ -1,0 +1,4 @@
+def max[Value Ord](left Value!take, right Value!take) -> Value:
+    if left > right:
+        return left
+    return right

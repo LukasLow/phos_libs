@@ -1,0 +1,69 @@
+from .accumulator import Accumulator
+from .stats_err import StatsErr
+
+# Calculate on local scalars; rejected observations cannot change the state.
+# Same centered normalized Welford recurrence and Neumaier sum as summarize.
+def!rs push(state Accumulator!mut, value F64) -> Result[Bool, StatsErr]:
+    if value - value != 0.0:
+        return Err(StatsErr.NonFiniteInput)
+    if state.count < 0 or state.count == 9223372036854775807:
+        return Err(StatsErr.NumericOverflow)
+    count := state.count + 1
+    origin := state.origin
+    centered_mean := state.centered_mean
+    variance := state.sample_variance
+    direct_sum := state.direct_sum
+    correction := state.correction
+    direct_valid := state.direct_valid
+    constant := state.constant
+    minimum := state.minimum
+    maximum := state.maximum
+    if direct_valid:
+        combined := direct_sum + value
+        if combined - combined != 0.0:
+            direct_valid = false
+        else:
+            sum_magnitude := direct_sum
+            if sum_magnitude < 0.0:
+                sum_magnitude = -sum_magnitude
+            value_magnitude := value
+            if value_magnitude < 0.0:
+                value_magnitude = -value_magnitude
+            if sum_magnitude >= value_magnitude:
+                correction += (direct_sum - combined) + value
+            else:
+                correction += (value - combined) + direct_sum
+            if correction - correction != 0.0:
+                direct_valid = false
+            direct_sum = combined
+    if state.count == 0:
+        origin = value
+        minimum = value
+        maximum = value
+    else:
+        if value < minimum:
+            minimum = value
+        if value > maximum:
+            maximum = value
+        if value != origin:
+            constant = false
+        samples := rs(count) -> F64 { count as f64 }
+        delta := (value - origin) - centered_mean
+        if delta - delta != 0.0:
+            return Err(StatsErr.NumericOverflow)
+        change := delta / samples
+        centered_mean += change
+        variance = variance * ((samples - 2.0) / (samples - 1.0)) + change * delta
+        if centered_mean - centered_mean != 0.0 or variance - variance != 0.0:
+            return Err(StatsErr.NumericOverflow)
+    state.count = count
+    state.origin = origin
+    state.centered_mean = centered_mean
+    state.sample_variance = variance
+    state.direct_sum = direct_sum
+    state.correction = correction
+    state.direct_valid = direct_valid
+    state.constant = constant
+    state.minimum = minimum
+    state.maximum = maximum
+    return true

@@ -1,0 +1,170 @@
+type DiffErr one:
+    InvalidContext
+    InvalidLimit
+    InvalidCutoff
+    InputLimit
+    WorkLimit
+
+def at(trace List[Int], index Int) -> Int:
+    if index in 0..len(trace):
+        return trace[index]
+    return 0
+
+# Only columns first..stop fit in the two input lengths.
+def first_column(depth Int, new_count Int) -> Int:
+    if depth > new_count:
+        return depth - new_count
+    return 0
+
+def column_stop(depth Int, old_count Int) -> Int:
+    if depth > old_count:
+        return old_count + 1
+    return depth + 1
+
+def equal[Item Ord](left Slice[Item], right Slice[Item], old Int, new Int) -> Bool:
+    if old in 0..len(left):
+        if new in 0..len(right):
+            return left[old]!read == right[new]!read
+    return false
+
+# Long runs can be compared a block at a time without copying any items.
+def common[Item Ord](left Slice[Item], right Slice[Item]) -> Int:
+    shared := len(left)
+    if len(right) < shared:
+        shared = len(right)
+    offset := 0
+    while offset + 32 <= shared and left[offset..offset + 32] == right[offset..offset + 32]:
+        offset += 32
+    for pos in offset..shared:
+        if not equal(left, right, pos, pos):
+            return pos
+    return shared
+
+type Search all:
+    prefix Int
+    suffix Int
+    distance Int
+    trace List[Int]
+
+type Budget all:
+    remaining Int
+    reuse Bool
+    rows List[List[Int]]
+
+def budget() -> Budget:
+    return Budget(4194304, false, [])
+
+def search[Item Ord](left Slice[Item], right Slice[Item], work Budget!mut, record Bool) -> Result[Search, DiffErr]:
+    if len(left) > 1048576 or len(right) > 1048576:
+        return Err(DiffErr.InputLimit)
+    prefix := common(left, right)
+    end_old := len(left)
+    end_new := len(right)
+    while end_old - prefix >= 32 and end_new - prefix >= 32:
+        if left[end_old - 32..end_old] != right[end_new - 32..end_new]:
+            break
+        end_old -= 32
+        end_new -= 32
+    while end_old > prefix and end_new > prefix and equal(left, right, end_old - 1, end_new - 1):
+        end_old -= 1
+        end_new -= 1
+    suffix := len(left) - end_old
+    work.remaining -= prefix + suffix
+    if work.remaining < 0:
+        return Err(DiffErr.WorkLimit)
+    trace List[Int] := []
+    if prefix == end_old or prefix == end_new:
+        return Search(prefix, suffix, end_old + end_new - 2 * prefix, trace!take)
+
+    old_count := end_old - prefix
+    new_count := end_new - prefix
+    # A single mismatch needs no frontier. Charge the same two rows
+    # (depths 1 and 2) so a shared close_matches budget stays unchanged.
+    if old_count == 1 and new_count == 1:
+        work.remaining -= 5
+        if work.remaining < 0:
+            return Err(DiffErr.WorkLimit)
+        return Search(prefix, suffix, 2, trace!take)
+
+    # Each row reads its two predecessors from the previous row. For scores
+    # reuse just these buffers. Only a caller that needs spans saves history.
+    previous List[Int] := work.rows.pop() || []
+    current List[Int] := work.rows.pop() || []
+    previous.append(prefix)
+    max_depth := 1024
+    for depth in 1..=max_depth:
+        work.remaining -= depth + 1
+        if work.remaining < 0:
+            return Err(DiffErr.WorkLimit)
+        # Each column counts deletions, with the remaining edits insertions.
+        first := first_column(depth, new_count)
+        stop := column_stop(depth, old_count)
+        index_begin := 0
+        deletion := 0
+        if first > 0:
+            index_begin = 1
+            deletion = at(previous, 0) + 1
+        matched := false
+        # The previous row starts one column earlier when the left edge
+        # advances. Each column decreases the new-minus-old offset by two.
+        offset := depth - 2 * first
+        index_end := index_begin + stop - first
+        for index in index_begin..index_end:
+            old := deletion
+            if index in 0..len(previous):
+                candidate := previous[index]
+                # Prefer insertion on a tie (the larger predecessor column).
+                if candidate >= deletion:
+                    old = candidate
+                deletion = candidate + 1
+            new := old + offset
+            offset -= 2
+            if old < end_old and new < end_new and equal(left, right, old, new):
+                matched = true
+                run := 1 + common(left[old + 1..end_old], right[new + 1..end_new])
+                old += run
+                new += run
+                work.remaining -= run
+                if work.remaining < 0:
+                    return Err(DiffErr.WorkLimit)
+            if old == end_old and new == end_new:
+                if work.reuse:
+                    previous.clear()
+                    current.clear()
+                    work.rows.append(previous!take)
+                    work.rows.append(current!take)
+                return Search(prefix, suffix, depth, trace!take)
+            current.append(old)
+        # Edits alone propagate the previous maxima. Only a matching
+        # run can change them. Save that row and its depth for traceback.
+        if record and matched and depth < max_depth:
+            for candidate in current:
+                trace.append(candidate)
+            trace.append(depth)
+        spare := previous!take
+        previous = current!take
+        current = spare!take
+        current.clear()
+    return Err(DiffErr.WorkLimit)
+
+test "Keep only rows with interior matches":
+    for position in [1, 31, 33]:
+        left List[Int] := []
+        right List[Int] := []
+        for index in 0..33:
+            if index == position:
+                left.append(3)
+                right.append(3)
+            else:
+                left.append(1)
+                right.append(2)
+        work := budget()
+        path := search(left, right, work!mut, true) || Search(0, 0, -1, [])
+        # One clipped row plus its depth, or no history at all.
+        if position == 33:
+            assert path.distance == 66
+            assert len(path.trace) == 0
+        else:
+            assert path.distance == 64
+            assert len(path.trace) <= 6
+            assert at(path.trace, len(path.trace) - 1) == 2 * position

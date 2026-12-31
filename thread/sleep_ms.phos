@@ -1,0 +1,8 @@
+# std:thread — schlafen in Millisekunden ueber def!rs + rs(...)-Handshake
+
+def!rs sleep_ms(ms Int):
+    if ms <= 0:
+        return
+    rs(ms) {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }

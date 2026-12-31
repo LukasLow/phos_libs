@@ -1,0 +1,5 @@
+def!rs stderr(message Str):
+    rs(message) {
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr().lock(), "{message}");
+    }

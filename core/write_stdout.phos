@@ -1,0 +1,2 @@
+def!rs write_stdout(text Str):
+    rs(text) { print!("{}", text) }

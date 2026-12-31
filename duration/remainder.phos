@@ -1,0 +1,11 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+def remainder(value Duration, divisor Duration) -> Result[Duration, ArithmeticErr]:
+    if divisor.nanoseconds == 0:
+        return Err(ArithmeticErr.ZeroDivisor)
+    # Mathematically the remainder is zero even for MIN % -1.
+    # Avoid executing this pair on a machine integer.
+    if divisor.nanoseconds == -1:
+        return Duration(0)
+    return Duration(value.nanoseconds % divisor.nanoseconds)

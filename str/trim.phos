@@ -1,0 +1,2 @@
+def!rs trim(text Str) -> Str:
+    return rs(text) -> Str { text.trim().to_owned() }

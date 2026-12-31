@@ -1,0 +1,41 @@
+from .gaussian import gaussian
+
+def erfc_inv(value Float) -> Result[Float, Str]:
+    if value <= 0.0 or value >= 2.0 or value != value:
+        return Err("Wert muss zwischen null und zwei liegen")
+    center := 1.0 - value
+    tail := value
+    if value > 1.0:
+        tail = 2.0 - value
+    magnitude := center
+    if center < 0.0:
+        magnitude = -center
+    # Nahe null ist der kubische Beitrag kleiner als die Rundungsgenauigkeit.
+    if magnitude < 0.00000001:
+        return center * 0.886226925452758
+    low := 0.0
+    high := 28.0
+    if magnitude < 0.5:
+        high = magnitude
+    for _step in 0..64:
+        middle := (low + high) * 0.5
+        if middle == low or middle == high:
+            if center < 0.0:
+                return -middle
+            return middle
+        # In den Randbereichen den kleinen Rest direkt vergleichen.
+        if magnitude < 0.5:
+            area := gaussian(middle, false)?
+            if area < magnitude:
+                low = middle
+            else:
+                high = middle
+        else:
+            remaining := gaussian(middle, true)?
+            if remaining > tail:
+                low = middle
+            else:
+                high = middle
+    if center < 0.0:
+        return -high
+    return high

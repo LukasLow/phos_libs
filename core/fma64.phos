@@ -1,0 +1,2 @@
+def!rs fma64(left F64, right F64, offset F64) -> F64:
+    return rs(left, right, offset) -> F64 { left.mul_add(right, offset) }

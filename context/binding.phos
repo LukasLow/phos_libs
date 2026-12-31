@@ -1,0 +1,12 @@
+from .state import Context, snapshot
+
+def!rs current() -> Context?:
+    extern "./scope.rs"
+    return rs() -> Context? { scope::current() }
+
+def!rs bind_callback[Output](selected Context, callback def(Context) -> Output) -> Output:
+    extern "./scope.rs"
+    return rs(selected, callback) -> Output {
+        let _restore = scope::enter(snapshot(selected));
+        callback(selected)
+    }

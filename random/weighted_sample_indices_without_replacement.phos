@@ -1,0 +1,57 @@
+from .generator import Generator
+from .random_err import RandomErr
+from .weighted_choice_index import checked_weight_total, choose_weighted_from_total
+
+# Each draw chooses from the remaining positive weighted positions.
+# Retain original relative indices by zeroing only local scratch weights.
+def weighted_sample_indices_without_replacement(generator Generator!mut, weights Slice[U64], output Slice[Int]!mut) -> Result[None, RandomErr]:
+    count := len(output)
+    if count > 4096 or len(weights) > 4096:
+        return Err(RandomErr.InvalidRange)
+    if count == 0:
+        return None
+    total := checked_weight_total(weights)?
+    positive := 0
+    for weight in weights:
+        if weight > 0:
+            positive += 1
+    if count > positive:
+        return Err(RandomErr.InvalidRange)
+    # All invalid input checks precede scratch growth, draws and writes.
+    remaining List[U64] := []
+    for index in 0..len(weights):
+        if index in 0..len(weights):
+            weight U64 := weights[index]
+            remaining.append(weight)
+    for index in 0..count:
+        if index in 0..len(output):
+            selected := choose_weighted_from_total(generator!mut, remaining, total)?
+            if selected in 0..len(remaining):
+                total -= remaining[selected]
+                remaining[selected] = 0
+                output[index] = selected
+            else:
+                # Unreachable for a successful cumulative choice.
+                return Err(RandomErr.InvalidRange)
+    return None
+
+test "Insufficient positive positions leave weighted sample unchanged":
+    generator := Generator(42)
+    weights List[U64] := [0, 7, 0, 7]
+    output := [-9, -9, -9]
+    invalid := weighted_sample_indices_without_replacement(generator!mut, weights, output!mut)
+    match invalid!take:
+        Ok(_value):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    assert output == [-9, -9, -9]
+    assert generator.state == 42
+    valid := weighted_sample_indices_without_replacement(generator!mut, weights, output[0..2]!mut)
+    match valid!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    assert output == [1, 3, -9] or output == [3, 1, -9]
+    assert weights == [0, 7, 0, 7]

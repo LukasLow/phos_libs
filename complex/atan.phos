@@ -1,0 +1,6 @@
+from .number import Complex
+from .atanh import atanh
+
+def atan(value Complex) -> Result[Complex, Str]:
+    result := atanh(Complex(-value.imaginary, value.real))?
+    return Complex(result.imaginary, -result.real)

@@ -1,0 +1,6 @@
+type ValueFormatErr one:
+    InvalidByteLimit(limit Int)
+    OutputLimitExceeded(limit Int)
+    InvalidPrecision(places Int)
+    AllocationFailed
+    ConversionFailed

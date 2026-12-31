@@ -1,0 +1,2 @@
+def!rs sqrt64(value F64) -> F64:
+    return rs(value) -> F64 { value.sqrt() }

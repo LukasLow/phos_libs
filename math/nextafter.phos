@@ -1,0 +1,8 @@
+def!rs nextafter(value Float, target Float) -> Result[Float, Str]:
+    if target - target != 0.0 or value - value != 0.0:
+        return Err("Endliche Werte erforderlich")
+    if value == target:
+        return target
+    if target > value:
+        return rs(value) -> Float { value.next_up() }
+    return rs(value) -> Float { value.next_down() }

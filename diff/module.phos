@@ -1,0 +1,7 @@
+from .span import Kind, Span
+from .search import DiffErr
+from .compare import compare
+from .similarity import similarity
+from .close_matches import close_matches
+from .patch_lines import patch_lines
+from .unified import unified

@@ -1,0 +1,4 @@
+from .exponential import exponential
+
+def expm1(value Float) -> Result[Float, Str]:
+    return exponential(value, true)?

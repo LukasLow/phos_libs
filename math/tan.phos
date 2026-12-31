@@ -1,0 +1,13 @@
+from .circle_parts import circle_parts
+from .fma import fma
+
+def tan(value Float) -> Result[Float, Str]:
+    sine := circle_parts(value, false)?
+    cosine := circle_parts(value, true)?
+    if cosine.high == 0.0:
+        return Err("Tangens an einer Polstelle")
+    if sine.high == 0.0:
+        return sine.high / cosine.high
+    quotient := sine.high / cosine.high
+    residual := fma(-quotient, cosine.high, sine.high)
+    return quotient + ((residual + sine.low) - quotient * cosine.low) / cosine.high

@@ -1,0 +1,2 @@
+def!rs bits64(value F64) -> U64:
+    return rs(value) -> U64 { value.to_bits() }

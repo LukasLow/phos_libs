@@ -1,0 +1,18 @@
+from .env_entry import EnvEntry
+from .env_err import EnvErr
+
+# Explicit snapshot, not an iterator over a changing process environment.
+# Invalid Unicode in either key or value fails without revealing either.
+def!rs environment() -> Result[List[EnvEntry], EnvErr]:
+    entries := rs() -> Result[List[EnvEntry], EnvErr] {
+        let variables = std::env::vars_os();
+        let mut entries = Vec::with_capacity(variables.size_hint().0);
+        for (name, value) in variables {
+            let name = name.into_string().map_err(|_| EnvErr::InvalidUnicode)?;
+            let value = value.into_string().map_err(|_| EnvErr::InvalidUnicode)?;
+            entries.push(EnvEntry { name, value });
+        }
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+    return entries?

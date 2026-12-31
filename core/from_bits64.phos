@@ -1,0 +1,2 @@
+def!rs from_bits64(value U64) -> F64:
+    return rs(value) -> F64 { f64::from_bits(value) }

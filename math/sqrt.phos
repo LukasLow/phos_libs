@@ -1,0 +1,9 @@
+from .is_finite import is_finite
+
+def!rs sqrt(value Float) -> Result[Float, Str]:
+    if not is_finite(value):
+        return Err("Endliche Zahlen erforderlich")
+    result := rs(value) -> Float { value.sqrt() }
+    if not is_finite(result):
+        return Err("sqrt außerhalb des Definitions- oder Wertebereichs")
+    return result

@@ -1,0 +1,44 @@
+from .generator import Generator
+from .random_err import RandomErr
+
+# The existing slice swap expects Usize; current Phos uses Int for
+# len and range_int. This private bridge only moves two bounded elements.
+def!rs swap_positions[Item](items Slice[Item]!mut, first Int, second Int) -> Result[None, RandomErr]:
+    result := rs(items, first, second) -> Result[None, RandomErr] {
+        let first = usize::try_from(first).map_err(|_| RandomErr::InvalidRange)?;
+        let second = usize::try_from(second).map_err(|_| RandomErr::InvalidRange)?;
+        if first >= items.len() || second >= items.len() {
+            return Err(RandomErr::InvalidRange);
+        }
+        items.swap(first, second);
+        Ok(())
+    }
+    return result?
+
+# Shrinking Fisher–Yates, with the caller's existing deterministic stream.
+# Empty and one-element sequences deliberately consume no random word.
+def shuffle[Item](generator Generator!mut, items Slice[Item]!mut) -> Result[None, RandomErr]:
+    size := len(items)
+    while size > 1:
+        chosen := generator.range_int(0, size)?
+        _ := swap_positions(items!mut, size - 1, chosen)?
+        size -= 1
+    return None
+
+test "Shuffle is a no-op on empty and singleton slices":
+    values := ["red", "green", "blue"]
+    generator := Generator(42)
+    empty := shuffle(generator!mut, values[0..0]!mut)
+    match empty!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    one := shuffle(generator!mut, values[1..2]!mut)
+    match one!take:
+        Ok(_value):
+            assert true
+        Err(_error):
+            assert false
+    assert generator.state == 42
+    assert values == ["red", "green", "blue"]

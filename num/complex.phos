@@ -1,0 +1,18 @@
+type Complex all:
+    real F64
+    imaginary F64
+
+def Complex.equals(self, other Complex) -> Bool:
+    return self.real == other.real and self.imaginary == other.imaginary
+
+def Complex.add(self, other Complex) -> Complex:
+    return Complex(self.real + other.real, self.imaginary + other.imaginary)
+
+def Complex.subtract(self, other Complex) -> Complex:
+    return Complex(self.real - other.real, self.imaginary - other.imaginary)
+
+def Complex.multiply(self, other Complex) -> Complex:
+    return Complex(self.real * other.real - self.imaginary * other.imaginary, self.real * other.imaginary + self.imaginary * other.real)
+
+def Complex.conjugate(self) -> Complex:
+    return Complex(self.real, -self.imaginary)

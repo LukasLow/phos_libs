@@ -1,0 +1,11 @@
+from .value_format_err import ValueFormatErr
+
+def format_bool(value Bool, byte_limit Int) -> Result[Str, ValueFormatErr]:
+    if byte_limit < 0:
+        return Err(ValueFormatErr.InvalidByteLimit(byte_limit))
+    size := 5
+    if value:
+        size = 4
+    if size > byte_limit:
+        return Err(ValueFormatErr.OutputLimitExceeded(byte_limit))
+    return f"{value}"

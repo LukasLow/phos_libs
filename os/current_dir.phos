@@ -1,0 +1,14 @@
+from .os_err import OsErr
+
+def!rs current_dir() -> Result[Str, OsErr]:
+    result := rs() -> Result[Str, OsErr] {
+        let path = std::env::current_dir().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::PermissionDenied {
+                OsErr::PermissionDenied
+            } else {
+                OsErr::Unavailable
+            }
+        })?;
+        path.into_os_string().into_string().map_err(|_| OsErr::InvalidUnicode)
+    }
+    return result?

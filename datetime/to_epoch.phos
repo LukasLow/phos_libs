@@ -1,0 +1,13 @@
+from .datetime import DateTime
+from .datetime_err import DateTimeErr
+from .epoch import Epoch
+from .make_date import make_date
+from .make_time import make_time
+from .calendar import day_index
+
+def to_epoch(value DateTime) -> Result[Epoch, DateTimeErr]:
+    date := make_date(value.date.year, value.date.month, value.date.day)?
+    time := make_time(value.time.hour, value.time.minute, value.time.second, value.time.nanosecond)?
+    days := day_index(date.year, date.month, date.day) - 719162
+    # Valid days and time-of-day guarantee I64 bounds, with no wrap.
+    return Epoch(days * 86400 + time.hour * 3600 + time.minute * 60 + time.second, time.nanosecond)

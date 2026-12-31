@@ -1,0 +1,31 @@
+from .exponential import exponential
+from .log import log
+from .trunc import trunc
+
+def pow(base Float, exponent Float) -> Result[Float, Str]:
+    if base - base != 0.0 or exponent - exponent != 0.0:
+        return Err("Endliche Zahlen erforderlich")
+    if exponent == 0.0:
+        return 1.0
+    if base == 0.0:
+        if exponent < 0.0:
+            return Err("Division durch null")
+        return 0.0
+    if trunc(exponent) == exponent:
+        factor := base
+        remaining := exponent
+        if remaining < 0.0:
+            remaining = -remaining
+            factor = 1.0 / factor
+        result := 1.0
+        while remaining > 0.0:
+            half := trunc(remaining * 0.5)
+            if remaining != half * 2.0:
+                result *= factor
+            factor *= factor
+            remaining = half
+        if result - result != 0.0:
+            return Err("Potenz außerhalb von Float")
+        return result
+    logarithm := log(base)?
+    return exponential(logarithm * exponent, false)?

@@ -1,0 +1,167 @@
+# Dezimalziffern ab der kleinsten Stelle. Die leere Liste steht für null.
+type Digits all:
+    places List[Int]
+    scale Int
+    negative Bool
+
+def decimal_code(value Int) -> Int:
+    return value - 48
+
+def normalized_digits(places List[Int], scale Int, negative Bool) -> Digits:
+    end := len(places)
+    while end > 0 and at(places, end - 1) == 0:
+        end -= 1
+    if end == 0:
+        return Digits([], 0, false)
+    start_index := 0
+    while start_index < scale and at(places, start_index) == 0:
+        start_index += 1
+    result List[Int] := []
+    for index in start_index..end:
+        push(result!mut, at(places, index))
+    return Digits(result!take, scale - start_index, negative)
+
+def parse_digits(text Str, signed Bool, fractional Bool) -> Result[Digits, Str]:
+    data := codes(text)
+    negative := at(data, 0) == 45
+    if negative and not signed:
+        return Err("Negative Zahl nicht erlaubt")
+    places List[Int] := []
+    scale := 0
+    point := false
+    index := len(data)
+    while index > 0:
+        index -= 1
+        if index == 0 and negative:
+            break
+        code := at(data, index)
+        if code == 46 and fractional and not point:
+            point = true
+            scale = len(places)
+        else:
+            if code < 48 or code > 57:
+                return Err("Ungültige Dezimalziffer")
+            push(places!mut, decimal_code(code))
+    if len(places) == 0:
+        return Err("Mindestens eine Ziffer erforderlich")
+    return normalized_digits(places, scale, negative)
+
+def Digits.digit(self, power Int) -> Int:
+    index := power + self.scale
+    if index < 0:
+        return 0
+    return at(self.places, index)
+
+def Digits.text(self) -> Str:
+    result := ""
+    if self.negative:
+        result = "-"
+    power := len(self.places) - self.scale
+    if power < 1:
+        power = 1
+    last := -self.scale
+    if last > 0:
+        last = 0
+    while power > last:
+        power -= 1
+        if power == -1:
+            result = f"{result}."
+        digit := self.digit(power)
+        result = f"{result}{digit}"
+    return result
+
+def Digits.negate(self) -> Digits:
+    return Digits(self.places!copy, self.scale, not self.negative and len(self.places) > 0)
+
+def Digits.compare(self, other Digits) -> Int:
+    if self.negative != other.negative:
+        if self.negative:
+            return -1
+        return 1
+    direction := 1
+    if self.negative:
+        direction = -1
+    power := len(self.places) - self.scale
+    if len(other.places) - other.scale > power:
+        power = len(other.places) - other.scale
+    while power > -self.scale or power > -other.scale:
+        power -= 1
+        left := self.digit(power)
+        right := other.digit(power)
+        if left < right:
+            return -direction
+        if left > right:
+            return direction
+    return 0
+
+def Digits.add(self, other Digits) -> Digits:
+    scale := self.scale
+    if other.scale > scale:
+        scale = other.scale
+    end := len(self.places) - self.scale
+    if len(other.places) - other.scale > end:
+        end = len(other.places) - other.scale
+    negative := self.negative
+    if self.negative != other.negative:
+        negative = self.compare(other.negate()) < 0
+    left_sign := 1
+    right_sign := 1
+    if self.negative != negative:
+        left_sign = -1
+    if other.negative != negative:
+        right_sign = -1
+    result List[Int] := []
+    carry := 0
+    power := -scale
+    while power < end:
+        total := self.digit(power) * left_sign + other.digit(power) * right_sign + carry
+        carry = 0
+        if total < 0:
+            total += 10
+            carry = -1
+        if total >= 10:
+            total -= 10
+            carry = 1
+        push(result!mut, total)
+        power += 1
+    if carry > 0:
+        push(result!mut, carry)
+    return normalized_digits(result, scale, negative)
+
+def Digits.multiply(self, other Digits) -> Digits:
+    result List[Int] := []
+    carry := 0
+    end := len(self.places) + len(other.places)
+    for power in 0..end:
+        total := carry
+        for index in 0..len(self.places):
+            if index <= power:
+                total += at(self.places, index) * at(other.places, power - index)
+        push(result!mut, total % 10)
+        carry = total // 10
+    return normalized_digits(result, self.scale + other.scale, self.negative != other.negative)
+
+def Digits.rounded(self, precision Int) -> Digits:
+    if precision < 1 or len(self.places) <= precision:
+        return self!copy
+    result List[Int] := []
+    carry := 0
+    removed := len(self.places) - precision
+    if at(self.places, removed - 1) >= 5:
+        carry = 1
+    for index in removed..len(self.places):
+        total := at(self.places, index) + carry
+        push(result!mut, total % 10)
+        carry = total // 10
+    if carry > 0:
+        push(result!mut, carry)
+    return normalized_digits(result, self.scale - removed, self.negative)
+
+def!rs at(items List[Int], index Int) -> Int:
+    return rs(items, index) -> Int { items.get(index as usize).copied().unwrap_or(0) }
+
+def!rs codes(text Str) -> List[Int]:
+    return rs(text) -> List[Int] { text.bytes().map(i64::from).collect() }
+
+def!rs push(items List[Int]!mut, value Int):
+    rs(items, value) { items.push(value) }

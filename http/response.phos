@@ -1,0 +1,17 @@
+# std:http — reine Phos-Helfer fuer HTTP-Antworten (0 Fremdcode!)
+import .types
+
+def ok(body Str) -> types:Response:
+    return types:Response(status=200, status_text="OK", content_type="text/plain; charset=utf-8", body=body!copy)
+
+def json(body Str) -> types:Response:
+    return types:Response(status=200, status_text="OK", content_type="application/json; charset=utf-8", body=body!copy)
+
+def not_found(body Str) -> types:Response:
+    return types:Response(status=404, status_text="Not Found", content_type="text/plain; charset=utf-8", body=body!copy)
+
+test "Antwortstatus und Inhalt":
+    response := ok("Phos")
+    assert response.status == 200
+    assert response.body == "Phos"
+    assert not_found("Fehlt").status == 404

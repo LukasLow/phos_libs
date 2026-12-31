@@ -1,0 +1,76 @@
+from .exp_series import exp_series
+from .fma import fma
+
+def exponential(value Float, shifted Bool) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value > 709.782712893384:
+        return Err("Exponent zu groß")
+    if value < -745.1332191019411:
+        if shifted:
+            return -1.0
+        return 0.0
+    if value >= -0.000000000000000027755575615628914 and value <= 0.000000000000000027755575615628914:
+        if shifted:
+            return value
+        return 1.0
+    power := 0.0
+    remaining := value
+    stride := 1024.0
+    while stride >= 1.0:
+        if remaining >= stride * 0.6931471805599453:
+            power += stride
+        if remaining <= -stride * 0.6931471805599453:
+            power -= stride
+        remaining = (value - power * 0.6931471803691238) - power * 0.00000000019082149292705877
+        stride *= 0.5
+    # Rest von value - power * ln(2) in der Taylor-Summe mitführen.
+    leading := value - power * 0.6931471803691238
+    trailing := -power * 0.00000000019082149292705877
+    residue := (leading - remaining) + trailing
+    residue += fma(-power, 0.00000000019082149292705877, -trailing)
+    parts := exp_series(remaining, residue)?
+    total := parts.high
+    low := parts.low
+    if shifted and power == 0.0:
+        return total + low
+    result := 1.0 + total
+    low += (1.0 - result) + total
+    if shifted and power >= -54.0 and power <= 54.0:
+        while power > 0.0:
+            result *= 2.0
+            low *= 2.0
+            power -= 1.0
+        while power < 0.0:
+            result *= 0.5
+            low *= 0.5
+            power += 1.0
+        difference := result - 1.0
+        if result >= 1.0:
+            low += (result - difference) - 1.0
+        else:
+            low += (-1.0 - difference) + result
+        return difference + low
+    result += low
+    while power >= 32.0:
+        result *= 4294967296.0
+        power -= 32.0
+    scale := 1.0
+    while power < -1022.0:
+        result *= 0.5
+        power += 1.0
+    while power <= -32.0:
+        scale /= 4294967296.0
+        power += 32.0
+    while power > 0.0:
+        result *= 2.0
+        power -= 1.0
+    while power < 0.0:
+        scale *= 0.5
+        power += 1.0
+    result *= scale
+    if shifted:
+        result -= 1.0
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

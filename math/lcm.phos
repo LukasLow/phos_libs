@@ -1,0 +1,22 @@
+def lcm(left Int, right Int) -> Result[Int, Str]:
+    if left == 0 or right == 0:
+        return 0
+    lowest := -9223372036854775807 - 1
+    if left == lowest or right == lowest:
+        return Err("Vielfaches außerhalb von Int")
+    first := left
+    second := right
+    if first < 0:
+        first = -first
+    if second < 0:
+        second = -second
+    divisor := first
+    rest := second
+    while rest != 0:
+        remainder := divisor % rest
+        divisor = rest
+        rest = remainder
+    reduced := first // divisor
+    if reduced > 9223372036854775807 // second:
+        return Err("Vielfaches außerhalb von Int")
+    return reduced * second

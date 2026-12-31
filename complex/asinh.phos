@@ -1,0 +1,6 @@
+from .number import Complex
+from .asin import asin
+
+def asinh(value Complex) -> Result[Complex, Str]:
+    result := asin(Complex(-value.imaginary, value.real))?
+    return Complex(result.imaginary, -result.real)

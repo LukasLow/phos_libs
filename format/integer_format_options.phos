@@ -1,0 +1,12 @@
+# All output uses signed magnitude, including non-decimal bases.
+type IntegerBase one:
+    Binary
+    Octal
+    Decimal
+    HexLower
+    HexUpper
+
+type IntegerSign one:
+    NegativeOnly
+    Always
+    Space

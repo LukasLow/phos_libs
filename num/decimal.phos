@@ -1,0 +1,29 @@
+import .digits
+
+type Decimal all:
+    value digits:Digits
+
+def parse_dec(text Str) -> Result[Decimal, Str]:
+    value := digits:parse_digits(text, true, true)?
+    return Decimal(value!take)
+
+def Decimal.text(self) -> Str:
+    return self.value.text()
+
+def Decimal.equals(self, other Decimal) -> Bool:
+    return self.value.compare(other.value) == 0
+
+def Decimal.less(self, other Decimal) -> Bool:
+    return self.value.compare(other.value) < 0
+
+def Decimal.greater(self, other Decimal) -> Bool:
+    return self.value.compare(other.value) > 0
+
+def Decimal.add(self, other Decimal) -> Decimal:
+    return Decimal(self.value.add(other.value))
+
+def Decimal.subtract(self, other Decimal) -> Decimal:
+    return Decimal(self.value.add(other.value.negate()))
+
+def Decimal.multiply(self, other Decimal) -> Decimal:
+    return Decimal(self.value.multiply(other.value))

@@ -1,0 +1,19 @@
+from .limit import Limit
+from .deadline_err import DeadlineErr
+from .at import at
+from .expired_at import expired_at
+
+# Keep the parent on ties. Compare directly even if the distance exceeds I64.
+def min(parent Limit, child Limit) -> Result[Limit, DeadlineErr]:
+    match parent:
+        Limit.Unlimited:
+            match child:
+                Limit.Unlimited: return Limit.Unlimited
+                Limit.Finite(inner): return Limit.Finite(at(inner.expires_at))
+        Limit.Finite(outer):
+            match child:
+                Limit.Unlimited: return Limit.Finite(at(outer.expires_at))
+                Limit.Finite(inner):
+                    if expired_at(outer, inner.expires_at)?:
+                        return Limit.Finite(at(outer.expires_at))
+                    return Limit.Finite(at(inner.expires_at))

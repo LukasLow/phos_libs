@@ -1,0 +1,43 @@
+from .epoch import Epoch
+from .datetime_err import DateTimeErr
+from .make_time import valid_nanosecond
+
+type Precision one:
+    Seconds
+    Milliseconds
+    Microseconds
+    Nanoseconds
+
+def units_per_second(unit Precision) -> I64:
+    return match unit:
+        Precision.Seconds: 1
+        Precision.Milliseconds: 1000
+        Precision.Microseconds: 1000000
+        Precision.Nanoseconds: 1000000000
+
+# Epoch is wider than the supported civil calendar. Normalize by floor.
+def from_unix(count I64, unit Precision) -> Epoch:
+    scale := units_per_second(unit)
+    whole := count // scale
+    fraction := count % scale
+    if fraction < 0:
+        whole -= 1
+        fraction += scale
+    return Epoch(whole, fraction * (1000000000 // scale))
+
+def to_unix(stamp Epoch, unit Precision) -> Result[I64, DateTimeErr]:
+    if not valid_nanosecond(stamp.nanosecond):
+        return Err(DateTimeErr.InvalidTime)
+    scale := units_per_second(unit)
+    fraction := stamp.nanosecond // (1000000000 // scale)
+    high I64 := 9223372036854775807
+    low I64 := -9223372036854775807 - 1
+    if stamp.seconds >= 0:
+        if stamp.seconds > (high - fraction) // scale:
+            return Err(DateTimeErr.OutOfRange)
+        return stamp.seconds * scale + fraction
+    # Anchor at the following second so the product also fits at MIN.
+    back := scale - fraction
+    if stamp.seconds + 1 < (low + back) // scale:
+        return Err(DateTimeErr.OutOfRange)
+    return (stamp.seconds + 1) * scale - back

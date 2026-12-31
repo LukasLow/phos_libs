@@ -1,0 +1,2 @@
+def sqrt2() -> Float:
+    return 1.4142135623730951

@@ -1,0 +1,7 @@
+type ParseErr one:
+    InvalidSyntax
+    UnknownUnit
+    DuplicateUnit
+    Overflow
+    Precision
+    TooLong

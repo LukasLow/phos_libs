@@ -1,0 +1,8 @@
+# Natural ordering needs neither a comparator callback nor a stable buffer.
+def sort[Item Ord](items List[Item]!mut):
+    items.sort_unstable()
+
+test "Natürliche Reihenfolge verschiebt auch Strings":
+    values := ["z", "aa", "a", "z", "aa"]
+    sort(values!mut)
+    assert values == ["a", "aa", "aa", "z", "z"]

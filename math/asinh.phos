@@ -1,0 +1,32 @@
+from .fma import fma
+from .log import log
+from .log_scaled import log_scaled
+from .sqrt import sqrt
+
+def asinh(value Float) -> Result[Float, Str]:
+    if value >= -0.000000000931322574615478515625 and value <= 0.000000000931322574615478515625:
+        return value
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    result := 0.0
+    if magnitude > 100000000.0:
+        logarithm := log(magnitude)?
+        result = logarithm + 0.6931471805599453
+    else:
+        square := magnitude * magnitude
+        radicand := 1.0 + square
+        lost := (1.0 - radicand) + square
+        if square > 1.0:
+            lost = (square - radicand) + 1.0
+        lost += fma(magnitude, magnitude, -square)
+        root := sqrt(radicand)?
+        root_low := (fma(-root, root, radicand) + lost) / (2.0 * root)
+        argument := root + magnitude
+        residual := ((root - argument) + magnitude) + root_low
+        result = log_scaled(argument, false, 0, residual / argument)?
+    if value < 0.0:
+        return -result
+    return result

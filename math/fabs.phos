@@ -1,0 +1,6 @@
+def fabs(value Float) -> Float:
+    if value == 0.0:
+        return 0.0
+    if value < 0.0:
+        return -value
+    return value

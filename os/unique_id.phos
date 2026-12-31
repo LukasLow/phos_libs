@@ -1,0 +1,12 @@
+from .os_err import OsErr
+
+# No OS entropy or host identity. Refuse exhaustion instead of reusing an ID.
+def!rs unique_id() -> Result[Int, OsErr]:
+    result := rs() -> Result[Int, OsErr] {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+            id.checked_add(1).filter(|next| i64::try_from(*next).is_ok())
+        }).map(|id| id as i64).map_err(|_| OsErr::Unavailable)
+    }
+    return result?

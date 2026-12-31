@@ -1,0 +1,8 @@
+def nanoseconds_to_seconds_u64(nanoseconds U64) -> U64:
+    scale U64 := 1000000000
+    return nanoseconds // scale
+
+test "Ganze vorzeichenlose Sekunden":
+    assert nanoseconds_to_seconds_u64(999999999) == 0
+    assert nanoseconds_to_seconds_u64(1999999999) == 1
+    assert nanoseconds_to_seconds_u64(18446744073709551615) == 18446744073

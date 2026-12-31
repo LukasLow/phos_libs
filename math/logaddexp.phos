@@ -1,0 +1,17 @@
+from .exp import exp
+from .log1p import log1p
+
+def logaddexp(left Float, right Float) -> Result[Float, Str]:
+    if left - left != 0.0 or right - right != 0.0:
+        return Err("Endliche Zahlen erforderlich")
+    upper := left
+    lower := right
+    if left < right:
+        upper = right
+        lower = left
+    distance := lower - upper
+    if distance < -746.0:
+        return upper
+    weight := exp(distance)?
+    tail := log1p(weight)?
+    return upper + tail

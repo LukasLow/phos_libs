@@ -1,0 +1,29 @@
+from .env_err import EnvErr
+
+# Read one named variable without enumerating or changing the environment.
+def!rs get_env(name Str) -> Result[Str?, EnvErr]:
+    if name == "":
+        return Err(EnvErr.InvalidName)
+    # One borrowed scan avoids a Core call per byte on the hot lookup path.
+    valid := rs(name) -> Bool { !name.as_bytes().iter().any(|byte| matches!(*byte, b'=' | 0)) }
+    if not valid:
+        return Err(EnvErr.InvalidName)
+    result := rs(name) -> Result[Str?, EnvErr] {
+        match std::env::var(name) {
+            Ok(value) => Ok(Some(value)),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(EnvErr::InvalidUnicode),
+        }
+    }
+    return result?
+
+def name_status(name Str) -> Result[Int, EnvErr]:
+    _value := get_env(name)?
+    return 0
+
+test "Reject invalid variable names":
+    for name in ["", "a=b", "="]:
+        status := name_status(name) || match err:
+            EnvErr.InvalidName: 1
+            EnvErr.InvalidUnicode: 2
+        assert status == 1

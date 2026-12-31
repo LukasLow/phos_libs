@@ -1,0 +1,32 @@
+def pow_int(base Int, exponent Int) -> Result[Int, Str]:
+    if exponent < 0:
+        return Err("Negativer Exponent")
+    if exponent == 0 or base == 1:
+        return 1
+    if base == 0:
+        return 0
+    if base == -1:
+        if exponent % 2 == 0:
+            return 1
+        return -1
+    lowest := -9223372036854775807 - 1
+    if base == lowest:
+        if exponent == 1:
+            return base
+        return Err("Potenz außerhalb von Int")
+    factor := base
+    if factor < 0:
+        factor = -factor
+    # Negativ rechnen, damit die kleinste Int-Zahl darstellbar bleibt.
+    result := -1
+    remaining := exponent
+    while remaining > 0:
+        if result < lowest // factor:
+            return Err("Potenz außerhalb von Int")
+        result *= factor
+        remaining -= 1
+    if base < 0 and exponent % 2 == 1:
+        return result
+    if result == lowest:
+        return Err("Potenz außerhalb von Int")
+    return -result

@@ -1,0 +1,2 @@
+def!rs contains(text Str, needle Str) -> Bool:
+    return rs(text, needle) -> Bool { text.contains(needle.as_str()) }

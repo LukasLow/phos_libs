@@ -1,0 +1,62 @@
+from .bessel import bessel
+
+def jn(order Int, value Float) -> Result[Float, Str]:
+    if order < -10000 or order > 10000:
+        return Err("Ordnung außerhalb von −10000 bis 10000")
+    count := order
+    sign := 1.0
+    if count < 0:
+        count = -count
+        if count % 2 == 1:
+            sign = -1.0
+    argument := value
+    if value < 0.0:
+        argument = -value
+        if count % 2 == 1:
+            sign = -sign
+    if argument == 0.0 and count > 0:
+        return 0.0
+    previous := bessel(argument, false, false)?
+    if count == 0:
+        return sign * previous
+    current := bessel(argument, true, false)?
+    if count == 1:
+        return sign * current
+    degree := count / 1
+    if degree > argument:
+        # Millers Rückwärtsrekursion, normalisiert mit J0 oder J1.
+        # Hier fällt die Korrektur der Potenzreihe unter die Float-Präzision.
+        if argument < 0.00000001:
+            result := 1.0
+            divisor := 1.0
+            while divisor <= degree and result != 0.0:
+                result *= argument / (2.0 * divisor)
+                divisor += 1.0
+            return sign * result
+        upper := 0.0
+        lower := 1.0
+        wanted := 0.0
+        level := degree + 256.0
+        while level > 0.0:
+            if lower > 10000000000000000.0 or lower < -10000000000000000.0:
+                upper /= lower
+                wanted /= lower
+                lower = 1.0
+            if level == degree:
+                wanted = lower
+            next := 2.0 * level / argument * lower - upper
+            upper = lower
+            lower = next
+            level -= 1.0
+        if lower * lower > upper * upper:
+            return sign * (wanted / lower) * previous
+        return sign * (wanted / upper) * current
+    index := 1.0
+    while index < degree:
+        next_term := 2.0 * index / argument * current - previous
+        if next_term - next_term != 0.0:
+            return Err("Besselfunktion außerhalb von Float")
+        previous = current
+        current = next_term
+        index += 1.0
+    return sign * current

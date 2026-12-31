@@ -1,0 +1,12 @@
+# No variant carries argument, environment or path content.
+type ProcessSpecErr one:
+    UnsupportedPlatform
+    InvalidProgram
+    UnsupportedExecutable
+    InvalidWorkingDirectory
+    InvalidArgument
+    InvalidEnvironmentName
+    InvalidEnvironmentValue
+    UnsupportedEnvironmentName
+    DuplicateEnvironmentName
+    InvalidOutputLimit

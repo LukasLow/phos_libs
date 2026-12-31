@@ -1,0 +1,10 @@
+def!rs reserved_bytes(capacity Int) -> Result[List[U8], Str]:
+    if capacity < 0 or capacity > 1152921504606846975:
+        return Err("Ungültige Bytekapazität")
+    result := rs(capacity) -> Result[List[U8], Str] {
+        let mut bytes = Vec::new();
+        usize::try_from(capacity).map_err(|err| err.to_string())
+            .and_then(|size| bytes.try_reserve_exact(size).map_err(|err| err.to_string()))
+            .map(|_| bytes)
+    }
+    return result?

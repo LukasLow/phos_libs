@@ -1,0 +1,47 @@
+from .generator import Generator
+from .random_err import RandomErr
+from .sample_indices import SampleMode, sample_indices
+
+# Own only the explicitly cloned selected values. The relative index
+# stream is exactly the existing bounded sample_indices operation.
+def sample_values[Item Clone](generator Generator!mut, items Slice[Item], count Int, mode SampleMode) -> Result[List[Item], RandomErr]:
+    size := len(items)
+    distinct := match mode:
+        SampleMode.WithReplacement: false
+        SampleMode.WithoutReplacement: true
+    if count < 0 or count > 4096 or (count > 0 and size == 0) or (distinct and count > size):
+        return Err(RandomErr.InvalidRange)
+    indices List[Int] := []
+    for _index in 0..count:
+        indices.append(0)
+    _ := sample_indices(generator!mut, items, indices!mut, mode)?
+    result List[Item] := []
+    for position in indices:
+        if position in 0..len(items):
+            result.append(items[position]!copy)
+        else:
+            # Unreachable from a successful sample_indices call.
+            return Err(RandomErr.InvalidRange)
+    return result
+
+test "Invalid and empty value samples do not advance the generator":
+    generator := Generator(42)
+    values := ["red", "red", "blue"]
+    for count in [-1, 4097, 4]:
+        invalid := sample_values(generator!mut, values, count, SampleMode.WithoutReplacement)
+        match invalid!take:
+            Ok(_values):
+                assert false
+            Err(error):
+                assert error == RandomErr.InvalidRange
+        assert generator.state == 42
+    empty_source := sample_values(generator!mut, values[0..0], 1, SampleMode.WithReplacement)
+    match empty_source!take:
+        Ok(_values):
+            assert false
+        Err(error):
+            assert error == RandomErr.InvalidRange
+    empty := sample_values(generator!mut, values[0..0], 0, SampleMode.WithReplacement) || ["unexpected"]
+    assert len(empty) == 0
+    assert generator.state == 42
+    assert values == ["red", "red", "blue"]

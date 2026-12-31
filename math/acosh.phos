@@ -1,0 +1,22 @@
+from .log import log
+from .log1p import log1p
+from .sqrt import sqrt
+
+def acosh(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    magnitude := value
+    if value < 0.0:
+        magnitude = -value
+    if value < 1.0:
+        return Err("Wert muss mindestens eins sein")
+    result := 0.0
+    if magnitude > 100000000.0:
+        logarithm := log(magnitude)?
+        result = logarithm + 0.6931471805599453
+    else:
+        root := sqrt((magnitude - 1.0) * (magnitude + 1.0))?
+        result = log1p((magnitude - 1.0) + root)?
+    if value < 0.0:
+        return -result
+    return result

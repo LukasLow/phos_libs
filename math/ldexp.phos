@@ -1,0 +1,28 @@
+def ldexp(value Float, exponent Int) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value == 0.0:
+        return value
+    if exponent > 2100:
+        return Err("Exponent zu groß")
+    if exponent < -2100:
+        return value * 0.0
+    power := exponent
+    result := value
+    while power > 0:
+        result *= 2.0
+        power -= 1
+    # Nur die letzte Multiplikation darf in den subnormalen Bereich runden.
+    while power < -1022:
+        if result < 0.5 and result > -0.5 and power < -1075:
+            return value * 0.0
+        result *= 0.5
+        power += 1
+    scale := 1.0
+    while power < 0:
+        scale *= 0.5
+        power += 1
+    result *= scale
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

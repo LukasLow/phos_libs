@@ -1,0 +1,165 @@
+from .random_err import RandomErr
+
+# SplitMix64 for deterministic simulation, not cryptographic use.
+# Algorithm reference: Sebastiano Vigna (2015), https://prng.di.unimi.it/splitmix.c
+# (public-domain reference; independently implemented with checked Phos arithmetic).
+type Generator all:
+    state U64
+
+def seeded(seed U64) -> Generator:
+    return Generator(seed)
+
+# Phos integer arithmetic is checked. Split the operations into 32-bit
+# limbs so modulo-2^64 arithmetic is explicit and never overflows.
+def word(high U64, low U64) -> U64:
+    return (high << 32) | low
+
+def add_mod64(left U64, right U64) -> U64:
+    mask U64 := 4294967295
+    low := (left & mask) + (right & mask)
+    high := (left >> 32) + (right >> 32) + (low >> 32)
+    return word(high & mask, low & mask)
+
+def mul_mod64(left U64, right U64) -> U64:
+    mask U64 := 4294967295
+    left_low := left & mask
+    right_low := right & mask
+    low := left_low * right_low
+    high := (low >> 32) + ((left_low * (right >> 32)) & mask) + (((left >> 32) * right_low) & mask)
+    return word(high & mask, low & mask)
+
+def Generator.next_u64(self!mut) -> U64:
+    # Constants assembled from documented high and low 32-bit words.
+    self.state = add_mod64(self.state, word(2654435769, 2135587861))
+    value := self.state
+    value = mul_mod64(value ^ (value >> 30), word(3210233709, 484763065))
+    value = mul_mod64(value ^ (value >> 27), word(2496678331, 321982955))
+    return value ^ (value >> 31)
+
+# Derived-stream v1. The underlying SplitMix64 sequence is unchanged.
+def stream_version() -> Str:
+    return "splitmix64-v1"
+
+def Generator.restart(self!mut, seed U64):
+    self.state = seed
+
+def Generator.next_bool(self!mut) -> Bool:
+    sample := self.next_u64()
+    return (sample >> 63) != 0
+
+# Exactly convert the lowest 63 bits without a narrowing native cast.
+def low_int(value U64) -> I64:
+    result I64 := 0
+    for bit in 0..63:
+        result = result * 2
+        if ((value >> (62 - bit)) & 1) != 0:
+            result = result + 1
+    return result
+
+def Generator.next_int(self!mut) -> Int:
+    sample := self.next_u64()
+    magnitude := low_int(sample)
+    if (sample >> 63) != 0:
+        return (-9223372036854775807 - 1) + magnitude
+    return magnitude
+
+# Upper 53 bits fit exactly in F64; denominator is an exact power of two.
+def Generator.next_f64(self!mut) -> F64:
+    sample := self.next_u64()
+    return (sample >> 11) / 9007199254740992
+
+# The rejected prefix has 2^64 mod bound elements. The accepted suffix
+# contains equally many representatives of every residue. No wrapping add
+# or zero divisor occurs even for MAX; bound=1 consumes one raw word.
+def Generator.below(self!mut, bound U64) -> Result[U64, RandomErr]:
+    if bound == 0:
+        return Err(RandomErr.InvalidRange)
+    highest U64 := 18446744073709551615
+    threshold := ((highest - bound) + 1) % bound
+    sample := self.next_u64()
+    while sample < threshold:
+        sample = self.next_u64()
+    return sample % bound
+
+def Generator.range_u64(self!mut, first U64, end U64) -> Result[U64, RandomErr]:
+    if first >= end:
+        return Err(RandomErr.InvalidRange)
+    offset := self.below(end - first)?
+    return first + offset
+
+def Generator.range_u64_inclusive(self!mut, first U64, last U64) -> Result[U64, RandomErr]:
+    if first > last:
+        return Err(RandomErr.InvalidRange)
+    highest U64 := 18446744073709551615
+    width := last - first
+    if width == highest:
+        return self.next_u64()
+    offset := self.below(width + 1)?
+    return first + offset
+
+# Monotone mapping I64.MIN..I64.MAX -> U64.MIN..U64.MAX. Convert the
+# magnitude only when it is nonnegative, so signed extrema cannot overflow.
+def signed_key(value I64) -> U64:
+    magnitude := value
+    if value < 0:
+        magnitude = value - (-9223372036854775807 - 1)
+    result U64 := 0
+    if value >= 0:
+        result = 1
+    for bit in 0..63:
+        result = result << 1
+        if ((magnitude >> (62 - bit)) & 1) != 0:
+            result = result | 1
+    return result
+
+def key_int(key U64) -> I64:
+    magnitude := low_int(key)
+    if (key >> 63) == 0:
+        return (-9223372036854775807 - 1) + magnitude
+    return magnitude
+
+def Generator.range_int(self!mut, first Int, end Int) -> Result[Int, RandomErr]:
+    if first >= end:
+        return Err(RandomErr.InvalidRange)
+    key := self.range_u64(signed_key(first), signed_key(end))?
+    return key_int(key)
+
+def Generator.range_int_inclusive(self!mut, first Int, last Int) -> Result[Int, RandomErr]:
+    if first > last:
+        return Err(RandomErr.InvalidRange)
+    key := self.range_u64_inclusive(signed_key(first), signed_key(last))?
+    return key_int(key)
+
+# A bounded octet is reconstructed without implicit narrowing.
+def low_byte(value U64) -> U8:
+    result U8 := 0
+    for bit in 0..8:
+        result = result * 2
+        if ((value >> (7 - bit)) & 1) != 0:
+            result = result + 1
+    return result
+
+# Fill existing storage, least-significant octet first. Each call consumes
+# ceil(len/8) words; unused octets from the final word are discarded.
+def Generator.fill_bytes(self!mut, output List[U8]!mut):
+    offset := 0
+    while offset < len(output):
+        sample := self.next_u64()
+        for _octet in 0..8:
+            if offset in 0..len(output):
+                output[offset] = low_byte(sample)
+                offset = offset + 1
+                sample = sample >> 8
+
+test "Modulo arithmetic wraps without overflow":
+    max_value := word(4294967295, 4294967295)
+    assert add_mod64(max_value, 1) == 0
+    assert mul_mod64(max_value, max_value) == 1
+
+test "Independent seeded state":
+    first_generator := seeded(0)
+    second_generator := seeded(0)
+    first := first_generator.next_u64()
+    second := first_generator.next_u64()
+    assert first == second_generator.next_u64()
+    assert second == second_generator.next_u64()

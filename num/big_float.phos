@@ -1,0 +1,37 @@
+import .digits
+
+type BigFloat all:
+    value digits:Digits
+    precision Int
+
+def parse_float(text Str, precision Int) -> Result[BigFloat, Str]:
+    if precision < 1:
+        return Err("Mindestens eine signifikante Stelle erforderlich")
+    value := digits:parse_digits(text, true, true)?
+    return BigFloat(value.rounded(precision), precision)
+
+def BigFloat.text(self) -> Str:
+    return self.value.text()
+
+def BigFloat.places(self, other BigFloat) -> Int:
+    if self.precision > other.precision:
+        return self.precision
+    return other.precision
+
+def BigFloat.equals(self, other BigFloat) -> Bool:
+    return self.value.compare(other.value) == 0
+
+def BigFloat.less(self, other BigFloat) -> Bool:
+    return self.value.compare(other.value) < 0
+
+def BigFloat.greater(self, other BigFloat) -> Bool:
+    return self.value.compare(other.value) > 0
+
+def BigFloat.add(self, other BigFloat) -> BigFloat:
+    return BigFloat(self.value.add(other.value).rounded(self.places(other)), self.places(other))
+
+def BigFloat.subtract(self, other BigFloat) -> BigFloat:
+    return BigFloat(self.value.add(other.value.negate()).rounded(self.places(other)), self.places(other))
+
+def BigFloat.multiply(self, other BigFloat) -> BigFloat:
+    return BigFloat(self.value.multiply(other.value).rounded(self.places(other)), self.places(other))

@@ -1,0 +1,14 @@
+def is_sorted_by[Item](items Slice[Item], less def(Item, Item) -> Bool) -> Bool:
+    for position in 1..len(items):
+        if before(items, position, position - 1, less):
+            return false
+    return true
+
+def ascending[Item Ord](left Item, right Item) -> Bool:
+    return left < right
+
+def before[Item](items Slice[Item], left Int, right Int, less def(Item, Item) -> Bool) -> Bool:
+    if left in 0..len(items):
+        if right in 0..len(items):
+            return less(items[left]!read, items[right]!read)
+    return false

@@ -1,0 +1,26 @@
+from .duration import Duration
+from .arithmetic_err import ArithmeticErr
+
+def checked_mul(value Duration, factor I64) -> Result[Duration, ArithmeticErr]:
+    lhs := value.nanoseconds
+    highest I64 := 9223372036854775807
+    lowest I64 := -9223372036854775807 - 1
+    if lhs == 0 or factor == 0:
+        return Duration(0)
+    # Every denominator in the bound division is nonzero and the
+    # numerator MIN is divided only by a positive value.
+    if lhs > 0:
+        if factor > 0:
+            if lhs > highest // factor:
+                return Err(ArithmeticErr.Overflow)
+        else:
+            if factor < lowest // lhs:
+                return Err(ArithmeticErr.Overflow)
+    else:
+        if factor > 0:
+            if lhs < lowest // factor:
+                return Err(ArithmeticErr.Overflow)
+        else:
+            if lhs < highest // factor:
+                return Err(ArithmeticErr.Overflow)
+    return Duration(lhs * factor)

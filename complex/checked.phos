@@ -1,0 +1,8 @@
+from .finite import finite
+from .number import Complex
+
+def checked(real Float, imaginary Float) -> Result[Complex, Str]:
+    value := Complex(real, imaginary)
+    if not finite(value):
+        return Err("Endliche Komponenten erforderlich")
+    return value

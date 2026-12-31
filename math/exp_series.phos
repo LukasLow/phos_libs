@@ -1,0 +1,27 @@
+from .fma import fma
+
+type ExpParts all:
+    high Float
+    low Float
+
+def exp_series(remaining Float, residue Float) -> Result[ExpParts, Str]:
+    if remaining - remaining != 0.0 or remaining < -0.7 or remaining > 0.7:
+        return Err("Argument nicht reduziert")
+    if residue - residue != 0.0 or residue < -0.000000000000001 or residue > 0.000000000000001:
+        return Err("Ungültiger Rundungsrest")
+    term := remaining
+    term_low := residue
+    total := term
+    low := term_low
+    divisor := 2.0
+    for _step in 0..21:
+        product := term * remaining
+        product_low := fma(term, remaining, -product)
+        product_low += term * residue + term_low * remaining
+        term = product / divisor
+        term_low = (fma(-term, divisor, product) + product_low) / divisor
+        updated := total + term
+        low += ((total - updated) + term) + term_low
+        total = updated
+        divisor += 1.0
+    return ExpParts(total, low)

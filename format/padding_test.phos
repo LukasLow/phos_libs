@@ -1,0 +1,11 @@
+import .module as format
+
+test "Mindestbreite ohne Abschneiden":
+    padded := format:pad_left("é", 4) || ""
+    assert padded == "  é"
+    unchanged := format:pad_left("abc", 1) || ""
+    assert unchanged == "abc"
+
+test "Skalarwerte statt UTF-8-Bytes":
+    padded := format:pad_right("ä😀", 3) || ""
+    assert padded == "ä😀 "

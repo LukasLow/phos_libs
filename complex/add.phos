@@ -1,0 +1,5 @@
+from .number import Complex
+from .checked import checked
+
+def add(left Complex, right Complex) -> Result[Complex, Str]:
+    return checked(left.real + right.real, left.imaginary + right.imaginary)?

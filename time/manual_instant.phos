@@ -1,0 +1,8 @@
+from .instant import Instant
+from .instant_err import InstantErr
+
+# Deterministic fixtures only. Reject the reserved live clock label.
+def manual_instant(clock_id U64, nanoseconds I64) -> Result[Instant, InstantErr]:
+    if clock_id == 0:
+        return Err(InstantErr.DifferentClock)
+    return Instant(nanoseconds, clock_id)

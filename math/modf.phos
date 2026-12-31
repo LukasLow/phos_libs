@@ -1,0 +1,14 @@
+from .trunc import trunc
+
+type FractionParts all:
+    whole Float
+    fraction Float
+
+def modf(value Float) -> Result[FractionParts, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    whole := trunc(value)
+    fraction := value - whole
+    if fraction == 0.0:
+        fraction = value * 0.0
+    return FractionParts(whole, fraction)

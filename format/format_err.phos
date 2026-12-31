@@ -1,0 +1,4 @@
+type FormatErr one:
+    NegativeWidth(width Int)
+    OutputTooLarge(width Int)
+    AllocationFailed(width Int)

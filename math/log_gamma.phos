@@ -1,0 +1,29 @@
+from .log import log
+
+def log_gamma(value Float) -> Result[Float, Str]:
+    if value - value != 0.0:
+        return Err("Endliche Zahl erforderlich")
+    if value <= 0.0:
+        return Err("Positive Zahl erforderlich")
+    if value == 1.0 or value == 2.0:
+        return 0.0
+    # Rekurrenz bis 12, dann Stirling-Reihe in ungeraden Kehrwertpotenzen.
+    shifted := value
+    offset := 0.0
+    while shifted < 12.0:
+        step := log(shifted)?
+        offset -= step
+        shifted += 1.0
+    inverse := 1.0 / shifted
+    square := inverse * inverse
+    series := -0.0019175269175269176
+    series = 0.0008417508417508417 + square * series
+    series = -0.0005952380952380953 + square * series
+    series = 0.0007936507936507937 + square * series
+    series = -0.002777777777777778 + square * series
+    series = 0.08333333333333333 + square * series
+    logarithm := log(shifted)?
+    result := (shifted - 0.5) * logarithm - shifted + 0.9189385332046727 + inverse * series + offset
+    if result - result != 0.0:
+        return Err("Ergebnis außerhalb von Float")
+    return result

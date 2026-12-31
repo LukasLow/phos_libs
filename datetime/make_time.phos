@@ -1,0 +1,10 @@
+from .time_of_day import TimeOfDay
+from .datetime_err import DateTimeErr
+
+def valid_nanosecond(nanosecond I64) -> Bool:
+    return nanosecond >= 0 and nanosecond < 1000000000
+
+def make_time(hour I64, minute I64, second I64, nanosecond I64) -> Result[TimeOfDay, DateTimeErr]:
+    if hour < 0 or hour > 23 or minute < 0 or minute > 59 or second < 0 or second > 59 or not valid_nanosecond(nanosecond):
+        return Err(DateTimeErr.InvalidTime)
+    return TimeOfDay(hour, minute, second, nanosecond)

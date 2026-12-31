@@ -1,0 +1,64 @@
+import "list"
+from .heap_sort import heap_by, swap
+from .is_sorted_by import before, is_sorted_by
+
+# Keep the pivot in the final slot until the equal band is complete.
+def partition_sort[Item](items Slice[Item]!mut, depth Int, less def(Item, Item) -> Bool):
+    if len(items) < 2:
+        return
+    if depth == 0:
+        heap_by(items!mut, less)
+        return
+    size := len(items)
+    if size <= 12:
+        for index in 1..size:
+            cursor Int := index
+            while cursor > 0 and before(items, cursor, cursor - 1, less):
+                swap(items!mut, cursor, cursor - 1)
+                cursor -= 1
+        return
+    pivot := size - 1
+    swap(items!mut, size // 2, pivot)
+    lower := 0
+    scan := 0
+    upper := pivot
+    while scan < upper:
+        if before(items, scan, pivot, less):
+            swap(items!mut, lower, scan)
+            lower += 1
+            scan += 1
+        elseif before(items, pivot, scan, less):
+            upper -= 1
+            swap(items!mut, upper, scan)
+        else:
+            scan += 1
+    swap(items!mut, upper, pivot)
+    partition_sort(items[0..lower]!mut, depth - 1, less)
+    partition_sort(items[upper + 1..size]!mut, depth - 1, less)
+
+def nonincreasing[Item](items Slice[Item], less def(Item, Item) -> Bool) -> Bool:
+    for position in 1..len(items):
+        if before(items, position - 1, position, less):
+            return false
+    return true
+
+def sort_by[Item](items List[Item]!mut, less def(Item, Item) -> Bool):
+    if is_sorted_by(items, less):
+        return
+    if nonincreasing(items, less):
+        list:reverse(items!mut)
+        return
+    size := len(items)
+    depth := 0
+    while size > 1:
+        size = size // 2
+        depth += 2
+    partition_sort(items!mut, depth, less)
+
+def greater(left Int!read, right Int!read) -> Bool:
+    return left > right
+
+test "Heap übernimmt beim Tiefenlimit auch den Vergleicher":
+    values := [0, 3, 1, 2, 1, 4]
+    partition_sort(values!mut, 0, greater)
+    assert values == [4, 3, 2, 1, 1, 0]

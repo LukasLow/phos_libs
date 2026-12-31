@@ -1,0 +1,34 @@
+type Length unit F64:
+    base M "m"
+    Km := 1000 M "km"
+    Cm := 1/100 M "cm"
+    Mm := 1/1000 M "mm"
+
+type Time unit F64:
+    base Sec "s"
+    Ms := 1/1000 Sec "ms"
+    Min := 60 Sec "min"
+    Hr := 3600 Sec "h"
+
+type Mass unit F64:
+    base Kg "kg"
+    G := 1/1000 Kg "g"
+
+type Speed unit Length / Time:
+    base Mps "m/s"
+    Kph := 5/18 Mps "km/h"
+
+type Accel unit Speed / Time:
+    base Mps2 "m/s²"
+
+type Area unit Length * Length:
+    base M2 "m²"
+
+type Force unit Mass * Accel:
+    base N "N"
+
+type Energy unit Force * Length:
+    base J "J"
+
+type Power unit Energy / Time:
+    base W "W"

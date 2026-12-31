@@ -1,0 +1,23 @@
+from .duration_err import DurationErr
+
+def seconds_to_nanoseconds(seconds I64) -> Result[I64, DurationErr]:
+    scale I64 := 1000000000
+    highest I64 := 9223372036854775807
+    lowest I64 := -9223372036854775807 - 1
+    if seconds > highest // scale or seconds < lowest // scale:
+        return Err(DurationErr.Overflow)
+    return seconds * scale
+
+test "Vorzeichen und Grenzen":
+    value_1 := seconds_to_nanoseconds(0) || -1
+    assert value_1 == 0
+    value_2 := seconds_to_nanoseconds(-1) || 0
+    assert value_2 == -1000000000
+    value_3 := seconds_to_nanoseconds(9223372036) || 0
+    assert value_3 == 9223372036000000000
+    value_4 := seconds_to_nanoseconds(-9223372036) || 0
+    assert value_4 == -9223372036000000000
+    value_5 := seconds_to_nanoseconds(9223372037) || -1
+    assert value_5 == -1
+    value_6 := seconds_to_nanoseconds(-9223372037) || -1
+    assert value_6 == -1
