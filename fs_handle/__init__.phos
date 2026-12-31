@@ -117,6 +117,23 @@ api module:
             Die Prüfung und Löschung sind getrennte Betriebssystemaufrufe
             für vertrauenswürdige lokale Pfade und stabile Verzeichnisse,
             keine Garantie gegen konkurrierenden böswilligen Austausch.
+
+            rename_replace benennt eine reguläre Datei ausdrücklich um
+            und darf eine vorhandene reguläre Zieldatei ersetzen.
+            Beobachtete finale Symlinks, Verzeichnisse und Spezialdateien
+            werden an beiden Pfaden abgelehnt. Ein nicht vorhandenes
+            Ziel ist zulässig; eine fehlende Quelle ergibt NotFound.
+            Gleiche Pfade oder zwei Namen derselben Datei werden nach
+            der regulären Prüfung an die OS-Umbenennung weitergegeben;
+            deren Behandlung hängt vom Betriebssystem ab.
+            Eine Umbenennung über Dateisystemgrenzen kann scheitern.
+            Fehler des Betriebssystems bleiben typisiert; kein
+            automatisches Kopieren oder Löschen bei Fehlern. Keine
+            plattformübergreifende Atomaritäts- oder Absturzfestigkeits-
+            zusage. Pfadprüfungen und Umbenennung sind getrennte
+            Betriebssystemaufrufe, nur für vertrauenswürdige lokale
+            Pfade und stabile Verzeichnisse, keine Eingrenzungs- oder
+            Schutzgarantie gegen gleichzeitigen Pfadtausch.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -140,3 +157,4 @@ from .same_contents import same_contents
 from .read_link import read_link
 from .copy_new import copy_new, copy_with_times_new
 from .remove import remove
+from .rename_replace import rename_replace

@@ -1,0 +1,11 @@
+from .handle import FileErr, check_regular
+
+# Explicit replacement: the operating system may overwrite an existing
+# regular destination. Parent paths must remain trusted and stable.
+def!rs rename_replace(source Str, destination Str) -> Result[None, FileErr]:
+    check_regular(source, false)?
+    check_regular(destination, true)?
+    result := rs(source, destination) -> Result[None, FileErr] {
+        Ok(std::fs::rename(source, destination)?)
+    }
+    return result?
