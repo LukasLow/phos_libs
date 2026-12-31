@@ -1,0 +1,103 @@
+import "fs_handle" as files
+from "fs_handle" import File, FileErr
+from "io_stream" import IoErr, ReadOutcome
+from .state import storage
+
+type TransferErr one:
+    from FileErr
+    from IoErr
+    InvalidCount
+    NoProgress
+    Cancelled
+
+type Transfer all:
+    data List[U8]
+    offset Int
+    end Int
+    written Int
+    limit Int
+    eof Bool
+    cancelled Bool
+
+def transfer_limit(maximum Int, capacity Int) -> Result[Transfer, FileErr]:
+    if maximum < 0:
+        return Err(FileErr.InvalidInput)
+    data := storage(capacity)?
+    return Transfer(data!take, 0, 0, 0, maximum, false, false)
+
+def cancel_transfer(state Transfer!mut) -> Int:
+    state.cancelled = true
+    return state.written
+
+# Pending bytes exert backpressure. Never consume a byte past the budget.
+def allowance(state Transfer) -> Result[Int, TransferErr]:
+    if state.cancelled:
+        return Err(TransferErr.Cancelled)
+    if state.written < 0 or state.written > state.limit or len(state.data) < 1 or len(state.data) > 1048576:
+        return Err(TransferErr.InvalidCount)
+    remaining := state.limit - state.written
+    if state.offset < 0 or state.offset > state.end or state.end > len(state.data) or state.end - state.offset > remaining:
+        return Err(TransferErr.InvalidCount)
+    if state.eof and state.offset != state.end:
+        return Err(TransferErr.InvalidCount)
+    if state.offset < state.end or state.eof:
+        return 0
+    if remaining < len(state.data):
+        return remaining
+    return len(state.data)
+
+def check_count(count Int, maximum Int) -> Result[None, TransferErr]:
+    if count == 0:
+        return Err(TransferErr.NoProgress)
+    if count < 0 or count > maximum:
+        return Err(TransferErr.InvalidCount)
+    return None
+
+def advance(state Transfer!mut, count Int) -> Result[Bool, TransferErr]:
+    check_count(count, state.end - state.offset)?
+    state.written += count
+    state.offset += count
+    return state.written == state.limit
+
+# One input or output call per step. True means EOF or budget exhausted.
+def transfer_step[Reader, Writer](source Reader!mut, sink Writer!mut, state Transfer!mut) -> Result[Bool, TransferErr]:
+    size := allowance(state)?
+    if size > 0:
+        space Slice[U8] := state.data[0..size]!mut
+        result Result[ReadOutcome, IoErr] := source.read(space!mut)
+        outcome := result?
+        match outcome:
+            ReadOutcome.Eof:
+                state.eof = true
+                return true
+            ReadOutcome.Data(count):
+                check_count(count, size)?
+                state.offset = 0
+                state.end = count
+                return false
+    if state.offset == state.end:
+        return true
+    begin := state.offset
+    end := state.end
+    pending Slice[U8] := state.data[begin..end]
+    result Result[Int, IoErr] := sink.write(pending)
+    return advance(state!mut, result?)?
+
+# File has free functions and reports EOF as zero. Preserve native FileErr.
+def transfer_files(source File!mut, sink File!mut, state Transfer!mut) -> Result[Bool, TransferErr]:
+    size := allowance(state)?
+    if size > 0:
+        count := files:read(source!mut, state.data[0..size]!mut)?
+        if count == 0:
+            state.eof = true
+            return true
+        check_count(count, size)?
+        state.offset = 0
+        state.end = count
+        return false
+    if state.offset == state.end:
+        return true
+    begin := state.offset
+    end := state.end
+    count := files:write(sink!mut, state.data[begin..end])?
+    return advance(state!mut, count)?
