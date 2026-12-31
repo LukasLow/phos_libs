@@ -114,7 +114,11 @@ def main():
         project.write("main.phos", source);
         let result = project.invoke("run", &["main.phos", "-p", profile]);
         assert!(result.status.success(), "{profile}: {result:?}");
-        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout),
+            expected,
+            "{profile}"
+        );
     }
 }
 
@@ -173,8 +177,102 @@ def main():
         project.write("main.phos", source);
         let result = project.invoke("run", &["main.phos", "-p", profile]);
         assert!(result.status.success(), "{profile}: {result:?}");
-        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout),
+            expected,
+            "{profile}"
+        );
         assert_eq!(std::fs::read(project.0.join("copy")).unwrap(), b"abcde");
         assert_eq!(std::fs::read(project.0.join("data")).unwrap(), b"abcdef");
+    }
+}
+
+#[test]
+fn redirected_child_output_survives_file_writer_failure_and_retry() {
+    use std::{
+        fs,
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+    let source = r#"import "io_file_stream" as stream
+import "fs_handle" as files
+from "fs_handle" import Mode
+from "io_file_stream" import TransferErr
+
+def exercise() -> Result[None, TransferErr]:
+    reader := files:open("stdout", Mode.Read)?
+    blocked := files:open("stdout", Mode.Read)?
+    writer := files:open("copy", Mode.CreateNew)?
+    state := stream:transfer_limit(9223372036854775807, 37)?
+    print(stream:transfer_files(reader!mut, blocked!mut, state!mut))
+    print(stream:transfer_files(reader!mut, blocked!mut, state!mut))
+    print(state.written)
+    print(state.offset)
+    print(state.end)
+    print(files:position(reader)?)
+    print(files:position(blocked)?)
+    done := false
+    for _step in 0..4096:
+        if done:
+            break
+        done = stream:transfer_files(reader!mut, writer!mut, state!mut)?
+    if not done:
+        return Err(TransferErr.NoProgress)
+    print(state.eof)
+    print(state.written)
+    print(files:position(reader)?)
+    print(files:position(writer)?)
+    files:close(reader!take)?
+    files:close(blocked!take)?
+    files:close(writer!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    for profile in ["dev", "prod"] {
+        let project = Project::new("redirected-transfer-retry");
+        let captured = project.0.join("stdout");
+        // A trusted local compiler CLI produces ordinary process stdout,
+        // redirected to a test-owned regular file. No process API is added.
+        let mut child = Command::new(std::env::var_os("PHOS").unwrap())
+            .current_dir(&project.0)
+            .arg("--help")
+            .stdin(Stdio::null())
+            .stdout(fs::File::create_new(&captured).unwrap())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("redirected compiler help did not exit");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert!(status.success(), "{profile}: {status:?}");
+        let bytes = fs::read(&captured).unwrap();
+        let size = bytes.len();
+        // 64 KiB / 37, twice per chunk plus EOF, fits 4096 transfer steps.
+        assert!((38..=65536).contains(&size), "{size}");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert!(result.stderr.is_empty(), "{profile}: {result:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout),
+            format!(
+                "Ok(false)\nErr(FileErr(WrongMode))\n0\n0\n37\n37\n0\ntrue\n{size}\n{size}\n{size}\nOk(())\n"
+            ),
+            "{profile}"
+        );
+        assert_eq!(fs::read(&captured).unwrap(), bytes);
+        assert_eq!(fs::read(project.0.join("copy")).unwrap(), bytes);
     }
 }
