@@ -1,0 +1,164 @@
+from .deflate_matches import length_code, distance_code
+from .deflate_output import BitOutput, EncodeErr, charge, put, reverse_code
+
+type Alphabet all:
+    widths List[Int]
+    codes List[Int]
+    size Int
+
+def zeros(size Int) -> List[Int]:
+    items List[Int] := []
+    for _index in 0..size:
+        items.append(0)
+    return items
+
+def number(items Slice[Int], index Int) -> Int:
+    if index in 0..len(items):
+        return items[index]
+    return 0
+
+# Split contiguous active symbols near half weight. Reserve enough leaves
+# for each child so every code fits in 15 bits, even for skewed inputs.
+def partition(active Slice[Int], weights Slice[Int], widths List[Int]!mut, depth Int, capacity Int):
+    if len(active) == 0:
+        return
+    if len(active) == 1:
+        symbol := active[0]
+        if symbol in 0..len(widths):
+            widths[symbol] = depth
+        return
+    total := 0
+    for index in 0..len(active):
+        total += number(weights, active[index])
+    half := capacity // 2
+    cut := 1
+    left := number(weights, active[0])
+    while cut in 0..len(active) and cut < len(active) - 1 and cut < half:
+        item := number(weights, active[cut])
+        if len(active) - cut <= half and left * 2 + item >= total:
+            break
+        left += item
+        cut += 1
+    partition(active[0..cut], weights, widths!mut, depth + 1, half)
+    partition(active[cut..len(active)], weights, widths!mut, depth + 1, half)
+
+def alphabet(weights Slice[Int], minimum Int) -> Alphabet:
+    widths := zeros(len(weights))
+    active List[Int] := []
+    size := minimum
+    for index in 0..len(weights):
+        if weights[index] > 0:
+            active.append(index)
+            if index >= size:
+                size = index + 1
+    if len(active) == 0:
+        active.append(0)
+    if len(active) == 1:
+        partition(active, weights, widths!mut, 1, 1)
+    else:
+        partition(active, weights, widths!mut, 0, 32768)
+    codes := zeros(len(weights))
+    code := 0
+    for width in 1..16:
+        code *= 2
+        for index in 0..len(widths):
+            if widths[index] == width:
+                if index in 0..len(codes):
+                    codes[index] = reverse_code(code, width)
+                code += 1
+    return Alphabet(widths!take, codes!take, size)
+
+# Complete meta tree: symbols 0..14 have four bits, 15 and 18 five.
+# Long zero runs use symbol 18. Other widths are literal.
+def send_widths(out BitOutput!mut, tree Alphabet) -> Result[None, EncodeErr]:
+    index := 0
+    while index < tree.size:
+        width := number(tree.widths, index)
+        run := 1
+        if width == 0:
+            while run < 138 and index + run < tree.size and number(tree.widths, index + run) == 0:
+                run += 1
+        if run >= 11:
+            put(out!mut, 31, 5)?
+            put(out!mut, run - 11, 7)?
+            index += run
+        else:
+            if width == 15:
+                put(out!mut, 15, 5)?
+            else:
+                put(out!mut, reverse_code(width, 4), 4)?
+            index += 1
+    return None
+
+def dynamic_header(out BitOutput!mut, literals Alphabet, distances Alphabet) -> Result[None, EncodeErr]:
+    put(out!mut, literals.size - 257, 5)?
+    put(out!mut, distances.size - 1, 5)?
+    put(out!mut, 15, 4)?
+    order List[Int] := [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+    for index in 0..len(order):
+        symbol := order[index]
+        if symbol == 16 or symbol == 17:
+            put(out!mut, 0, 3)?
+        elseif symbol == 15 or symbol == 18:
+            put(out!mut, 5, 3)?
+        else:
+            put(out!mut, 4, 3)?
+    send_widths(out!mut, literals)?
+    send_widths(out!mut, distances)?
+    return None
+
+def send_symbol(out BitOutput!mut, tree Alphabet, symbol Int, distance Bool) -> Result[None, EncodeErr]:
+    if tree.size > 0:
+        return put(out!mut, number(tree.codes, symbol), number(tree.widths, symbol))?
+    if distance:
+        return put(out!mut, reverse_code(symbol, 5), 5)?
+    if symbol < 144:
+        return put(out!mut, reverse_code(48 + symbol, 8), 8)?
+    if symbol < 256:
+        return put(out!mut, reverse_code(256 + symbol, 9), 9)?
+    if symbol < 280:
+        return put(out!mut, reverse_code(symbol - 256, 7), 7)?
+    return put(out!mut, reverse_code(symbol - 88, 8), 8)?
+
+def send_tokens(out BitOutput!mut, tokens Slice[Int], dynamic Bool) -> Result[None, EncodeErr]:
+    literals := Alphabet([], [], 0)
+    distances := Alphabet([], [], 0)
+    if dynamic:
+        charge(out!mut, 316 * 32 + len(tokens))?
+        lit := zeros(286)
+        dist := zeros(30)
+        end_code := 256
+        if end_code in 0..len(lit):
+            lit[end_code] = 1
+        for index in 0..len(tokens):
+            symbol := tokens[index]
+            if symbol >= 256:
+                code := distance_code(symbol >> 9)
+                if code in 0..len(dist):
+                    dist[code] += 1
+                symbol = length_code(symbol & 511)
+            if symbol in 0..len(lit):
+                lit[symbol] += 1
+        literals = alphabet(lit, 257)
+        distances = alphabet(dist, 1)
+        dynamic_header(out!mut, literals, distances)?
+    for index in 0..len(tokens):
+        item := tokens[index]
+        if item < 256:
+            send_symbol(out!mut, literals, item, false)?
+        else:
+            count := item & 511
+            distance := item >> 9
+            length := length_code(count)
+            send_symbol(out!mut, literals, length, false)?
+            if length >= 265 and length < 285:
+                extra := (length - 265) // 4 + 1
+                put(out!mut, (count - 3) & ((1 << extra) - 1), extra)?
+            code := distance_code(distance)
+            send_symbol(out!mut, distances, code, true)?
+            if code >= 4:
+                extra := code // 2 - 1
+                put(out!mut, (distance - 1) & ((1 << extra) - 1), extra)?
+    return send_symbol(out!mut, literals, 256, false)?
+
+DYNAMIC := 2

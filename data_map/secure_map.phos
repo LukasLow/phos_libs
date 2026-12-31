@@ -1,0 +1,43 @@
+from .hash_map import ArrayHashMap, hash_map, string_equal, rehash
+from .index_of import index_of
+from .insert_bounded import hash_insert
+
+type SecureMap all:
+    positions ArrayHashMap
+    values List[Str]
+
+# Keep Rust's keyed state outside the printable/copyable Phos record.
+def!rs _keyed(key Str, seed Int) -> Int:
+    return rs(key, seed) -> Int {
+        use std::hash::{BuildHasher, RandomState};
+        use std::sync::OnceLock;
+        static STATE: OnceLock<RandomState> = OnceLock::new();
+        STATE.get_or_init(RandomState::new).hash_one((seed, key)) as i64
+    }
+
+def secure_map() -> Result[SecureMap, Str]:
+    positions := hash_map(_keyed, string_equal, 0, 75)?
+    rehash(positions!mut, true)
+    values List[Str] := []
+    return SecureMap(positions!take, values!take)
+
+def secure_put(table SecureMap!mut, key Str!take, value Str!take) -> Result[Bool, Str]:
+    position := index_of(table.positions, key) || -1
+    if position in 0..len(table.values):
+        table.values[position] = value!take
+        return false
+    _ := hash_insert(table.positions!mut, key!take, len(table.values))?
+    table.values.append(value!take)
+    return true
+
+def secure_visit[Output](table SecureMap, key Str, visit def(Str) -> Output) -> Output?:
+    position := index_of(table.positions, key) || -1
+    if position in 0..len(table.values):
+        return visit(table.values[position])
+    return None
+
+def secure_copy(table SecureMap, key Str) -> Str?:
+    position := index_of(table.positions, key) || -1
+    if position in 0..len(table.values):
+        return table.values[position]!copy
+    return None

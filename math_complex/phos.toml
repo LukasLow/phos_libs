@@ -1,0 +1,5 @@
+[package]
+name = "math_complex"
+
+[deps]
+math_numerics = { path = "../math_numerics" }

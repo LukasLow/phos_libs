@@ -1,0 +1,16 @@
+from .path_parts import PathParts, PathFlavor
+from .path_err import PathErr
+from .lexical_parse import lexical_parse
+from .lexical_parent import lexical_is_absolute
+from .lexical_join import root_relative, extend_parts
+
+# Only a leading, ordinary-relative "~" component refers to the supplied home.
+def lexical_expand_home(value Str, home Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    path := lexical_parse(value, flavor)?
+    if root_relative(path.root) and 0 in 0..len(path.components):
+        if path.components[0] == "~":
+            base := lexical_parse(home, flavor)?
+            if not lexical_is_absolute(base):
+                return Err(PathErr.ExpectedAbsolute)
+            return extend_parts(base!take, path!take, 1)
+    return path!take

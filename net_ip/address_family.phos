@@ -1,0 +1,40 @@
+from .ip_addr import IpAddr
+from .parse_ipv4 import parse_ipv4
+from .parse_ipv6 import parse_ipv6
+
+type AddressFamily one:
+    Ipv4
+    Ipv6
+
+def address_family(value IpAddr) -> AddressFamily:
+    match value:
+        IpAddr.Ipv4(_addr):
+            return AddressFamily.Ipv4
+        IpAddr.Ipv6(_addr):
+            return AddressFamily.Ipv6
+
+def address_bit_width(family AddressFamily) -> Int:
+    match family:
+        AddressFamily.Ipv4:
+            return 32
+        AddressFamily.Ipv6:
+            return 128
+
+# Strict validation is exactly success of the selected numeric parser.
+# A zone or port is not part of this numeric literal contract.
+def is_valid_ip(input Str, family AddressFamily) -> Bool:
+    match family:
+        AddressFamily.Ipv4:
+            result := parse_ipv4(input)
+            match result:
+                Ok(_addr):
+                    return true
+                Err(_error):
+                    return false
+        AddressFamily.Ipv6:
+            result := parse_ipv6(input)
+            match result:
+                Ok(_addr):
+                    return true
+                Err(_error):
+                    return false

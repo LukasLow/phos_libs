@@ -1,0 +1,8 @@
+from .hash_map import ArrayHashMap, reindex
+
+def!rs sort(table ArrayHashMap!mut, compare def(Str, Str) -> Int, stable Bool):
+    if stable:
+        rs(table, compare) { table.rows.sort_by(|aa, bb| compare(&aa.key, &bb.key).cmp(&0)); }
+    else:
+        rs(table, compare) { table.rows.sort_unstable_by(|aa, bb| compare(&aa.key, &bb.key).cmp(&0)); }
+    reindex(table!mut)

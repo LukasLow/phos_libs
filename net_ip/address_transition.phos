@@ -1,0 +1,42 @@
+from .ip_addr import IpAddr
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr, word_from_octets, word_high, word_low
+
+# RFC 4291 mapped address; mapped_ipv4 is the existing inverse operation.
+def ipv4_to_mapped(value Ipv4Addr) -> Ipv6Addr:
+    return Ipv6Addr(0,0,0,0,0,65535,word_from_octets(value.first,value.second),word_from_octets(value.third,value.fourth))
+
+# Historic ::/96 bit form only, deprecated as a transition mechanism.
+# Zero and one yield :: and ::1, not a routability assertion.
+def ipv4_compatible_bits(value Ipv4Addr) -> Ipv6Addr:
+    return Ipv6Addr(0,0,0,0,0,0,word_from_octets(value.first,value.second),word_from_octets(value.third,value.fourth))
+
+def ipv4_from_words(first U16, second U16) -> Ipv4Addr:
+    return Ipv4Addr(word_high(first),word_low(first),word_high(second),word_low(second))
+
+# RFC 3056: 2002::/16 followed by the embedded 32 IPv4 bits.
+def six_to_four_ipv4(value IpAddr) -> Ipv4Addr?:
+    match value:
+        IpAddr.Ipv4(_addr):
+            return None
+        IpAddr.Ipv6(addr):
+            if addr.first != 8194:
+                return None
+            return ipv4_from_words(addr.second,addr.third)
+
+type TeredoFields all:
+    server Ipv4Addr
+    client Ipv4Addr
+    flags U16
+    port U16
+
+# RFC 4380: wire-field extraction, not tunnel activation, endpoint validity,
+# evidence of NAT state or an authorization decision.
+def teredo_fields(value IpAddr) -> TeredoFields?:
+    match value:
+        IpAddr.Ipv4(_addr):
+            return None
+        IpAddr.Ipv6(addr):
+            if addr.first != 8193 or addr.second != 0:
+                return None
+            return TeredoFields(ipv4_from_words(addr.third,addr.fourth),ipv4_from_words(addr.seventh ^ 65535,addr.eighth ^ 65535),addr.fifth,addr.sixth ^ 65535)

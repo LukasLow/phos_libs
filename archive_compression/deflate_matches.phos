@@ -1,0 +1,122 @@
+from .deflate_output import BitOutput, EncodeErr, charge
+
+def!rs octet(item U8) -> Int:
+    return rs(item) -> Int { i64::from(item) }
+
+def byte_at(data Slice[U8], index Int) -> Result[U8, EncodeErr]:
+    if index in 0..len(data):
+        return data[index]
+    return Err(EncodeErr.InvalidState)
+
+# A single candidate per hash bounds collision work. Matches may overlap.
+# Tokens below 256 are literals, others store distance * 512 + length.
+def tokenize(data Slice[U8], begin Int, out BitOutput!mut) -> Result[List[Int], EncodeErr]:
+    # For a periodic continuation, seed just the matching period. If
+    # the probe misses, all 32 KiB remain available (including a preset).
+    pos := 0
+    if begin > 256 and len(data) - begin >= 32:
+        for distance in 1..257:
+            candidate := begin - distance
+            charge(out!mut, 32)?
+            if data[candidate..candidate + 32] == data[begin..begin + 32]:
+                pos = candidate
+                break
+    size := 16
+    while size < len(data) - pos and size < 8192:
+        size *= 2
+    charge(out!mut, size + len(data) - pos)?
+    recent List[Int] := []
+    for _index in 0..size:
+        recent.append(-1)
+    tokens List[Int] := []
+    last_distance := 0
+    while pos < len(data):
+        prev := -1
+        if pos + 2 < len(data):
+            key := (octet(byte_at(data, pos)?) * 251 + octet(byte_at(data, pos + 1)?)) * 251 + octet(byte_at(data, pos + 2)?)
+            slot := key & (size - 1)
+            if slot in 0..len(recent):
+                prev = recent[slot]
+                recent[slot] = pos
+        if pos < begin:
+            pos += 1
+        else:
+            count := 0
+            # Reuse the last distance when the next run continues the
+            # same period. Compare complete slices before scalar tails.
+            if last_distance > 0 and pos + 32 <= len(data):
+                candidate := pos - last_distance
+                charge(out!mut, 32)?
+                if data[candidate..candidate + 32] == data[pos..pos + 32]:
+                    prev = candidate
+                    count = 32
+            if prev >= 0 and pos - prev <= 32768:
+                while count + 32 <= 258 and pos + count + 32 <= len(data) and byte_at(data, prev + count)? == byte_at(data, pos + count)?:
+                    charge(out!mut, 32)?
+                    if data[prev + count..prev + count + 32] != data[pos + count..pos + count + 32]:
+                        break
+                    count += 32
+                while count < 258 and pos + count < len(data):
+                    charge(out!mut, 1)?
+                    if byte_at(data, prev + count)? != byte_at(data, pos + count)?:
+                        break
+                    count += 1
+            if count >= 3:
+                last_distance = pos - prev
+                tokens.append(last_distance * 512 + count)
+                pos += count
+            else:
+                last_distance = 0
+                tokens.append(octet(byte_at(data, pos)?))
+                pos += 1
+    return tokens
+
+# Inverse of the RFC 1951 length and distance ranges. Prefer symbol
+# 285 to the noncanonical 284+31 encoding for a 258-byte match.
+def length_code(count Int) -> Int:
+    if count <= 10:
+        return count + 254
+    if count == 258:
+        return 285
+    value := count - 3
+    shift := 0
+    while value >= 8:
+        shift += 1
+        value = value >> 1
+    return 257 + shift * 4 + value
+
+def distance_code(distance Int) -> Int:
+    value := distance - 1
+    shift := 0
+    while value >= 4:
+        shift += 1
+        value = value >> 1
+    return shift * 2 + value
+
+FIXED := 1
+
+# Pick a block type using a bounded sample. A large block with almost
+# no repeated triples avoids allocating a full match and token table.
+AUTO := 3
+
+def choose_level(data Slice[U8], begin Int, out BitOutput!mut) -> Result[Int, EncodeErr]:
+    size := len(data) - begin
+    if size < 1024:
+        return 1
+    charge(out!mut, 2048)?
+    slots List[Int] := []
+    for _index in 0..1024:
+        slots.append(-1)
+    hits := 0
+    for pos in begin..begin + 1022:
+        key := (octet(byte_at(data, pos)?) * 256 + octet(byte_at(data, pos + 1)?)) * 256 + octet(byte_at(data, pos + 2)?)
+        slot := (key ^ (key >> 10)) & 1023
+        if slot in 0..len(slots):
+            if slots[slot] == key:
+                hits += 1
+                if hits == 8:
+                    if size < 8192:
+                        return 1
+                    return 2
+            slots[slot] = key
+    return 0

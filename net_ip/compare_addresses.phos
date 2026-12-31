@@ -1,0 +1,48 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr, ipv6_word
+from .ip_addr import IpAddr
+
+def compare_ipv4(left Ipv4Addr, right Ipv4Addr) -> Int:
+    if left.first != right.first:
+        if left.first < right.first:
+            return -1
+        return 1
+    if left.second != right.second:
+        if left.second < right.second:
+            return -1
+        return 1
+    if left.third != right.third:
+        if left.third < right.third:
+            return -1
+        return 1
+    if left.fourth < right.fourth:
+        return -1
+    if left.fourth > right.fourth:
+        return 1
+    return 0
+
+def compare_ipv6(left Ipv6Addr, right Ipv6Addr) -> Int:
+    for index in 0..8:
+        lhs := ipv6_word(left, index)
+        rhs := ipv6_word(right, index)
+        if lhs < rhs:
+            return -1
+        if lhs > rhs:
+            return 1
+    return 0
+
+# Ipv4 sorts before Ipv6; within each family, numeric/network-byte order.
+def compare_addresses(left IpAddr, right IpAddr) -> Int:
+    match left:
+        IpAddr.Ipv4(lhs):
+            match right:
+                IpAddr.Ipv4(rhs):
+                    return compare_ipv4(lhs, rhs)
+                IpAddr.Ipv6(_rhs):
+                    return -1
+        IpAddr.Ipv6(lhs):
+            match right:
+                IpAddr.Ipv4(_rhs):
+                    return 1
+                IpAddr.Ipv6(rhs):
+                    return compare_ipv6(lhs, rhs)

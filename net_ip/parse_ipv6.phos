@@ -1,0 +1,125 @@
+from .ipv6_addr import Ipv6Addr, ipv6_word, set_ipv6_word, int_to_word, word_from_octets
+from .parse_ipv4 import parse_ipv4_from
+from .ipv4_parse_err import Ipv4ParseErr
+from .ip_parse_err import IpParseErr
+
+def ipv6_colon(input Slice[U8], index Int) -> Bool:
+    if index in 0..len(input):
+        return input[index] == 58
+    return false
+
+def!rs parse_ipv6_bytes(input Slice[U8]) -> Result[Ipv6Addr, IpParseErr]:
+    # The longest legal spelling uses six hex groups and a dotted
+    # quad (45 bytes). Reject longer values before scanning.
+    if len(input) < 2 or len(input) > 45:
+        return Err(IpParseErr.InvalidSyntax)
+    result := Ipv6Addr(0, 0, 0, 0, 0, 0, 0, 0)
+    # "::" is the only two-byte spelling. Avoid two guarded lookups and
+    # the gap bookkeeping for the unspecified address.
+    if len(input) == 2:
+        for byte in input:
+            if byte != 58:
+                return Err(IpParseErr.InvalidSyntax)
+        return result
+    count := 0
+    gap := -1
+    index := 0
+    if ipv6_colon(input, 0):
+        if not ipv6_colon(input, 1):
+            return Err(IpParseErr.InvalidSyntax)
+        gap = 0
+        index = 2
+    while index < len(input):
+        if count >= 8:
+            return Err(IpParseErr.InvalidSyntax)
+        tail_start := index
+        digits := 0
+        word := 0
+        item := -1
+        for byte in input[index..len(input)]:
+            item = rs(byte) -> Int { i64::from(*byte) }
+            digit := item & 15
+            if item < 48 or item > 57:
+                # Folding ASCII case leaves only A..F as valid letters.
+                digit = match item & 223:
+                    65: 10
+                    66: 11
+                    67: 12
+                    68: 13
+                    69: 14
+                    70: 15
+                    _: -1
+                if digit < 0:
+                    break
+            if digits == 0:
+                word = digit
+                digits = 1
+            elseif digits == 4:
+                return Err(IpParseErr.InvalidSyntax)
+            else:
+                word = (word << 4) | digit
+                digits += 1
+            item = -1
+        if item == 46:
+            # Final embedded IPv4 consumes two network-order words.
+            # Reuse the strict IPv4 parser at a borrowed byte offset;
+            # no dotted-tail string allocation.
+            if count > 6 or digits == 0:
+                return Err(IpParseErr.InvalidSyntax)
+            parsed_result := parse_ipv4_from(input, tail_start)
+            match parsed_result!take:
+                Ok(parsed):
+                    set_ipv6_word(result!mut, count, word_from_octets(parsed.first, parsed.second))
+                    set_ipv6_word(result!mut, count + 1, word_from_octets(parsed.third, parsed.fourth))
+                Err(error):
+                    match error:
+                        Ipv4ParseErr.InvalidSyntax:
+                            return Err(IpParseErr.InvalidSyntax)
+                        Ipv4ParseErr.OctetOutOfRange:
+                            return Err(IpParseErr.OctetOutOfRange)
+            count += 2
+            break
+        if digits == 0:
+            return Err(IpParseErr.InvalidSyntax)
+        set_ipv6_word(result!mut, count, int_to_word(word))
+        count += 1
+        if item == -1:
+            break
+        if item != 58:
+            return Err(IpParseErr.InvalidSyntax)
+        index += digits + 1
+        if index == len(input):
+            return Err(IpParseErr.InvalidSyntax)
+        if ipv6_colon(input, index):
+            if gap >= 0:
+                return Err(IpParseErr.InvalidSyntax)
+            gap = count
+            index += 1
+    if gap < 0:
+        if count != 8:
+            return Err(IpParseErr.InvalidSyntax)
+        return result
+    if count >= 8:
+        return Err(IpParseErr.InvalidSyntax)
+    missing := 8 - count
+    cursor := count
+    while cursor > gap:
+        cursor -= 1
+        word := ipv6_word(result, cursor)
+        set_ipv6_word(result!mut, cursor + missing, word)
+    # Only the previous tail can leave stale words inside the gap.
+    cursor = gap
+    while cursor < count and cursor < gap + missing:
+        set_ipv6_word(result!mut, cursor, 0)
+        cursor += 1
+    return result
+
+def!rs parse_ipv6(input Str) -> Result[Ipv6Addr, IpParseErr]:
+    result := rs(input) -> Result[Ipv6Addr, IpParseErr] { parse_ipv6_bytes(input.as_bytes()) }
+    return result?
+
+test "IPv6-Kompression mit eingebettetem IPv4":
+    addr := parse_ipv6("::ffff:192.0.2.1") || Ipv6Addr(0,0,0,0,0,0,0,0)
+    assert addr.sixth == 65535
+    assert addr.seventh == 49152
+    assert addr.eighth == 513

@@ -1,0 +1,6 @@
+[package]
+name = "time_deadline"
+
+[deps]
+time_clock = { path = "../time_clock" }
+time_duration = { path = "../time_duration" }

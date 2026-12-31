@@ -1,0 +1,21 @@
+# HTTP field names compare case-insensitively in ASCII.
+def header_name_eq(left Slice[U8], right Slice[U8]) -> Bool:
+    if len(left) != len(right):
+        return false
+    for index in 0..len(left):
+        if index in 0..len(left):
+            left_byte := left[index]
+            if left_byte >= 65 and left_byte <= 90:
+                left_byte += 32
+            if index in 0..len(right):
+                right_byte := right[index]
+                if right_byte >= 65 and right_byte <= 90:
+                    right_byte += 32
+                if left_byte != right_byte:
+                    return false
+    return true
+
+test "ASCII-Großschreibung bei Feldnamen":
+    assert header_name_eq([88, 45, 89], [120, 45, 121])
+    assert not header_name_eq([88], [120, 45])
+    assert not header_name_eq([88, 45, 90], [120, 45, 121])

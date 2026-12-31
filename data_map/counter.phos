@@ -1,0 +1,44 @@
+from .get import get
+from .insert import insert
+from .entries import Pair, entries
+
+type Counter all:
+    counts Map[Str, Int]
+
+def counter() -> Counter:
+    counts Map[Str, Int] := {}
+    return Counter(counts!take)
+
+def frequency(counts Counter, key Str) -> Int:
+    return get(counts.counts, key) || 0
+
+def!rs adjust(counts Counter!mut, key Str!take, delta Int) -> Result[Int, Str]:
+    before := frequency(counts, key)
+    next := rs(before, delta) -> Int? { before.checked_add(delta) }
+    if next == None:
+        return Err("count overflow")
+    value Int := next!take
+    insert(counts.counts!mut, key!take, value!copy)
+    return value
+
+def!rs subtract(counts Counter!mut, key Str!take, amount Int) -> Result[Int, Str]:
+    before := frequency(counts, key)
+    next := rs(before, amount) -> Int? { before.checked_sub(amount) }
+    if next == None:
+        return Err("count overflow")
+    value Int := next!take
+    insert(counts.counts!mut, key!take, value!copy)
+    return value
+
+def!rs total(counts Counter) -> Result[Int, Str]:
+    result := rs(counts) -> Int? {
+        i64::try_from(counts.counts.values().map(|&n| i128::from(n)).sum::<i128>()).ok()
+    }
+    if result == None:
+        return Err("count overflow")
+    return result!take
+
+def!rs most_common(counts Counter) -> List[Pair[Str, Int]]:
+    rows := entries(counts.counts)
+    rs(rows) { rows.sort_by(|aa, bb| bb.value.cmp(&aa.value)); }
+    return rows

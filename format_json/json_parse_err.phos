@@ -1,0 +1,18 @@
+from .json_err import JsonErr
+from .json_number_err import JsonNumberErr
+
+type JsonParseErr one:
+    InvalidLimit
+    InputLimit(byte_offset Int)
+    DepthLimit(byte_offset Int)
+    TokenCountLimit(byte_offset Int)
+    TokenByteLimit(byte_offset Int)
+    StringByteLimit(byte_offset Int)
+    MemberLimit(byte_offset Int)
+    InvalidUtf8(byte_offset Int)
+    UnexpectedEnd(byte_offset Int)
+    UnexpectedToken(byte_offset Int)
+    TrailingInput(byte_offset Int)
+    InvalidString(byte_offset Int, cause JsonErr)
+    InvalidNumber(byte_offset Int, cause JsonNumberErr)
+    DuplicateName(byte_offset Int)

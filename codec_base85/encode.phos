@@ -1,0 +1,76 @@
+from "prim_core" import reserved_bytes, text_byte
+from .variant import Variant, is_ascii, is_z85, alphabet
+from .codec_err import CodecErr
+
+# Borrow a big-endian word without materializing a List. The caller
+# bounds the group number by len(data) // 4 and supplies 1..4 available
+# bytes, with zero padding for the last group.
+def!rs read_word(data Slice[U8], group Int, count Int) -> Int:
+    return rs(data, group, count) -> Int {
+        let mut bytes = [0; 4];
+        bytes[..count as usize].copy_from_slice(&data[group as usize * 4..][..count as usize]);
+        i64::from(u32::from_be_bytes(bytes))
+    }
+
+# Narrow up to five ASCII codes in one transfer to the result buffer.
+def!rs write_group(output List[U8]!mut, first Int, second Int, third Int, fourth Int, fifth Int, count Int):
+    rs(output, first, second, third, fourth, fifth, count) {
+        let bytes = [first as u8, second as u8, third as u8, fourth as u8, fifth as u8];
+        output.extend_from_slice(&bytes[..count as usize]);
+    }
+
+# core:text_from_bytes borrows a list and copies its contents. Transfer
+# the owned allocation to the string and retain the UTF-8 check.
+def!rs finish(output List[U8]!take) -> Result[Str, CodecErr]:
+    result := rs(output) -> Result[Str, CodecErr] {
+        String::from_utf8(output).map_err(|_| CodecErr::InvalidDigit)
+    }
+    return result?
+
+def encode(data Slice[U8], variant Variant) -> Result[Str, CodecErr]:
+    size := len(data)
+    if size == 0:
+        return ""
+    tail := size % 4
+    if is_z85(variant) and tail != 0:
+        return Err(CodecErr.InvalidLength)
+    # Bound 5 * groups before multiplying, including a possible short tail.
+    groups := size // 4
+    if groups > 1844674407370955160:
+        return Err(CodecErr.Capacity)
+    capacity := groups * 5
+    if tail != 0:
+        capacity += tail + 1
+    allocation := reserved_bytes(capacity)
+    match allocation!take:
+        Err(_):
+            return Err(CodecErr.Capacity)
+        Ok(buffer):
+            return encode_into(data, variant, groups, tail, buffer!take)?
+
+def append_group(output List[U8]!mut, symbols Str, word Int, count Int):
+    # Fixed powers 85^4 through 85^0. A short group uses a prefix.
+    first := text_byte(symbols, word // 52200625) || 0
+    second := text_byte(symbols, (word // 614125) % 85) || 0
+    third := text_byte(symbols, (word // 7225) % 85) || 0
+    fourth := text_byte(symbols, (word // 85) % 85) || 0
+    fifth := text_byte(symbols, word % 85) || 0
+    # A fixed-size copy on the full-block path avoids a variable
+    # length transfer for every group. Only the tail needs one.
+    if count == 4:
+        write_group(output!mut, first, second, third, fourth, fifth, 5)
+    else:
+        write_group(output!mut, first, second, third, fourth, fifth, count + 1)
+
+def encode_into(data Slice[U8], variant Variant, groups Int, tail Int, output List[U8]!take) -> Result[Str, CodecErr]:
+    symbols := alphabet(variant)
+    ascii := is_ascii(variant)
+    for group in 0..groups:
+        word := read_word(data, group, 4)
+        if ascii and word == 0:
+            output.append(122)
+        else:
+            append_group(output!mut, symbols, word, 4)
+    if tail != 0:
+        append_group(output!mut, symbols, read_word(data, groups, tail), tail)
+    return finish(output!take)?

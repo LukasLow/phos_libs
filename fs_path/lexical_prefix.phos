@@ -1,0 +1,51 @@
+from .file_name import byte_len, byte_at
+from .path_parts import PathParts, PathFlavor, PathRoot
+from .path_err import PathErr
+from .lexical_parse import parse_start, parse_tail, is_windows, is_separator, skip_separators, shared_offsets
+from .lexical_relative import roots_equal
+
+# Compare borrowed UTF-8 spans. Root and component rules stay in Phos.
+def!rs text_starts_at(value Str, offset Int, prefix Str, begin Int) -> Bool:
+    return rs(value, offset, prefix, begin) -> Bool {
+        value.get(offset as usize..).zip(prefix.get(begin as usize..))
+            .is_some_and(|(text, pattern)| text.starts_with(pattern))
+    }
+
+# Compare raw components in place. Only materialize the suffix when requested.
+def suffix_offset(value Str, prefix Str, flavor PathFlavor) -> Result[Int, PathErr]:
+    first := parse_start(value, flavor)?
+    second := parse_start(prefix, flavor)?
+    if not roots_equal(first.root, second.root):
+        return -1
+    windows := is_windows(flavor)
+    limit := byte_len(prefix)
+    if second.offset == limit:
+        return first.offset
+    if text_starts_at(value, first.offset, prefix, second.offset):
+        # The prefix may include the separator, end just before it, or
+        # end inside a longer component. Only the first two are boundaries.
+        end := first.offset + (limit - second.offset)
+        size := byte_len(value)
+        if end == size:
+            return end
+        if is_separator(byte_at(value, end), windows) or is_separator(byte_at(prefix, limit - 1), windows):
+            return skip_separators(value, end, size, windows)
+        return -1
+    # Different separators and run lengths can still name the same components.
+    shared := shared_offsets(value, first.offset, prefix, second.offset, windows)
+    if shared.right != limit:
+        return -1
+    return shared.left
+
+def lexical_starts_with(value Str, prefix Str, flavor PathFlavor) -> Result[Bool, PathErr]:
+    offset := suffix_offset(value, prefix, flavor)?
+    return offset >= 0
+
+def lexical_strip_prefix(value Str, prefix Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    offset := suffix_offset(value, prefix, flavor)?
+    if offset < 0:
+        return Err(PathErr.PrefixMismatch)
+    suffix := parse_tail(value, flavor, PathRoot.Relative, offset, byte_len(value))?
+    if len(suffix.components) == 0:
+        suffix.trailing_separator = false
+    return suffix!take

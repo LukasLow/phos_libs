@@ -1,5 +1,0 @@
-[package]
-name = "sort"
-
-[deps]
-list = { path = "../list" }

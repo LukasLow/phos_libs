@@ -1,0 +1,7 @@
+import "math_numerics" as math
+from .number import Complex
+from .acos import acos
+
+def acosh(value Complex) -> Result[Complex, Str]:
+    result := acos(value)?
+    return Complex(math:fabs(result.imaginary), math:copysign(result.real, value.imaginary))

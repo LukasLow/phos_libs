@@ -1,0 +1,25 @@
+import "text_string" as text
+from .text_format_options import TextAlignment
+from .text_format_err import TextFormatErr
+from .format_err import FormatErr
+from .format_text import TextShape, align_prefix, scalar_fill_width
+
+# Measure input clusters before padding. A combining fill can join its neighbor.
+def format_graphemes(value Str, width Int, maximum Int, alignment TextAlignment, fill U32, byte_limit Int) -> Result[Str, TextFormatErr]:
+    if width < 0:
+        return Err(TextFormatErr.FormatErr(FormatErr.NegativeWidth(width)))
+    if byte_limit < 0:
+        return Err(TextFormatErr.InvalidByteLimit(byte_limit))
+    if maximum < 0:
+        return Err(TextFormatErr.NegativePrecision(maximum))
+    fill_bytes := scalar_fill_width(fill)?
+    if width > byte_limit:
+        return Err(TextFormatErr.OutputLimitExceeded(byte_limit))
+    shape := TextShape(0, 0)
+    if maximum > 0:
+        starts := text:boundaries(value)
+        if maximum in 0..len(starts):
+            shape = TextShape(maximum, starts[maximum])
+        else:
+            shape = TextShape(len(starts), text:byte_len(value))
+    return align_prefix(value, shape, width, alignment, fill, fill_bytes, byte_limit)?

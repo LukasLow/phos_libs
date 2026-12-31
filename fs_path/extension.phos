@@ -1,0 +1,21 @@
+from .file_name import name_range, byte_at, byte_slice
+
+# Extension without its dot; an empty suffix is distinct from no extension.
+def extension(value Str) -> Str?:
+    bounds := name_range(value)
+    if bounds != None:
+        index := bounds.end
+        while index - bounds.begin > 1:
+            index -= 1
+            if byte_at(value, index) == 46:
+                return byte_slice(value, index + 1, bounds.end)
+    return None
+
+test "Dotfiles and extensions":
+    assert extension(".env") == None
+    local := extension(".env.local") || "missing"
+    assert local == "local"
+    archive := extension("archive.tar.gz") || "missing"
+    assert archive == "gz"
+    empty := extension("file.") || "missing"
+    assert empty == ""

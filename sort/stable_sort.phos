@@ -1,4 +1,0 @@
-import "list"
-
-def stable_sort[Item Ord](items List[Item]!mut):
-    list:sort(items!mut)

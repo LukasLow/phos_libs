@@ -1,0 +1,272 @@
+from .csv_err import CsvErr
+from .reader_types import CsvDialect, CsvReader, CsvPosition, CsvReadErr, CsvLimitKind, CsvLimits
+from .reader_input import csv_width, csv_scalar_value, csv_read_position, csv_record_budget, csv_consume
+from .row import CsvBuffer, CsvRow, start_field, publish_row
+
+type CsvReadOptions all:
+    dialect CsvDialect
+    limits CsvLimits
+    expected_columns Int
+    comment U32
+
+# One record transaction. A closing quote or CR is resolved by the next
+# scalar (or EOF), independently of the physical read boundaries.
+type CsvScan all:
+    cursor CsvReader
+    begin Int
+    field Int
+    size Int
+    opening CsvPosition
+    quoted Bool
+    closed Bool
+    cr Bool
+    comment Bool
+
+def scan_begin(cursor CsvReader) -> CsvScan:
+    return CsvScan(cursor!copy, cursor.byte_offset, 0, 0, csv_read_position(cursor, 0), false, false, false, false)
+
+def previous_position(scan CsvScan, width Int) -> CsvPosition:
+    position := csv_read_position(scan.cursor, scan.field)
+    position.byte_offset -= width
+    position.scalar_offset -= 1
+    position.column -= 1
+    return position
+
+# Return the number of bytes in a trailing incomplete scalar, or -1
+# on malformed input so the scalar scanner can locate the error.
+def!rs append_run(row CsvRow!mut, index Int, data Slice[U8]) -> Int:
+    return rs(row!mut, index, data) -> Int {
+        let text = match std::str::from_utf8(data) {
+            Ok(text) => text,
+            Err(error) if error.error_len().is_none() => {
+                std::str::from_utf8(&data[..error.valid_up_to()]).unwrap()
+            }
+            Err(_) => return -1,
+        };
+        row.fields[index as usize].push_str(text);
+        (data.len() - text.len()) as i64
+    }
+
+def advance_field(scan CsvScan!mut, row CsvRow!mut):
+    scan.field += 1
+    scan.size = 0
+    scan.closed = false
+    start_field(row!mut, csv_read_position(scan.cursor, scan.field))
+
+# Consume ordinary text and complete escaped quotes. The caller has
+# already bounded data by the record and total input budgets.
+def scan_text(scan CsvScan!mut, row CsvRow!mut, data Slice[U8], delimiter U8, quote U8, field_limit Int) -> Bool:
+    offset := 0
+    remaining := len(data)
+    while offset < remaining:
+        end := remaining
+        if end - offset > field_limit - scan.size:
+            end = offset + (field_limit - scan.size)
+        stop := offset
+        scalars := 0
+        column := scan.cursor.column
+        line := scan.cursor.line
+        for item in data[offset..end]:
+            if item == quote or (not scan.quoted and (item == delimiter or item == 13 or item == 10)):
+                break
+            stop += 1
+            if item < 128 or item >= 192:
+                scalars += 1
+                if item == 10:
+                    line += 1
+                    column = 1
+                else:
+                    column += 1
+        # A doubled quote contributes one byte to the field and two
+        # scalars to the input. Append the first with the preceding text.
+        pair := false
+        if scan.quoted and stop < end and stop + 1 < remaining:
+            following := stop + 1
+            if stop in 0..len(data) and following in 0..len(data) and data[stop] == quote and data[following] == quote:
+                pair = true
+                stop += 1
+        partial := 0
+        if stop > offset:
+            partial = append_run(row!mut, scan.field, data[offset..stop])
+            if partial < 0:
+                return false
+            # Counted the lead byte of one unfinished scalar above.
+            if partial > 0:
+                stop -= partial
+                scalars -= 1
+                column -= 1
+        scan.size += stop - offset
+        if pair:
+            stop += 1
+            scalars += 2
+            column += 2
+        scan.cursor.byte_offset += stop - offset
+        scan.cursor.scalar_offset += scalars
+        scan.cursor.line = line
+        scan.cursor.column = column
+        if partial > 0:
+            return false
+        offset = stop
+        if not pair:
+            break
+    return true
+
+# With ASCII syntax no byte of a multibyte scalar can be structural.
+# Stop before anything ambiguous or over budget. The scalar scanner
+# resolves that point without publishing a partial row.
+def!rs scan_runs(scan CsvScan!mut, row CsvRow!mut, data Slice[U8], options CsvReadOptions) -> Bool:
+    delimiter := rs(options) -> U8 { options.dialect.delimiter as u8 }
+    quote := rs(options) -> U8 { options.dialect.quote as u8 }
+    remaining := options.limits.record_bytes - (scan.cursor.byte_offset - scan.begin)
+    if remaining > options.limits.total_bytes - scan.cursor.byte_offset:
+        remaining = options.limits.total_bytes - scan.cursor.byte_offset
+    if remaining > len(data):
+        remaining = len(data)
+    if remaining <= 0 or remaining > 9223372036854775807 - scan.cursor.line or remaining > 9223372036854775807 - scan.cursor.column:
+        return false
+    if scan.cursor.byte_offset == scan.begin:
+        if scan.cursor.records >= options.limits.records or options.limits.columns == 0:
+            return false
+        start_field(row!mut, csv_read_position(scan.cursor, 0))
+    offset := 0
+    while offset < remaining:
+        # Empty fields and opening quotes have no text to transfer.
+        if not (offset in 0..len(data)):
+            return false
+        first := data[offset]
+        if scan.quoted or (not scan.closed and first != delimiter and first != quote and first != 10 and first != 13):
+            before := scan.cursor.byte_offset
+            if not scan_text(scan!mut, row!mut, data[offset..remaining], delimiter, quote, options.limits.field_bytes):
+                return false
+            offset += scan.cursor.byte_offset - before
+            if offset == remaining:
+                break
+        if not (offset in 0..len(data)):
+            return false
+        token := data[offset]
+        if token == quote:
+            if scan.quoted:
+                scan.quoted = false
+                scan.closed = true
+            elseif scan.size == 0 and not scan.closed:
+                scan.opening = csv_read_position(scan.cursor, scan.field)
+                scan.quoted = true
+            else:
+                return false
+        elseif scan.quoted:
+            return false
+        elseif token == 10:
+            scan.cursor.byte_offset += 1
+            scan.cursor.scalar_offset += 1
+            scan.cursor.line += 1
+            scan.cursor.column = 1
+            return true
+        elseif token != delimiter or scan.field + 1 >= options.limits.columns:
+            return false
+        scan.cursor.byte_offset += 1
+        scan.cursor.scalar_offset += 1
+        scan.cursor.column += 1
+        offset += 1
+        if token == delimiter:
+            advance_field(scan!mut, row!mut)
+    return false
+
+def!rs append_point(row CsvRow!mut, index Int, point Int):
+    rs(row!mut, index, point) { row.fields[index as usize].push(char::from_u32(point as u32).expect("CSV scalar")); }
+
+def push_scalar(row CsvRow!mut, scan CsvScan!mut, point Int, limits CsvLimits) -> Result[None, CsvReadErr]:
+    width := csv_width(point)
+    if width > limits.field_bytes - scan.size:
+        if scan.closed:
+            return Err(CsvReadErr.LimitExceeded(CsvLimitKind.FieldBytes, previous_position(scan, width), limits.field_bytes))
+        return Err(CsvReadErr.LimitExceeded(CsvLimitKind.FieldBytes, csv_read_position(scan.cursor, scan.field), limits.field_bytes))
+    append_point(row!mut, scan.field, point)
+    scan.size += width
+    return None
+
+def bare_cr(scan CsvScan) -> CsvReadErr:
+    position := previous_position(scan, 1)
+    return CsvReadErr.Syntax(CsvErr.BareCarriageReturn(position.scalar_offset), position!take)
+
+# Most scalars extend an existing field. Keep the uncommon boundary and
+# error handling out of that path, including exact limit diagnostics.
+def scan_step(scan CsvScan!mut, row CsvRow!mut, point Int, options CsvReadOptions) -> Result[Bool, CsvReadErr]:
+    ordinary := point != 10 and point != csv_scalar_value(options.dialect.quote) and (scan.quoted or (point != 13 and point != csv_scalar_value(options.dialect.delimiter)))
+    if ordinary and scan.cursor.byte_offset != scan.begin and not scan.closed and not scan.cr and not scan.comment:
+        width := csv_width(point)
+        if width <= options.limits.field_bytes - scan.size and width <= options.limits.record_bytes - (scan.cursor.byte_offset - scan.begin) and scan.cursor.column < 9223372036854775807:
+            append_point(row!mut, scan.field, point)
+            scan.size += width
+            scan.cursor.byte_offset += width
+            scan.cursor.scalar_offset += 1
+            scan.cursor.column += 1
+            return false
+    return scan_boundary(scan!mut, row!mut, point, options)?
+
+def scan_boundary(scan CsvScan!mut, row CsvRow!mut, point Int, options CsvReadOptions) -> Result[Bool, CsvReadErr]:
+    if scan.cr and point != 10:
+        return Err(bare_cr(scan))
+    if scan.cursor.byte_offset == scan.begin:
+        scan.comment = options.comment != 0 and point == csv_scalar_value(options.comment)
+        if not scan.comment:
+            if scan.cursor.records >= options.limits.records:
+                return Err(CsvReadErr.LimitExceeded(CsvLimitKind.Records, csv_read_position(scan.cursor, 0), options.limits.records))
+            if options.limits.columns == 0:
+                return Err(CsvReadErr.LimitExceeded(CsvLimitKind.Columns, csv_read_position(scan.cursor, 0), 0))
+    width := csv_width(point)
+    quote := csv_scalar_value(options.dialect.quote)
+    if scan.closed and point == quote and width > options.limits.record_bytes - (scan.cursor.byte_offset - scan.begin):
+        return Err(CsvReadErr.LimitExceeded(CsvLimitKind.RecordBytes, previous_position(scan, width), options.limits.record_bytes))
+    _ := csv_record_budget(scan.cursor, width, scan.begin, scan.field, options.limits)?
+    if scan.cursor.byte_offset == scan.begin and not scan.comment:
+        start_field(row!mut, csv_read_position(scan.cursor, 0))
+    boundary := false
+    separate := false
+    if not scan.quoted and (point == 10 or point == 13):
+        scan.cr = point == 13
+        boundary = point == 10
+    elseif not scan.comment:
+        if scan.quoted:
+            if point == quote:
+                scan.quoted = false
+                scan.closed = true
+            else:
+                push_scalar(row!mut, scan!mut, point, options.limits)?
+        elseif point == csv_scalar_value(options.dialect.delimiter):
+            if scan.field + 1 >= options.limits.columns:
+                return Err(CsvReadErr.LimitExceeded(CsvLimitKind.Columns, csv_read_position(scan.cursor, scan.field), options.limits.columns))
+            separate = true
+        elseif point == quote:
+            if scan.closed:
+                push_scalar(row!mut, scan!mut, point, options.limits)?
+                scan.closed = false
+            elseif scan.size != 0:
+                return Err(CsvReadErr.Syntax(CsvErr.UnexpectedQuote(scan.cursor.scalar_offset), csv_read_position(scan.cursor, scan.field)))
+            else:
+                scan.opening = csv_read_position(scan.cursor, scan.field)
+            scan.quoted = true
+        elseif scan.closed:
+            return Err(CsvReadErr.Syntax(CsvErr.AfterQuote(scan.cursor.scalar_offset), csv_read_position(scan.cursor, scan.field)))
+        else:
+            push_scalar(row!mut, scan!mut, point, options.limits)?
+    _ := csv_consume(scan.cursor!mut, point, scan.field)?
+    if separate:
+        advance_field(scan!mut, row!mut)
+    if boundary and scan.comment:
+        scan.comment = false
+        scan.begin = scan.cursor.byte_offset
+        return false
+    return boundary
+
+def scan_end(scan CsvScan!mut, buffer CsvBuffer!mut, expected Int) -> Result[Bool, CsvReadErr]:
+    if scan.cr:
+        return Err(bare_cr(scan))
+    if scan.quoted:
+        return Err(CsvReadErr.Syntax(CsvErr.UnclosedQuote(scan.opening.scalar_offset), scan.opening!copy))
+    if scan.comment or scan.cursor.byte_offset == scan.begin:
+        return false
+    if expected > 0 and expected != scan.field + 1:
+        return Err(CsvReadErr.WrongColumnCount(expected, scan.field + 1, csv_read_position(scan.cursor, scan.field)))
+    scan.cursor.records += 1
+    publish_row(buffer!mut)
+    return true

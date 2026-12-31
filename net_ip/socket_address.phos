@@ -1,0 +1,18 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr
+
+# No DNS, native scope index, or I/O. Empty zone means no IPv6 zone.
+type SocketAddress one:
+    Ipv4(address Ipv4Addr, port U16)
+    Ipv6(address Ipv6Addr, port U16, zone Str)
+
+type HostPort all:
+    host Str
+    port U16
+
+type SocketAddressErr one:
+    InvalidHostPort
+    InvalidPort
+    PortOutOfRange
+    InvalidAddress
+    InvalidZone

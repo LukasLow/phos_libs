@@ -1,0 +1,33 @@
+from .entries import Pair, entries
+
+# Immutable ordered snapshot. Comparator ties keep the first original key.
+type TreeMap[Key, Value] all:
+    rows List[Pair[Key, Value]]
+    compare def(Key, Key) -> Int
+
+def!rs ordered[Key Clone, Value Clone](items Map[Key, Value], compare def(Key, Key) -> Int) -> TreeMap[Key, Value]:
+    rows := entries(items)
+    rs(rows, compare) {
+        rows.sort_by(|aa, bb| compare(&aa.key, &bb.key).cmp(&0));
+        rows.dedup_by(|aa, bb| compare(&aa.key, &bb.key) == 0);
+    }
+    return TreeMap(rows!take, compare)
+
+def!rs tree_get[Key, Value Clone](tree TreeMap[Key, Value], key Key) -> Value?:
+    return rs(tree, key) -> Value? {
+        let index = tree.rows.binary_search_by(|row| (tree.compare)(&row.key, key).cmp(&0)).ok()?;
+        Some(tree.rows[index].value.clone())
+    }
+
+def!rs tree_range[Key Clone, Value Clone](tree TreeMap[Key, Value], low Key, high Key, include_low Bool, include_high Bool) -> List[Pair[Key, Value]]:
+    return rs(tree, low, high, include_low, include_high) -> List[Pair[Key, Value]] {
+        let start = tree.rows.partition_point(|row| {
+            let order = (tree.compare)(&row.key, low);
+            order < 0 || (!include_low && order == 0)
+        });
+        let end = tree.rows.partition_point(|row| {
+            let order = (tree.compare)(&row.key, high);
+            order < 0 || (include_high && order == 0)
+        });
+        tree.rows[start.min(end)..end].to_vec()
+    }

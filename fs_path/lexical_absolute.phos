@@ -1,0 +1,38 @@
+from .path_parts import PathRoot, PathParts, PathFlavor, own_flavor
+from .path_err import PathErr
+from .lexical_parse import parse_start, is_windows
+from .lexical_parent import absolute_root
+from .lexical_relative import fold_drive
+from .lexical_normalize import fold_tail, normalized_tail, root_anchored
+
+def compatible_drive(root PathRoot, base PathRoot) -> Bool:
+    match root:
+        PathRoot.DriveRelative(letter):
+            match base:
+                PathRoot.DriveAbsolute(drive):
+                    return fold_drive(letter) == fold_drive(drive)
+                _:
+                    return false
+        _:
+            return true
+
+# A single explicit cwd cannot supply another drive's working directory.
+def lexical_absolute(value Str, cwd Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    path := parse_start(value, flavor)?
+    base := parse_start(cwd, flavor)?
+    if not absolute_root(base.root):
+        return Err(PathErr.ExpectedAbsolute)
+    if absolute_root(path.root):
+        return normalized_tail(value, flavor, path!take)?
+    if root_anchored(path.root):
+        # A rooted Windows path inherits only the supplied volume.
+        path.root = base.root!take
+        return normalized_tail(value, flavor, path!take)?
+    if not compatible_drive(path.root, base.root):
+        return Err(PathErr.IncompatibleRoots)
+    windows := is_windows(flavor)
+    components List[Str] := []
+    index := fold_tail(cwd, windows, base.offset, true, components!mut, 0)?
+    _count := fold_tail(value, windows, path.offset, true, components!mut, index)?
+    selected := own_flavor(flavor)
+    return PathParts(flavor=selected!take, root=base.root!take, components=components!take, trailing_separator=false)

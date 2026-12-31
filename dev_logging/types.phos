@@ -1,0 +1,16 @@
+# The caller selects the severity and handles the returned line explicitly.
+type LogLevel one:
+    Trace
+    Debug
+    Info
+    Warn
+    Error
+
+# Redacted is a payload-free marker, never a container for the original secret.
+type LogValue one:
+    Public(text Str)
+    Redacted
+
+type LogField all:
+    name Str
+    value LogValue

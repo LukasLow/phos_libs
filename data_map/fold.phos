@@ -1,0 +1,2 @@
+def!rs fold[Key, Value, Acc](items Map[Key, Value], seed Acc!take, step def(Acc, Key, Value) -> Acc) -> Acc:
+    return rs(items, seed, step) -> Acc { items.iter().fold(seed, |acc, (key, value)| step(&acc, key, value)) }

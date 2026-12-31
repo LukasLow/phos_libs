@@ -1,0 +1,64 @@
+from .json_number_err import JsonNumberErr
+
+def number_digit(data List[U8], index Int) -> Bool:
+    if index in 0..len(data):
+        digit := data[index]
+        return digit >= 48 and digit <= 57
+    return false
+
+def number_is(data List[U8], index Int, expected U8) -> Bool:
+    if index in 0..len(data):
+        return data[index] == expected
+    return false
+
+# RFC 8259 exactly one token, no surrounding whitespace. The result says
+# whether the lexeme uses the integer production (no fraction/exponent).
+def number_bytes(data List[U8], max_bytes Int) -> Result[Bool, JsonNumberErr]:
+    if max_bytes < 0:
+        return Err(JsonNumberErr.InvalidLimit)
+    if len(data) > max_bytes:
+        return Err(JsonNumberErr.LimitExceeded(max_bytes))
+    index := 0
+    integer := true
+    if number_is(data, index, 45):
+        index += 1
+    if not number_digit(data, index):
+        return Err(JsonNumberErr.InvalidNumber(index))
+    if number_is(data, index, 48):
+        index += 1
+    else:
+        while number_digit(data, index):
+            index += 1
+    if number_is(data, index, 46):
+        integer = false
+        index += 1
+        if not number_digit(data, index):
+            return Err(JsonNumberErr.InvalidNumber(index))
+        while number_digit(data, index):
+            index += 1
+    if number_is(data, index, 101) or number_is(data, index, 69):
+        integer = false
+        index += 1
+        if number_is(data, index, 43) or number_is(data, index, 45):
+            index += 1
+        if not number_digit(data, index):
+            return Err(JsonNumberErr.InvalidNumber(index))
+        while number_digit(data, index):
+            index += 1
+    if index != len(data):
+        return Err(JsonNumberErr.TrailingInput(index))
+    return integer
+
+# Rust lends UTF-8 bytes for the grammar; no input allocation or copy.
+def!rs number_class(source Str, max_bytes Int) -> Result[Bool, JsonNumberErr]:
+    result := rs(source, max_bytes) -> Result[Bool, JsonNumberErr] { number_bytes(source.as_bytes(), max_bytes) }
+    return result?
+
+def validate_number(source Str, max_bytes Int) -> Result[None, JsonNumberErr]:
+    _ := number_class(source, max_bytes)?
+    return None
+
+test "JSON number grammar":
+    match validate_number("-0.125e+009", 11):
+        Ok(_value): assert true
+        Err(_error): assert false

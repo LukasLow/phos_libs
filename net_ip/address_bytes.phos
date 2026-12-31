@@ -1,0 +1,36 @@
+from "prim_core" import reserved_bytes
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr, ipv6_word, word_from_octets, word_high, word_low
+from .ip_addr import IpAddr
+from .ip_parse_err import IpParseErr
+
+def append_address_bytes(buffer List[U8]!mut, value IpAddr):
+    match value:
+        IpAddr.Ipv4(addr):
+            buffer.append(addr.first)
+            buffer.append(addr.second)
+            buffer.append(addr.third)
+            buffer.append(addr.fourth)
+        IpAddr.Ipv6(addr):
+            for index in 0..8:
+                word := ipv6_word(addr, index)
+                buffer.append(word_high(word))
+                buffer.append(word_low(word))
+
+def address_bytes(value IpAddr) -> List[U8]:
+    match value:
+        IpAddr.Ipv4(addr):
+            return [addr.first, addr.second, addr.third, addr.fourth]
+        IpAddr.Ipv6(_addr):
+            buffer List[U8] := reserved_bytes(16) || []
+            append_address_bytes(buffer!mut, value)
+            return buffer
+
+def address_from_bytes(data List[U8]) -> Result[IpAddr, IpParseErr]:
+    size := len(data)
+    if size == 4:
+        return IpAddr.Ipv4(Ipv4Addr(data[0], data[1], data[2], data[3]))
+    if size != 16:
+        return Err(IpParseErr.InvalidByteLength)
+    addr := Ipv6Addr(word_from_octets(data[0], data[1]), word_from_octets(data[2], data[3]), word_from_octets(data[4], data[5]), word_from_octets(data[6], data[7]), word_from_octets(data[8], data[9]), word_from_octets(data[10], data[11]), word_from_octets(data[12], data[13]), word_from_octets(data[14], data[15]))
+    return IpAddr.Ipv6(addr!take)

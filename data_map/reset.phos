@@ -1,0 +1,10 @@
+from .hash_map import ArrayHashMap, reindex
+from .shrink import shrink
+
+def reset(table ArrayHashMap!mut, release Bool):
+    table.rows.clear()
+    if release:
+        table.index.links.clear()
+        shrink(table!mut)
+    else:
+        reindex(table!mut)

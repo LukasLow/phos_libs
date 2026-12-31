@@ -1,0 +1,9 @@
+type JsonErr one:
+    ExpectedQuote(byte_offset Int)
+    UnexpectedEnd(byte_offset Int)
+    RawControl(byte_offset Int)
+    InvalidEscape(byte_offset Int)
+    InvalidHex(byte_offset Int)
+    InvalidSurrogate(byte_offset Int)
+    TrailingInput(byte_offset Int)
+    InvalidUtf8(byte_offset Int)

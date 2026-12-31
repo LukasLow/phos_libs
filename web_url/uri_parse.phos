@@ -1,0 +1,293 @@
+from .path_segment import byte_length, raw_segment_byte
+from .uri_types import UriAuthority, UriReference, UriErr
+
+
+type UriPart one:
+    Path
+    QueryFragment
+    Userinfo
+    RegName
+
+def!rs uri_at(input Str, offset Int) -> Int:
+    return rs(input, offset) -> Int { usize::try_from(offset).ok().and_then(|i| input.as_bytes().get(i)).copied().map(i64::from).unwrap_or(-1) }
+
+def!rs uri_byte_at(input Str, offset Int) -> Result[U8, UriErr]:
+    result := rs(input, offset) -> Result[U8, UriErr] {
+        usize::try_from(offset).ok().and_then(|i| input.as_bytes().get(i)).copied().ok_or(UriErr::InvalidCharacter(offset))
+    }
+    return result?
+
+def!rs uri_slice(input Str, begin Int, end Int) -> Result[Str, UriErr]:
+    result := rs(input, begin, end) -> Result[Str, UriErr] {
+        let begin_index = usize::try_from(begin).map_err(|_| UriErr::InvalidCharacter(begin))?;
+        let finish = usize::try_from(end).map_err(|_| UriErr::InvalidCharacter(begin))?;
+        input.get(begin_index..finish).map(str::to_owned).ok_or(UriErr::InvalidCharacter(begin))
+    }
+    return result?
+
+def uri_alpha(item Int) -> Bool:
+    return (item >= 65 and item <= 90) or (item >= 97 and item <= 122)
+
+def uri_digit(item Int) -> Bool:
+    return item >= 48 and item <= 57
+
+def uri_hex(item Int) -> Bool:
+    return uri_digit(item) or (item >= 65 and item <= 70) or (item >= 97 and item <= 102)
+
+def validate_scheme(input Str, begin Int, end Int) -> Result[Bool, UriErr]:
+    if end - begin > 1048576:
+        return Err(UriErr.Capacity)
+    if begin >= end or not uri_alpha(uri_at(input, begin)):
+        return Err(UriErr.InvalidScheme(begin))
+    index := begin + 1
+    while index < end:
+        item := uri_at(input, index)
+        if not (uri_alpha(item) or uri_digit(item) or item == 43 or item == 45 or item == 46):
+            return Err(UriErr.InvalidScheme(index))
+        index += 1
+    return true
+
+def validate_port(input Str, begin Int, end Int) -> Result[Bool, UriErr]:
+    if end - begin > 1048576:
+        return Err(UriErr.Capacity)
+    for offset in begin..end:
+        if not uri_digit(uri_at(input, offset)):
+            return Err(UriErr.InvalidPort(offset))
+    return true
+
+def allowed_uri_byte(item U8, part UriPart) -> Bool:
+    match part:
+        UriPart.Path:
+            return raw_segment_byte(item) or item == 47
+        UriPart.QueryFragment:
+            return raw_segment_byte(item) or item == 47 or item == 63
+        UriPart.Userinfo:
+            return raw_segment_byte(item) and item != 64
+        UriPart.RegName:
+            return raw_segment_byte(item) and item != 58 and item != 64
+
+# Validate complete percent escapes in their original encoded byte domain.
+# No conversion to decoded bytes or UTF-8 is performed here.
+def validate_component(input Str, begin Int, end Int, part UriPart) -> Result[Bool, UriErr]:
+    if end - begin > 1048576:
+        return Err(UriErr.Capacity)
+    offset := begin
+    while offset < end:
+        item := uri_byte_at(input, offset)?
+        if item == 37:
+            if end - offset < 3:
+                return Err(UriErr.TruncatedEscape(offset))
+            if not uri_hex(uri_at(input, offset + 1)) or not uri_hex(uri_at(input, offset + 2)):
+                return Err(UriErr.InvalidEscape(offset))
+            offset += 3
+        else:
+            if not allowed_uri_byte(item, part):
+                return Err(UriErr.InvalidCharacter(offset))
+            offset += 1
+    return true
+
+# RFC 3986 dec-octet; only used in the terminal dotted tail of an IP literal.
+def valid_ipv4_tail(input Str, begin Int, end Int) -> Bool:
+    index := begin
+    for octet in 0..4:
+        begin_index := index
+        if index >= end or not uri_digit(uri_at(input, index)):
+            return false
+        number := 0
+        while index < end and uri_digit(uri_at(input, index)):
+            if index > begin_index and uri_at(input, begin_index) == 48:
+                return false
+            number = number * 10 + uri_at(input, index) - 48
+            if number > 255:
+                return false
+            index += 1
+        if octet < 3:
+            if index >= end or uri_at(input, index) != 46:
+                return false
+            index += 1
+    return index == end
+
+# Syntax validator only, not a numeric address, zone, or network provider.
+def valid_ipv6_literal(input Str, begin Int, end Int) -> Bool:
+    if end - begin > 45 or begin >= end:
+        return false
+    index := begin
+    groups := 0
+    compressed := false
+    if uri_at(input, index) == 58:
+        if index + 1 >= end or uri_at(input, index + 1) != 58:
+            return false
+        compressed = true
+        index += 2
+    while index < end:
+        if groups >= 8:
+            return false
+        begin_index := index
+        digits := 0
+        while index < end and uri_hex(uri_at(input, index)):
+            digits += 1
+            if digits > 4:
+                return false
+            index += 1
+        if index < end and uri_at(input, index) == 46:
+            if groups > 6 or digits == 0 or not valid_ipv4_tail(input, begin_index, end):
+                return false
+            groups += 2
+            index = end
+            break
+        if digits == 0:
+            return false
+        groups += 1
+        if index == end:
+            break
+        if uri_at(input, index) != 58:
+            return false
+        index += 1
+        if index < end and uri_at(input, index) == 58:
+            if compressed:
+                return false
+            compressed = true
+            index += 1
+        elseif index == end:
+            return false
+    if compressed:
+        return groups < 8
+    return groups == 8
+
+# IPvFuture: literal v (case-insensitive), 1+ HEXDIG, dot, then
+# 1+ unreserved/sub-delims/colon. No percent escapes, zones or @.
+def valid_ipvfuture(input Str, begin Int, end Int) -> Bool:
+    index := begin + 1
+    begin_index := index
+    while index < end and uri_hex(uri_at(input, index)):
+        index += 1
+    if index == begin_index or index >= end or uri_at(input, index) != 46:
+        return false
+    index += 1
+    if index >= end:
+        return false
+    while index < end:
+        # ASCII byte conversion is already bounded by the string byte index.
+        item := uri_byte_at(input, index) || 0
+        if not raw_segment_byte(item) or item == 64:
+            return false
+        index += 1
+    return true
+
+def validate_literal(input Str, begin Int, end Int) -> Result[Bool, UriErr]:
+    if end - begin > 1048576:
+        return Err(UriErr.Capacity)
+    if begin >= end:
+        return Err(UriErr.InvalidHostLiteral(begin))
+    first := uri_at(input, begin)
+    valid := false
+    if first == 118 or first == 86:
+        valid = valid_ipvfuture(input, begin, end)
+    else:
+        valid = valid_ipv6_literal(input, begin, end)
+    if not valid:
+        return Err(UriErr.InvalidHostLiteral(begin))
+    return true
+
+
+def parse_authority(input Str, begin Int, end Int) -> Result[UriAuthority, UriErr]:
+    mark := -1
+    for offset in begin..end:
+        if uri_at(input, offset) == 64:
+            if mark >= 0:
+                return Err(UriErr.InvalidAuthority(offset))
+            mark = offset
+    userinfo Str? := None
+    host_begin := begin
+    if mark >= 0:
+        _valid_userinfo := validate_component(input, begin, mark, UriPart.Userinfo)?
+        raw := uri_slice(input, begin, mark)?
+        userinfo = Some(raw!take)
+        host_begin = mark + 1
+    literal := host_begin < end and uri_at(input, host_begin) == 91
+    host_end := host_begin
+    host_text Str := ""
+    port_mark := -1
+    if literal:
+        host_end = host_begin + 1
+        while host_end < end and uri_at(input, host_end) != 93:
+            host_end += 1
+        if host_end == end:
+            return Err(UriErr.InvalidHostLiteral(host_begin))
+        _valid_literal := validate_literal(input, host_begin + 1, host_end)?
+        host_text = uri_slice(input, host_begin + 1, host_end)?
+        if host_end + 1 < end:
+            if uri_at(input, host_end + 1) != 58:
+                return Err(UriErr.InvalidAuthority(host_end + 1))
+            port_mark = host_end + 1
+    else:
+        while host_end < end and uri_at(input, host_end) != 58:
+            host_end += 1
+        _valid_name := validate_component(input, host_begin, host_end, UriPart.RegName)?
+        host_text = uri_slice(input, host_begin, host_end)?
+        if host_end < end:
+            port_mark = host_end
+    port Str? := None
+    if port_mark >= 0:
+        _valid_port := validate_port(input, port_mark + 1, end)?
+        raw := uri_slice(input, port_mark + 1, end)?
+        port = Some(raw!take)
+    return UriAuthority(userinfo!take, host_text!take, literal, port!take)
+
+# Raw URI-reference including relative forms. Empty optional values retain
+# their delimiters. Neither percent decoding nor scheme-specific policy occurs.
+def uri_parse(input Str) -> Result[UriReference, UriErr]:
+    size := byte_length(input)
+    if size > 1048576:
+        return Err(UriErr.Capacity)
+    fragment_mark := -1
+    query_mark := -1
+    hier_end := size
+    for offset in 0..size:
+        item := uri_at(input, offset)
+        if item == 35:
+            fragment_mark = offset
+            if hier_end == size:
+                hier_end = offset
+            break
+        if item == 63 and query_mark < 0:
+            query_mark = offset
+            hier_end = offset
+    hier_begin := 0
+    scheme Str? := None
+    for offset in 0..hier_end:
+        item := uri_at(input, offset)
+        if item == 47:
+            break
+        if item == 58:
+            _valid_scheme := validate_scheme(input, 0, offset)?
+            raw := uri_slice(input, 0, offset)?
+            scheme = Some(raw!take)
+            hier_begin = offset + 1
+            break
+    authority UriAuthority? := None
+    path_begin := hier_begin
+    if hier_end - hier_begin >= 2 and uri_at(input, hier_begin) == 47 and uri_at(input, hier_begin + 1) == 47:
+        begin_index := hier_begin + 2
+        finish := begin_index
+        while finish < hier_end and uri_at(input, finish) != 47:
+            finish += 1
+        parsed := parse_authority(input, begin_index, finish)?
+        authority = Some(parsed!take)
+        path_begin = finish
+    _valid_path := validate_component(input, path_begin, hier_end, UriPart.Path)?
+    path := uri_slice(input, path_begin, hier_end)?
+    query Str? := None
+    if query_mark >= 0:
+        finish := size
+        if fragment_mark >= 0:
+            finish = fragment_mark
+        _valid_query := validate_component(input, query_mark + 1, finish, UriPart.QueryFragment)?
+        raw := uri_slice(input, query_mark + 1, finish)?
+        query = Some(raw!take)
+    fragment Str? := None
+    if fragment_mark >= 0:
+        _valid_fragment := validate_component(input, fragment_mark + 1, size, UriPart.QueryFragment)?
+        raw := uri_slice(input, fragment_mark + 1, size)?
+        fragment = Some(raw!take)
+    return UriReference(scheme!take, authority!take, path!take, query!take, fragment!take)

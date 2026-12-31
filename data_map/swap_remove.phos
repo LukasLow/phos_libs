@@ -1,0 +1,35 @@
+from .hash_map import ArrayHashMap, _bucket
+from .entries import Pair
+
+# Repair the incoming edge of a chain node (bucket head or predecessor).
+def _redirect(table ArrayHashMap!mut, position Int, target Int):
+    if position in 0..len(table.rows):
+        bucket := _bucket(table.index, table.rows[position].key)
+        if bucket in 0..len(table.index.heads):
+            cursor := table.index.heads[bucket]
+            if cursor == position:
+                table.index.heads[bucket] = target
+                return
+            while cursor >= 0:
+                if cursor in 0..len(table.index.links):
+                    if table.index.links[cursor] == position:
+                        table.index.links[cursor] = target
+                        return
+                    cursor = table.index.links[cursor]
+                else:
+                    break
+
+def!rs swap_remove(table ArrayHashMap!mut, position Int) -> Pair[Str, Int]?:
+    if not (position in 0..len(table.rows)):
+        return None
+    if position in 0..len(table.index.links):
+        successor := table.index.links[position]
+        _redirect(table!mut, position, successor)
+        last := len(table.rows) - 1
+        if position != last:
+            _redirect(table!mut, last, position)
+        return rs(table, position) -> Pair[Str, Int]? {
+            table.index.links.swap_remove(position as usize);
+            Some(table.rows.swap_remove(position as usize))
+        }
+    return None

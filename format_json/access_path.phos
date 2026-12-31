@@ -1,0 +1,169 @@
+from .json_value import JsonValue
+from .json_access_types import JsonPathStep, JsonKind, JsonAccessLimits, JsonAccessErr
+from .validate_number import number_bytes
+from .number_as_int import number_as_int
+from .number_as_float import number_as_float
+
+# Internal projection. Text is allocated only when requested, not for
+# kind/boolean/container-length queries.
+type AccessMode one:
+    Kind
+    Bool
+    Number
+    String
+    Array
+    Object
+
+type AccessProjection all:
+    kind JsonKind
+    truth Bool
+    text Str
+    length Int
+
+# One bounded borrowed walk. Phos cannot return a free borrowed value
+# or keep references into a recursive owned sum. The native bridge
+# retains references only during this call, never clones a subtree.
+def!rs inspect_access(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits, request AccessMode) -> Result[AccessProjection, JsonAccessErr]:
+    result := rs(root, path, limits, request) -> Result[AccessProjection, JsonAccessErr] {
+        if limits.max_steps < 0 || limits.max_steps > 128 || limits.max_members < 0 ||
+            limits.max_name_bytes < 0 || limits.max_value_bytes < 0 {
+            return Err(JsonAccessErr::InvalidLimits);
+        }
+        if path.len() as i64 > limits.max_steps {
+            return Err(JsonAccessErr::StepLimit(limits.max_steps));
+        }
+        let kind_of = |value: &JsonValue| match value {
+            JsonValue::Null => JsonKind::Null,
+            JsonValue::Bool(_) => JsonKind::Bool,
+            JsonValue::Number(_) => JsonKind::Number,
+            JsonValue::String(_) => JsonKind::String,
+            JsonValue::Array(_) => JsonKind::Array,
+            JsonValue::Object(_) => JsonKind::Object,
+        };
+        let mut current = root;
+        let mut names_left = limits.max_name_bytes;
+        let mut members_left = limits.max_members;
+        for (offset, segment) in path.iter().enumerate() {
+            let step = offset as i64;
+            match segment {
+                JsonPathStep::Index(index) => {
+                    let JsonValue::Array(items) = current else {
+                        return Err(JsonAccessErr::WrongKind(step, JsonKind::Array, kind_of(current)));
+                    };
+                    let idx = usize::try_from(*index).map_err(|_| JsonAccessErr::IndexOutOfBounds(step, *index))?;
+                    current = items.get(idx).ok_or(JsonAccessErr::IndexOutOfBounds(step, *index))?;
+                }
+                JsonPathStep::Key(name) => {
+                    let JsonValue::Object(items) = current else {
+                        return Err(JsonAccessErr::WrongKind(step, JsonKind::Object, kind_of(current)));
+                    };
+                    let bytes = name.len() as i64;
+                    if bytes > names_left { return Err(JsonAccessErr::NameByteLimit(step, limits.max_name_bytes)); }
+                    names_left -= bytes;
+                    let mut found = None;
+                    for member in items {
+                        if members_left == 0 { return Err(JsonAccessErr::MemberLimit(step, limits.max_members)); }
+                        members_left -= 1;
+                        let bytes = member.name.len() as i64;
+                        if bytes > names_left { return Err(JsonAccessErr::NameByteLimit(step, limits.max_name_bytes)); }
+                        names_left -= bytes;
+                        if member.name == *name {
+                            if found.is_some() {
+                                return Err(JsonAccessErr::DuplicateName(step));
+                            }
+                            found = Some(&member.value);
+                        }
+                    }
+                    current = found.ok_or(JsonAccessErr::MissingName(step))?;
+                }
+            }
+        }
+        let step = path.len() as i64;
+        let mut projected = AccessProjection {
+            kind: kind_of(current), truth: false, text: String::new(), length: 0
+        };
+        let wrong_kind = |expected| JsonAccessErr::WrongKind(step, expected, kind_of(current));
+        let copy_text = |text: &str| {
+            if text.len() as i64 > limits.max_value_bytes {
+                return Err(JsonAccessErr::ValueByteLimit(step, limits.max_value_bytes));
+            }
+            let mut output = String::new();
+            output.try_reserve_exact(text.len()).map_err(|_| JsonAccessErr::AllocationFailed(step))?;
+            output.push_str(text);
+            Ok(output)
+        };
+        match request {
+            AccessMode::Kind => {}
+            AccessMode::Bool => match current {
+                JsonValue::Bool(value) => projected.truth = *value,
+                _ => return Err(wrong_kind(JsonKind::Bool)),
+            }
+            AccessMode::String => match current {
+                JsonValue::String(value) => projected.text = copy_text(value)?,
+                _ => return Err(wrong_kind(JsonKind::String)),
+            }
+            AccessMode::Number => match current {
+                JsonValue::Number(value) => {
+                    if value.len() as i64 > limits.max_value_bytes {
+                        return Err(JsonAccessErr::ValueByteLimit(step, limits.max_value_bytes));
+                    }
+                    number_bytes(value.as_bytes(), limits.max_value_bytes)
+                        .map_err(|cause| JsonAccessErr::InvalidNumber(step, cause))?;
+                    projected.text = copy_text(value)?;
+                }
+                _ => return Err(wrong_kind(JsonKind::Number)),
+            }
+            AccessMode::Array => match current {
+                JsonValue::Array(items) => projected.length = items.len() as i64,
+                _ => return Err(wrong_kind(JsonKind::Array)),
+            }
+            AccessMode::Object => match current {
+                JsonValue::Object(items) => projected.length = items.len() as i64,
+                _ => return Err(wrong_kind(JsonKind::Object)),
+            }
+        }
+        Ok(projected)
+    }
+    return result?
+
+def kind_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[JsonKind, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.Kind)?
+    return value.kind!take
+
+def bool_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Bool, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.Bool)?
+    return value.truth
+
+def string_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Str, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.String)?
+    return value.text!take
+
+def number_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Str, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.Number)?
+    return value.text!take
+
+def int_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Int, JsonAccessErr]:
+    lexeme := number_at(root, path, limits)?
+    result := number_as_int(lexeme, limits.max_value_bytes)
+    match result!take:
+        Ok(value):
+            return value
+        Err(cause):
+            return Err(JsonAccessErr.InvalidNumber(len(path), cause!take))
+
+def float_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Float, JsonAccessErr]:
+    lexeme := number_at(root, path, limits)?
+    result := number_as_float(lexeme, limits.max_value_bytes)
+    match result!take:
+        Ok(value):
+            return value
+        Err(cause):
+            return Err(JsonAccessErr.InvalidNumber(len(path), cause!take))
+
+def array_length_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Int, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.Array)?
+    return value.length
+
+def object_length_at(root JsonValue, path List[JsonPathStep], limits JsonAccessLimits) -> Result[Int, JsonAccessErr]:
+    value := inspect_access(root, path, limits, AccessMode.Object)?
+    return value.length

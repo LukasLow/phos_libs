@@ -1,0 +1,9 @@
+from .extend import Conflict
+
+def!rs merge[Key Ord, Value](items Map[Key, Value]!mut, other Map[Key, Value]!take, conflict Conflict!take):
+    if conflict == Conflict.Replace:
+        rs(items, other) { items.extend(other); }
+    else:
+        rs(items, other) {
+            for (key, value) in other { items.entry(key).or_insert(value); }
+        }

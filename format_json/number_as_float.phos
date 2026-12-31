@@ -1,0 +1,15 @@
+from .json_number_err import JsonNumberErr
+from .validate_number import validate_number
+
+# Explicit rounded IEEE binary64 conversion. Keep the original text for
+# exact re-emission. Infinity/NaN is never returned.
+def!rs parse_finite(source Str) -> Result[Float, JsonNumberErr]:
+    result := rs(source) -> Result[Float, JsonNumberErr] {
+        let value = source.parse::<f64>().map_err(|_| JsonNumberErr::OutOfRange)?;
+        if value.is_finite() { Ok(value) } else { Err(JsonNumberErr::OutOfRange) }
+    }
+    return result?
+
+def number_as_float(source Str, max_bytes Int) -> Result[Float, JsonNumberErr]:
+    validate_number(source, max_bytes)?
+    return parse_finite(source)?

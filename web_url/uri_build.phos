@@ -1,0 +1,99 @@
+from .path_segment import byte_length
+from .uri_types import UriAuthority, UriReference, UriErr
+from .uri_parse import UriPart, uri_at, validate_scheme, validate_port, validate_component, validate_literal
+
+# Fallible text-copy boundary. All delimiter choices and validation remain in
+# Phos. The same 1 MiB raw URI cap applies to parsing and building.
+def!rs append_uri_text(output List[U8]!mut, value Str) -> Result[Bool, UriErr]:
+    result := rs(output, value) -> Result[Bool, UriErr] {
+        let size = output.len().checked_add(value.len()).ok_or(UriErr::Capacity)?;
+        if size > 1_048_576 { return Err(UriErr::Capacity); }
+        output.try_reserve(value.len()).map_err(|_| UriErr::Capacity)?;
+        output.extend_from_slice(value.as_bytes());
+        Ok(true)
+    }
+    return result?
+
+def append_authority(output List[U8]!mut, value UriAuthority) -> Result[Bool, UriErr]:
+    _authority_marker := append_uri_text(output!mut, "//")?
+    match value.userinfo:
+        Some(userinfo):
+            _valid_userinfo := validate_component(userinfo, 0, byte_length(userinfo), UriPart.Userinfo)?
+            _added_userinfo := append_uri_text(output!mut, userinfo)?
+            _added_at := append_uri_text(output!mut, "@")?
+        None:
+            _absent := true
+    if value.literal:
+        _valid_literal := validate_literal(value.host, 0, byte_length(value.host))?
+        _open := append_uri_text(output!mut, "[")?
+        _lit := append_uri_text(output!mut, value.host)?
+        _close := append_uri_text(output!mut, "]")?
+    else:
+        _valid_name := validate_component(value.host, 0, byte_length(value.host), UriPart.RegName)?
+        _name := append_uri_text(output!mut, value.host)?
+    match value.port:
+        Some(port):
+            _valid_port := validate_port(port, 0, byte_length(port))?
+            _port_separator := append_uri_text(output!mut, ":")?
+            _added_port := append_uri_text(output!mut, port)?
+        None:
+            _absent := true
+    return true
+
+# All public record fields can be constructed manually; validate them rather
+# than allowing a field to inject a delimiter into another URI component.
+def uri_build(value UriReference) -> Result[Str, UriErr]:
+    path_size := byte_length(value.path)
+    if path_size > 1048576:
+        return Err(UriErr.Capacity)
+    if value.authority != None:
+        if path_size > 0 and uri_at(value.path, 0) != 47:
+            return Err(UriErr.InvalidStructure)
+    else:
+        if path_size >= 2 and uri_at(value.path, 0) == 47 and uri_at(value.path, 1) == 47:
+            return Err(UriErr.InvalidStructure)
+        if value.scheme == None:
+            for offset in 0..path_size:
+                item := uri_at(value.path, offset)
+                if item == 47:
+                    break
+                if item == 58:
+                    return Err(UriErr.InvalidStructure)
+    output List[U8] := []
+    match value.scheme:
+        Some(scheme):
+            _valid_scheme := validate_scheme(scheme, 0, byte_length(scheme))?
+            _added_scheme := append_uri_text(output!mut, scheme)?
+            _scheme_separator := append_uri_text(output!mut, ":")?
+        None:
+            _absent := true
+    match value.authority:
+        Some(authority):
+            _added_authority := append_authority(output!mut, authority)?
+        None:
+            _absent := true
+    _valid_path := validate_component(value.path, 0, path_size, UriPart.Path)?
+    _added_path := append_uri_text(output!mut, value.path)?
+    match value.query:
+        Some(query):
+            _valid_query := validate_component(query, 0, byte_length(query), UriPart.QueryFragment)?
+            _query_separator := append_uri_text(output!mut, "?")?
+            _added_query := append_uri_text(output!mut, query)?
+        None:
+            _absent := true
+    match value.fragment:
+        Some(fragment):
+            _valid_fragment := validate_component(fragment, 0, byte_length(fragment), UriPart.QueryFragment)?
+            _fragment_separator := append_uri_text(output!mut, "#")?
+            _added_fragment := append_uri_text(output!mut, fragment)?
+        None:
+            _absent := true
+    return finish_uri(output!take)?
+
+# Validated URI components contain ASCII only; retain a typed fallback
+# rather than assuming or using unchecked UTF-8 conversion.
+def!rs finish_uri(data List[U8]!take) -> Result[Str, UriErr]:
+    result := rs(data) -> Result[Str, UriErr] {
+        String::from_utf8(data).map_err(|error| UriErr::InvalidCharacter(error.utf8_error().valid_up_to() as i64))
+    }
+    return result?

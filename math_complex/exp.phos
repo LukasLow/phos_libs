@@ -1,0 +1,13 @@
+import "math_numerics" as math
+from .number import Complex
+from .checked import checked
+
+def exp(value Complex) -> Result[Complex, Str]:
+    pair := math:sincos(value.imaginary)?
+    # Zweite Hälfte erst nach der Projektion multiplizieren. So kann
+    # jede Komponente in Float passen, obwohl exp(real) überläuft.
+    if value.real > 700.0 or value.real < -700.0:
+        half := math:exp(0.5 * value.real)?
+        return checked((half * pair.cosine) * half, (half * pair.sine) * half)?
+    radius := math:exp(value.real)?
+    return Complex(radius * pair.cosine, radius * pair.sine)

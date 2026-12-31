@@ -1,0 +1,14 @@
+from .entries import Pair
+from .insert_new import insert_new
+from .insert import insert
+
+type Conflict one:
+    Keep
+    Replace
+
+def extend[Key Ord, Value](items Map[Key, Value]!mut, pairs List[Pair[Key, Value]]!take, conflict Conflict!take):
+    for pair in pairs!take:
+        if conflict == Conflict.Keep:
+            _ := insert_new(items!mut, pair.key!take, pair.value!take)
+        else:
+            insert(items!mut, pair.key!take, pair.value!take)

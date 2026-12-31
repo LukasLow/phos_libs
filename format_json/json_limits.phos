@@ -1,0 +1,11 @@
+# max_depth is bounded to 128, including arrays/objects nested at the root.
+# max_string_bytes is encoded interior bytes (escapes count as their source
+# length); decoded bytes cannot exceed it. All punctuation counts as tokens.
+# max_members applies per container; max_tokens also bounds total nodes.
+type JsonLimits all:
+    max_input_bytes Int
+    max_depth Int
+    max_tokens Int
+    max_token_bytes Int
+    max_string_bytes Int
+    max_members Int

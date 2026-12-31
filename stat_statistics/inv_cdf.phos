@@ -1,0 +1,127 @@
+from "math_numerics" import fma, is_finite, log, sqrt
+from .compensated import Total
+from .normal import NormalDist, validate
+from .stats_err import StatsErr
+
+# Rational interpolation in the three coordinates used by AS 241.
+# Coefficients generated independently by tests/references/stats/inverse_fit.py.
+# All arguments and denominator coefficients are nonnegative, Q(0) = 1.
+# Compensated Horner. Carry the product and addition residuals through
+# to the final quotient instead of rounding at every polynomial degree.
+def advance(state Total!mut, arg F64, coefficient F64, error F64):
+    product := state.high * arg
+    lost := fma(state.high, arg, -product)
+    combined := product + coefficient
+    recovered := combined - product
+    lost += (product - (combined - recovered)) + (coefficient - recovered)
+    state.low = fma(state.low, arg, lost + error)
+    state.high = combined
+
+def quotient(top Total, bottom Total, multiplier F64) -> F64:
+    numerator := multiplier * top.high
+    low := fma(multiplier, top.high, -numerator) + multiplier * top.low
+    ratio := numerator / bottom.high
+    residual := fma(-ratio, bottom.high, numerator) + low - ratio * bottom.low
+    return ratio + residual / bottom.high
+
+def central_score(arg F64, multiplier F64) -> F64:
+    top := Total(22943.61549973866, -0.0000000000009626993528997902)
+    advance(top!mut, arg, 520889.04297438846, -0.000000000026201030479646783)
+    advance(top!mut, arg, 1810819.1199299116, 0.000000000010492070553822242)
+    advance(top!mut, arg, 2183749.761997883, -0.00000000011137099745827538)
+    advance(top!mut, arg, 1199613.1640274904, 0.000000000010668970988661736)
+    advance(top!mut, arg, 340941.0087301369, -0.000000000009119763768114799)
+    advance(top!mut, arg, 53081.45921220204, 0.0000000000023828702740972734)
+    advance(top!mut, arg, 4542.189204464294, 0.0000000000002770854287779115)
+    advance(top!mut, arg, 199.56482986657224, -0.000000000000012946256233822389)
+    advance(top!mut, arg, 3.5065612442343914, 0.00000000000000009869150367532202)
+    bottom := Total(59469.62608149059, 0.0000000000015493291222768715)
+    advance(bottom!mut, arg, 543569.6339125967, -0.000000000001287937435186604)
+    advance(bottom!mut, arg, 1257839.442482588, 0.00000000009831984398968131)
+    advance(bottom!mut, arg, 1175722.1622212385, 0.00000000002962770820272435)
+    advance(bottom!mut, arg, 539499.927990966, 0.000000000007783236116950088)
+    advance(bottom!mut, arg, 133917.9521290391, -0.00000000001112709691278003)
+    advance(bottom!mut, arg, 18753.935969424838, -0.00000000000015772149768924573)
+    advance(bottom!mut, arg, 1473.5990691178847, -0.000000000000012721424264143841)
+    advance(bottom!mut, arg, 60.35695776865834, 0.0000000000000028415972538255805)
+    advance(bottom!mut, arg, 1.0, 0.0)
+    return quotient(top, bottom, multiplier)
+
+def moderate_score(arg F64, multiplier F64) -> F64:
+    top := Total(0.00000862679644777697, 0.0000000000000000000007002470620464928)
+    advance(top!mut, arg, 0.0004935127599648008, -0.000000000000000000038754735553451687)
+    advance(top!mut, arg, 0.010120981479876546, -0.00000000000000000016901106422275237)
+    advance(top!mut, arg, 0.10397146863187581, -0.0000000000000000021347845201759588)
+    advance(top!mut, arg, 0.6165039954449619, 0.000000000000000017447536814301056)
+    advance(top!mut, arg, 2.2472313155745467, 0.00000000000000008084930680373268)
+    advance(top!mut, arg, 5.084938701750431, -0.00000000000000013970846694116742)
+    advance(top!mut, arg, 6.86546173461482, 0.00000000000000011619675239368096)
+    advance(top!mut, arg, 4.956338830021056, -0.0000000000000004322790666636196)
+    advance(top!mut, arg, 1.4234371107496835, 0.00000000000000007952548366035661)
+    bottom := Total(0.0000000000014490052923694622, 0.00000000000000000000000000007440002014548831)
+    advance(bottom!mut, arg, 0.000006099816825334653, 0.00000000000000000000037857259182377685)
+    advance(bottom!mut, arg, 0.0003392428135452515, -0.000000000000000000015721113341568856)
+    advance(bottom!mut, arg, 0.006632244989602664, 0.0000000000000000003715876071078759)
+    advance(bottom!mut, arg, 0.06367591569494808, 0.0000000000000000067480919280769116)
+    advance(bottom!mut, arg, 0.3458758627532183, -0.000000000000000020331099706405823)
+    advance(bottom!mut, arg, 1.1250815047462026, 0.00000000000000007984585435035749)
+    advance(bottom!mut, arg, 2.1715590843330457, -0.0000000000000001430974510644951)
+    advance(bottom!mut, arg, 2.282215432046914, 0.00000000000000008655664413923489)
+    advance(bottom!mut, arg, 1.0, 0.0)
+    return quotient(top, bottom, multiplier)
+
+def outer_score(arg F64, multiplier F64) -> F64:
+    top := Total(0.0000000019955949514859084, 0.00000000000000000000000007392641742473392)
+    advance(top!mut, arg, 0.0000004496175306813821, -0.000000000000000000000026369088260612518)
+    advance(top!mut, arg, 0.00003483429027226966, 0.0000000000000000000006830886243670139)
+    advance(top!mut, arg, 0.0012775758304355148, 0.00000000000000000005811960077546073)
+    advance(top!mut, arg, 0.02521364787700377, 0.000000000000000000043939843689342447)
+    advance(top!mut, arg, 0.2822442963079904, -0.000000000000000016107717640823525)
+    advance(top!mut, arg, 1.7887858462328703, -0.00000000000000008289025837516832)
+    advance(top!mut, arg, 5.966432120665521, -0.0000000000000003155505293472354)
+    advance(top!mut, arg, 8.120594767905024, -0.00000000000000010292269252848721)
+    bottom := Total(0.000000000000000004787267998296054, 0.00000000000000000000000000000000030415570427380305)
+    advance(bottom!mut, arg, 0.000000001411095285630578, 0.00000000000000000000000006713229644501099)
+    advance(bottom!mut, arg, 0.00000030946310031124373, -0.000000000000000000000006196185626276468)
+    advance(bottom!mut, arg, 0.000022780026100192363, -0.0000000000000000000006890200002103936)
+    advance(bottom!mut, arg, 0.0007676078824572101, 0.000000000000000000001691265484101672)
+    advance(bottom!mut, arg, 0.01327718629044602, -0.0000000000000000006661105146063373)
+    advance(bottom!mut, arg, 0.12135925237442578, 0.0000000000000000068191658616580096)
+    advance(bottom!mut, arg, 0.5553986305158477, 0.00000000000000004656400663510813)
+    advance(bottom!mut, arg, 1.0, 0.0)
+    return quotient(top, bottom, multiplier)
+
+def inv_cdf(dist NormalDist, probability F64) -> Result[F64, StatsErr]:
+    _ := validate(dist)?
+    if not is_finite(probability) or probability <= 0.0 or probability >= 1.0:
+        return Err(StatsErr.InvalidProbability)
+    delta := probability - 0.5
+    score := 0.0
+    # Dyadic boundaries avoid crossing the interval due to rounded subtraction.
+    if probability >= 0.0625 and probability <= 0.9375:
+        # Factoring out delta keeps near-median scores relatively accurate.
+        argument := fma(-delta, delta, 0.19140625)
+        score = central_score(argument, delta)
+    else:
+        tail := probability
+        if delta > 0.0:
+            tail = 1.0 - probability
+        logarithm := log(tail) || 0.0
+        radius := sqrt(-logarithm) || -1.0
+        if radius < 1.6:
+            return Err(StatsErr.NumericOverflow)
+        if radius <= 6.0:
+            score = moderate_score(radius - 1.6, 1.0)
+        else:
+            score = outer_score(radius - 6.0, 1.0)
+        # log and sqrt can round the first tail point below the adjoining
+        # central endpoint. The exact magnitude cannot be smaller there.
+        endpoint := central_score(0.0, 0.4375)
+        if score < endpoint:
+            score = endpoint
+        if delta < 0.0:
+            score = -score
+    result := fma(score, dist.stddev, dist.mean)
+    if not is_finite(result):
+        return Err(StatsErr.NumericOverflow)
+    return result

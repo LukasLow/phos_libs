@@ -1,0 +1,28 @@
+from .address_family import AddressFamily
+from .ip_addr import IpAddr
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr
+
+# Fresh fixed values, so callers may edit their own copy.
+def unspecified(family AddressFamily) -> IpAddr:
+    match family:
+        AddressFamily.Ipv4:
+            return IpAddr.Ipv4(Ipv4Addr(0, 0, 0, 0))
+        AddressFamily.Ipv6:
+            return IpAddr.Ipv6(Ipv6Addr(0, 0, 0, 0, 0, 0, 0, 0))
+
+def loopback(family AddressFamily) -> IpAddr:
+    match family:
+        AddressFamily.Ipv4:
+            return IpAddr.Ipv4(Ipv4Addr(127, 0, 0, 1))
+        AddressFamily.Ipv6:
+            return IpAddr.Ipv6(Ipv6Addr(0, 0, 0, 0, 0, 0, 0, 1))
+
+def broadcast() -> IpAddr:
+    return IpAddr.Ipv4(Ipv4Addr(255, 255, 255, 255))
+
+def all_nodes() -> IpAddr:
+    return IpAddr.Ipv6(Ipv6Addr(65282, 0, 0, 0, 0, 0, 0, 1))
+
+def all_routers() -> IpAddr:
+    return IpAddr.Ipv6(Ipv6Addr(65282, 0, 0, 0, 0, 0, 0, 2))

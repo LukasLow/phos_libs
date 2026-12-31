@@ -1,0 +1,62 @@
+from .types import HeaderField
+from .collection_types import Headers, HeaderLimits, HeaderLimitKind, HeaderCollectionErr
+from .collection import header_validate_name, header_value_bounds
+
+def!rs reserve_headers(size Int) -> Result[List[U8], HeaderCollectionErr]:
+    result := rs(size) -> Result[List[U8], HeaderCollectionErr] {
+        let amount = usize::try_from(size).map_err(|_| HeaderCollectionErr::AllocationFailed(size))?;
+        let mut output = Vec::new();
+        output.try_reserve_exact(amount).map_err(|_| HeaderCollectionErr::AllocationFailed(size))?;
+        Ok(output)
+    }
+    return result?
+
+# Canonical Name: value CRLF, including one SP for an empty value.
+# Check every field and all output limits before allocating any output.
+def serialize_headers(state Headers, limits HeaderLimits) -> Result[List[U8], HeaderCollectionErr]:
+    if limits.total_bytes < 0 or limits.line_bytes < 0 or limits.fields < 0 or limits.name_bytes < 0 or limits.value_bytes < 0:
+        return Err(HeaderCollectionErr.InvalidLimits)
+    if limits.total_bytes < 2:
+        return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.TotalBytes, -1, limits.total_bytes))
+    if len(state.fields) > limits.fields:
+        return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.Fields, limits.fields, limits.fields))
+    total := 2
+    field_index := 0
+    for field in state.fields:
+        name_bytes := len(field.name)
+        if name_bytes > limits.name_bytes:
+            return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.NameBytes, field_index, limits.name_bytes))
+        # Bound raw stored bytes too, before scanning/trim validation of a
+        # directly constructed value with arbitrarily long surrounding OWS.
+        if len(field.value) > limits.value_bytes:
+            return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.ValueBytes, field_index, limits.value_bytes))
+        _ := header_validate_name(field.name, field_index)?
+        bounds := header_value_bounds(field.value, field_index)?
+        value_bytes := bounds.end - bounds.begin
+        # Compare before addition, even when the caller uses Int::MAX.
+        if limits.line_bytes < 4 or name_bytes > limits.line_bytes - 4:
+            return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.LineBytes, field_index, limits.line_bytes))
+        if value_bytes > limits.line_bytes - 4 - name_bytes:
+            return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.LineBytes, field_index, limits.line_bytes))
+        line_bytes := name_bytes + value_bytes + 4
+        if line_bytes > limits.total_bytes - total:
+            return Err(HeaderCollectionErr.LimitExceeded(HeaderLimitKind.TotalBytes, field_index, limits.total_bytes))
+        total += line_bytes
+        field_index += 1
+    output := reserve_headers(total)?
+    field_index = 0
+    for field in state.fields:
+        bounds := header_value_bounds(field.value, field_index)?
+        for item in field.name:
+            output.append(item)
+        output.append(58)
+        output.append(32)
+        for index in bounds.begin..bounds.end:
+            if index in 0..len(field.value):
+                output.append(field.value[index])
+        output.append(13)
+        output.append(10)
+        field_index += 1
+    output.append(13)
+    output.append(10)
+    return output

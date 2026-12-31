@@ -1,0 +1,29 @@
+from .get import get
+
+type ChainMap all:
+    layers List[Map[Str, Int]]
+
+def chain_map(root Map[Str, Int]!take) -> ChainMap:
+    layers List[Map[Str, Int]] := []
+    layers.append(root!take)
+    return ChainMap(layers!take)
+
+def child(chain ChainMap!mut, layer Map[Str, Int]!take):
+    chain.layers.append(layer!take)
+
+def parent(chain ChainMap!mut) -> Map[Str, Int]?:
+    if len(chain.layers) < 2:
+        return None
+    return chain.layers.pop()?
+
+def resolve(chain ChainMap, key Str, skip Int) -> Int?:
+    if skip < 0 or skip >= len(chain.layers):
+        return None
+    cursor := len(chain.layers) - skip
+    while cursor > 0:
+        cursor -= 1
+        if cursor in 0..len(chain.layers):
+            found := get(chain.layers[cursor], key)
+            if found != None:
+                return found!take
+    return None

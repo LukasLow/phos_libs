@@ -1,0 +1,91 @@
+from .entries import Pair
+
+# A separate chain of row positions for each bucket. Equal keys must hash alike.
+type HashMap all:
+    heads List[Int]
+    links List[Int]
+    hash_key def(Str, Int) -> Int
+    equal def(Str, Str) -> Bool
+    seed Int
+    randomized Bool
+    load Int
+
+type ArrayHashMap all:
+    rows List[Pair[Str, Int]]
+    index HashMap
+
+def!rs string_hash(key Str!read, seed Int) -> Int:
+    return rs(key, seed) -> Int {
+        // Non-cryptographic word hashing for trusted symbols. SecureMap
+        // has its own keyed RandomState and never calls this function.
+        let mix = |state: u64, word: u64| {
+            (state.rotate_left(5) ^ word).wrapping_mul(0x9e3779b97f4a7c15)
+        };
+        let mut state = mix(seed as u64, key.len() as u64);
+        let bytes = key.as_bytes();
+        let (words, tail) = bytes.as_chunks::<8>();
+        for &word in words {
+            state = mix(state, u64::from_le_bytes(word));
+        }
+        if !tail.is_empty() {
+            // Overlap the last complete word instead of copying a short suffix.
+            let word = bytes.last_chunk::<8>().copied().unwrap_or_else(|| {
+                let mut padded = [0; 8];
+                padded[..tail.len()].copy_from_slice(tail);
+                padded
+            });
+            state = mix(state, u64::from_le_bytes(word));
+        }
+        (state ^ (state >> 32)) as i64
+    }
+
+def string_equal(left Str!read, right Str!read) -> Bool:
+    return left == right
+
+def!rs _fresh_seed() -> Int:
+    return rs() -> Int {
+        use std::hash::{BuildHasher, RandomState};
+        RandomState::new().hash_one(0u8) as i64
+    }
+
+def hash_map(hash_key def(Str, Int) -> Int, equal def(Str, Str) -> Bool, seed Int, load Int) -> Result[ArrayHashMap, Str]:
+    if load < 1 or load > 100:
+        return Err("load must be 1..100")
+    heads List[Int] := []
+    links List[Int] := []
+    rows List[Pair[Str, Int]] := []
+    index := HashMap(heads!take, links!take, hash_key, equal, seed, false, load)
+    return ArrayHashMap(rows!take, index!take)
+
+def!rs _bucket(index HashMap, key Str) -> Int:
+    return rs(index, key) -> Int {
+        ((index.hash_key)(key, index.seed) as u64)
+            .checked_rem(index.heads.len() as u64).unwrap_or(0) as i64
+    }
+
+def!rs _same(index HashMap, left Str, right Str) -> Bool:
+    return rs(index, left, right) -> Bool { (index.equal)(left, right) }
+
+def _link(table ArrayHashMap!mut, position Int, bucket Int):
+    if bucket in 0..len(table.index.heads):
+        table.index.links.append(table.index.heads[bucket])
+        table.index.heads[bucket] = position
+
+def reindex(table ArrayHashMap!mut):
+    table.index.links.clear()
+    for bucket in 0..len(table.index.heads):
+        if bucket in 0..len(table.index.heads):
+            table.index.heads[bucket] = -1
+    for position in 0..len(table.rows):
+        if position in 0..len(table.rows):
+            bucket := _bucket(table.index, table.rows[position].key)
+            _link(table!mut, position, bucket)
+
+def rehash(table ArrayHashMap!mut, fresh Bool):
+    if fresh:
+        table.index.seed = _fresh_seed()
+        table.index.randomized = true
+    reindex(table!mut)
+
+def is_randomized(table ArrayHashMap) -> Bool:
+    return table.index.randomized

@@ -1,0 +1,32 @@
+from .reader_types import CsvPosition
+
+type CsvRow all:
+    fields List[Str]
+    starts List[CsvPosition]
+
+type CsvBuffer all:
+    row CsvRow
+    pending CsvRow
+
+def csv_buffer() -> CsvBuffer:
+    return CsvBuffer(CsvRow([], []), CsvRow([], []))
+
+# Reuse both the list and each string for repeated shapes.
+def!rs start_field(row CsvRow!mut, position CsvPosition!take):
+    index := position.field
+    if index == 0:
+        rs(row!mut) { row.starts.clear(); }
+    row.starts.append(position!take)
+    if index == len(row.fields):
+        row.fields.append("")
+    else:
+        rs(row!mut, index) { row.fields[index as usize].clear(); }
+
+def!rs publish_row(buffer CsvBuffer!mut):
+    rs(buffer!mut) {
+        buffer.pending.fields.truncate(buffer.pending.starts.len());
+        std::mem::swap(&mut buffer.row, &mut buffer.pending);
+    }
+
+def!rs take_fields(buffer CsvBuffer!mut) -> List[Str]:
+    return rs(buffer!mut) -> List[Str] { std::mem::take(&mut buffer.row.fields) }

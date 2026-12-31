@@ -1,0 +1,31 @@
+from "math_numerics" import is_finite
+from .stats_err import StatsErr
+
+# Split at each edge, assigning equality to the bin on its right.
+def!rs histogram(data Slice[F64], edges Slice[F64]) -> Result[List[Int], StatsErr]:
+    capacity := len(edges) + 1
+    bins := rs(capacity) -> List[Int] { Vec::with_capacity(capacity as usize) }
+    bins.append(0)
+    previous := 0.0
+    for edge in edges:
+        if not is_finite(edge):
+            return Err(StatsErr.NonFiniteInput)
+        if len(bins) > 1 and edge <= previous:
+            return Err(StatsErr.InvalidEdges)
+        previous = edge
+        bins.append(0)
+    for value in data:
+        if not is_finite(value):
+            return Err(StatsErr.NonFiniteInput)
+        low := 0
+        high := len(edges)
+        while low < high:
+            middle := low + (high - low) // 2
+            if middle in 0..len(edges):
+                if value < edges[middle]:
+                    high = middle
+                else:
+                    low = middle + 1
+        if low in 0..len(bins):
+            bins[low] = bins[low] + 1
+    return bins

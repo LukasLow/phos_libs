@@ -1,0 +1,152 @@
+from .compile_blocks import BlockTemplate, BlockToken, BlockKind, BlockErr, BlockShape, check_block, finish_blocks
+from .scanner import template_byte_length
+from .render_limited import template_reserve
+
+type BlockOutput all:
+    text Str
+    used Int
+    limit Int
+    writing Bool
+
+# Check the unescaped byte length first. Each special ASCII byte adds
+# another 3 or 4 bytes. UTF-8 boundaries stay intact around every split.
+def!rs emit_block(out BlockOutput!mut, value Str, html Bool, offset Int) -> Result[None, BlockErr]:
+    size := template_byte_length(value)
+    if size > out.limit - out.used:
+        return Err(BlockErr.OutputLimitExceeded(out.limit, offset))
+    out.used += size
+    begin := 0
+    if html:
+        for pos in 0..size:
+            point := rs(value, pos) -> Int { value.as_bytes()[pos as usize] as i64 }
+            extra := 0
+            if point == 60 or point == 62:
+                extra = 3
+            elseif point == 38 or point == 34 or point == 39:
+                extra = 4
+            else:
+                continue
+            if extra > out.limit - out.used:
+                return Err(BlockErr.OutputLimitExceeded(out.limit, offset))
+            out.used += extra
+            if out.writing:
+                rs(out!mut, value, begin, pos, point) {
+                    out.text.push_str(&value[begin as usize..pos as usize]);
+                    out.text.push_str(match point {
+                        60 => "&lt;", 62 => "&gt;", 38 => "&amp;", 34 => "&#34;", _ => "&#39;",
+                    });
+                }
+            begin = pos + 1
+    if out.writing:
+        rs(out!mut, value, begin) { out.text.push_str(&value[begin as usize..]); }
+    return None
+
+type BlockLoop all:
+    opening Int
+    offset Int
+    depth Int
+    item Int
+    count Int
+
+# Borrow the selected string only for emit_block. map:get would clone
+# the whole value (or list) before the budget check.
+def!rs emit_value(out BlockOutput!mut, token BlockToken, plan BlockTemplate, loops List[BlockLoop], values Map[Str, Str], lists Map[Str, List[Str]]) -> Result[None, BlockErr]:
+    html := token.kind == BlockKind.Html
+    result := rs(out!mut, token, plan, loops, values, lists, html) -> Result[None, BlockErr] {
+        let value = if token.text == "." {
+            loops.last().and_then(|frame| {
+                let key = &plan.tokens[frame.opening as usize].text;
+                lists.get(key)?.get(frame.item as usize)
+            })
+        } else {
+            values.get(&token.text)
+        };
+        let text = value.ok_or_else(|| BlockErr::UnknownName(token.text.clone(), token.offset))?;
+        emit_block(out, text, html, token.offset)
+    }
+    return result?
+
+# Skip inactive branches without looking up their data. Only an active
+# list can move the cursor backwards, and every such move spends budget.
+def!rs run_blocks(plan BlockTemplate, values Map[Str, Str], lists Map[Str, List[Str]], max_iterations Int, out BlockOutput!mut) -> Result[None, BlockErr]:
+    loops List[BlockLoop] := []
+    iterations := 0
+    skip := 0
+    depth := 0
+    cursor := 0
+    while cursor < len(plan.tokens):
+        pos := cursor
+        cursor += 1
+        if pos in 0..len(plan.tokens):
+            if skip > 0:
+                match plan.tokens[pos].kind:
+                    BlockKind.End:
+                        skip -= 1
+                    BlockKind.Each:
+                        skip += 1
+                    BlockKind.Condition:
+                        skip += 1
+                    _:
+                        continue
+                continue
+            offset := plan.tokens[pos].offset
+            match plan.tokens[pos].kind:
+                BlockKind.Text:
+                    emit_block(out!mut, plan.tokens[pos].text, false, offset)?
+                BlockKind.Condition:
+                    active := rs(values, plan, pos) -> Bool? { values.get(&plan.tokens[pos as usize].text).map(|text| !text.is_empty()) }
+                    match active:
+                        Some(enabled):
+                            if enabled:
+                                depth += 1
+                            else:
+                                skip = 1
+                        None:
+                            return Err(BlockErr.UnknownName(plan.tokens[pos].text!copy, offset))
+                BlockKind.Each:
+                    size := rs(lists, plan, pos) -> Int? { lists.get(&plan.tokens[pos as usize].text).map(|items| items.len() as i64) }
+                    match size:
+                        Some(count):
+                            if count == 0:
+                                skip = 1
+                            else:
+                                if iterations == max_iterations:
+                                    return Err(BlockErr.IterationLimitExceeded(max_iterations, offset))
+                                iterations += 1
+                                depth += 1
+                                loops.append(BlockLoop(pos, offset, depth, 0, count))
+                        None:
+                            return Err(BlockErr.UnknownList(plan.tokens[pos].text!copy, offset))
+                BlockKind.End:
+                    top := len(loops) - 1
+                    if top in 0..len(loops):
+                        if loops[top].depth == depth:
+                            if loops[top].item + 1 < loops[top].count:
+                                if iterations == max_iterations:
+                                    return Err(BlockErr.IterationLimitExceeded(max_iterations, loops[top].offset))
+                                iterations += 1
+                                loops[top].item += 1
+                                cursor = loops[top].opening + 1
+                                continue
+                            _ := loops.pop()
+                    depth -= 1
+                _:
+                    emit_value(out!mut, plan.tokens[pos], plan, loops, values, lists)?
+    return None
+
+def render_blocks(plan BlockTemplate, values Map[Str, Str], lists Map[Str, List[Str]], max_bytes Int, max_iterations Int) -> Result[Str, BlockErr]:
+    if plan.max_depth < 0 or max_bytes < 0 or max_iterations < 0:
+        return Err(BlockErr.InvalidLimits)
+    shape := BlockShape([], 0)
+    for token in plan.tokens:
+        check_block(shape!mut, token, plan.max_depth)?
+    finish_blocks(shape!mut)?
+    out := BlockOutput("", 0, max_bytes, false)
+    run_blocks(plan, values, lists, max_iterations, out!mut)?
+    match template_reserve(out.used):
+        Err(_error):
+            return Err(BlockErr.AllocationFailed(out.used))
+        Ok(buffer):
+            output := BlockOutput(buffer!take, 0, max_bytes, true)
+            run_blocks(plan, values, lists, max_iterations, output!mut)?
+            return output.text!take

@@ -1,0 +1,13 @@
+from .entries import Pair
+
+def!rs range[Key Ord & Clone, Value Clone](items Map[Key, Value], low Key, high Key, include_low Bool, include_high Bool) -> List[Pair[Key, Value]]:
+    if low > high or (low == high and not (include_low and include_high)):
+        empty List[Pair[Key, Value]] := []
+        return empty
+    return rs(items, low, high, include_low, include_high) -> List[Pair[Key, Value]] {
+        use std::ops::Bound::{Included, Excluded};
+        let start = if include_low { Included(low) } else { Excluded(low) };
+        let end = if include_high { Included(high) } else { Excluded(high) };
+        items.range::<Key, _>((start, end))
+            .map(|(key, value)| Pair { key: key.clone(), value: value.clone() }).collect()
+    }

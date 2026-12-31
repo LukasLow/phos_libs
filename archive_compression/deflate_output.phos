@@ -1,0 +1,56 @@
+type EncodeErr one:
+    InvalidLimit
+    InvalidLevel
+    InvalidState
+    InputLimitExceeded
+    OutputLimitExceeded
+    WorkLimitExceeded
+
+type BitOutput all:
+    bytes List[U8]
+    value Int
+    used Int
+    available Int
+    work Int
+
+def charge(out BitOutput!mut, cost Int) -> Result[None, EncodeErr]:
+    if cost > out.work:
+        return Err(EncodeErr.WorkLimitExceeded)
+    out.work -= cost
+    return None
+
+def emit(out BitOutput!mut, item U8) -> Result[None, EncodeErr]:
+    if out.available == 0:
+        return Err(EncodeErr.OutputLimitExceeded)
+    charge(out!mut, 1)?
+    out.available -= 1
+    out.bytes.append(item)
+    return None
+
+# Only the low octet of the accumulator crosses the Int/U8 boundary.
+def!rs put(out BitOutput!mut, value Int, width Int) -> Result[None, EncodeErr]:
+    out.value = out.value | (value << out.used)
+    out.used += width
+    while out.used >= 8:
+        bits := out.value
+        item := rs(bits) -> U8 { (bits & 255) as u8 }
+        emit(out!mut, item)?
+        out.value = bits >> 8
+        out.used -= 8
+    return None
+
+def pad(out BitOutput!mut) -> Result[None, EncodeErr]:
+    if out.used > 0:
+        width := 8 - out.used
+        put(out!mut, 0, width)?
+    return None
+
+def reverse_code(value Int, width Int) -> Int:
+    code := 0
+    rest := value
+    for _index in 0..width:
+        code = code * 2 + (rest & 1)
+        rest = rest >> 1
+    return code
+
+STORED := 0

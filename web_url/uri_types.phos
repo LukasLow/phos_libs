@@ -1,0 +1,25 @@
+# Raw RFC 3986 generic URI components, not decoded or normalized.
+type UriAuthority all:
+    userinfo Str?
+    host Str
+    literal Bool
+    port Str?
+
+type UriReference all:
+    scheme Str?
+    authority UriAuthority?
+    path Str
+    query Str?
+    fragment Str?
+
+# Separate URI errors leave existing UrlErr exhaustive matches compatible.
+type UriErr one:
+    InvalidCharacter(byte_offset Int)
+    TruncatedEscape(byte_offset Int)
+    InvalidEscape(byte_offset Int)
+    Capacity
+    InvalidScheme(byte_offset Int)
+    InvalidAuthority(byte_offset Int)
+    InvalidPort(byte_offset Int)
+    InvalidHostLiteral(byte_offset Int)
+    InvalidStructure

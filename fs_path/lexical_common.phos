@@ -1,0 +1,14 @@
+from .path_parts import PathParts, PathFlavor
+from .path_err import PathErr
+from .lexical_parse import parse_start, parse_tail, is_windows, shared_offsets
+from .lexical_relative import roots_equal
+
+def lexical_common(left Str, right Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    first := parse_start(left, flavor)?
+    second := parse_start(right, flavor)?
+    if not roots_equal(first.root, second.root):
+        return Err(PathErr.IncompatibleRoots)
+    shared := shared_offsets(left, first.offset, right, second.offset, is_windows(flavor))
+    result := parse_tail(left, flavor, first.root!take, first.offset, shared.left)?
+    result.trailing_separator = false
+    return result!take

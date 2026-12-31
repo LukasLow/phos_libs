@@ -1,0 +1,27 @@
+import "time_datetime" as datetime
+from .load import Zone
+from .offset_at import check_range, period_at
+
+# Search only periods within one day on either side of the civil time.
+# Test half-open UTC intervals. This also handles non-hour and date-line
+# changes, without choosing a side of a gap or fold for the caller.
+def resolve(zone Zone, local datetime:DateTime) -> Result[List[datetime:Epoch], datetime:DateTimeErr]:
+    naive := datetime:to_epoch(local)?
+    check_range(zone, naive)?
+    index := period_at(zone, naive.seconds - 86400)
+    candidates List[datetime:Epoch] := []
+    while index in 0..len(zone.periods) and zone.periods[index].since <= naive.seconds + 86400:
+        east := zone.periods[index].east
+        if east <= -86400 or east >= 86400:
+            return Err(datetime:DateTimeErr.InvalidOffset)
+        utc := naive.seconds - east
+        following := index + 1
+        within := true
+        if following in 0..len(zone.periods):
+            within = utc < zone.periods[following].since
+        if utc >= zone.periods[index].since and within:
+            candidate := datetime:Epoch(utc, naive.nanosecond)
+            check_range(zone, candidate)?
+            candidates.append(candidate!take)
+        index += 1
+    return candidates

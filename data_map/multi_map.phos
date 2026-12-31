@@ -1,0 +1,25 @@
+type MultiMap all:
+    bindings Map[Str, List[Int]]
+
+def multi_map() -> MultiMap:
+    bindings Map[Str, List[Int]] := {}
+    return MultiMap(bindings!take)
+
+def!rs add(table MultiMap!mut, key Str!take, value Int):
+    rs(table, key, value) { table.bindings.entry(key).or_default().push(value); }
+
+def!rs latest(table MultiMap, key Str) -> Int?:
+    return rs(table, key) -> Int? { table.bindings.get(key)?.last().copied() }
+
+def!rs get_all(table MultiMap, key Str) -> List[Int]:
+    return rs(table, key) -> List[Int] {
+        table.bindings.get(key).map(|values| values.iter().rev().copied().collect()).unwrap_or_default()
+    }
+
+def!rs remove_latest(table MultiMap!mut, key Str) -> Int?:
+    return rs(table, key) -> Int? {
+        let values = table.bindings.get_mut(key)?;
+        let old = values.pop();
+        if values.is_empty() { table.bindings.remove(key); }
+        old
+    }

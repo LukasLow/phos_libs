@@ -1,0 +1,4 @@
+from .len import len as size
+
+def count[Key, Value](items Map[Key, Value]) -> Int:
+    return size(items)

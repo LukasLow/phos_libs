@@ -1,0 +1,8 @@
+from .hash_map import ArrayHashMap
+from .index_of import index_of
+
+def hash_get(table ArrayHashMap, key Str) -> Int?:
+    position := index_of(table, key) || -1
+    if position in 0..len(table.rows):
+        return table.rows[position].value!copy
+    return None

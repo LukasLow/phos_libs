@@ -1,0 +1,7 @@
+[package]
+name = "format_json"
+
+[deps]
+data_list = { path = "../data_list" }
+data_map = { path = "../data_map" }
+text_string = { path = "../text_string" }

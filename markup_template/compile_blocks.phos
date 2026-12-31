@@ -1,0 +1,167 @@
+from .scanner import TemplateTokenKind, TemplateCursor, next_template_token, template_byte_length
+
+type BlockKind one:
+    Text
+    Value
+    Html
+    Condition
+    Each
+    End
+
+type BlockToken all:
+    kind BlockKind
+    text Str
+    offset Int
+
+type BlockTemplate all:
+    tokens List[BlockToken]
+    max_depth Int
+
+type BlockErr one:
+    InvalidLimits
+    PatternLimitExceeded(limit Int)
+    TokenLimitExceeded(limit Int, offset Int)
+    DepthLimitExceeded(limit Int, offset Int)
+    UnclosedExpression(offset Int)
+    InvalidExpression(offset Int)
+    UnexpectedClose(offset Int)
+    UnexpectedEnd(offset Int)
+    UnclosedBlock(offset Int)
+    UnknownName(name Str, offset Int)
+    UnknownList(name Str, offset Int)
+    IterationLimitExceeded(limit Int, offset Int)
+    OutputLimitExceeded(limit Int, offset Int)
+    AllocationFailed(size Int)
+
+# A path is a flat key. Every component has the original identifier syntax.
+def!rs valid_path(name Str) -> Bool:
+    first := true
+    for pos in 0..template_byte_length(name):
+        point := rs(name, pos) -> Int { name.as_bytes()[pos as usize] as i64 }
+        if point == 46 and not first:
+            first = true
+        elseif (point >= 65 and point <= 90) or (point >= 97 and point <= 122) or point == 95 or (not first and point >= 48 and point <= 57):
+            first = false
+        else:
+            return false
+    return not first
+
+# The public plan contains owned strings, never unchecked jump targets.
+# Repeat the shape check on render, including branches that will be skipped.
+type BlockOpening all:
+    offset Int
+    each Bool
+
+type BlockShape all:
+    opened List[BlockOpening]
+    loops Int
+
+def!rs current_item(name Str) -> Bool:
+    return rs(name) -> Bool { name == "." }
+
+def check_block(shape BlockShape!mut, token BlockToken, limit Int) -> Result[None, BlockErr]:
+    match token.kind:
+        BlockKind.Text:
+            return None
+        BlockKind.End:
+            match shape.opened.pop():
+                Some(mark):
+                    if mark.each:
+                        shape.loops -= 1
+                    return None
+                None:
+                    return Err(BlockErr.UnexpectedEnd(token.offset))
+        BlockKind.Value:
+            if current_item(token.text) and shape.loops > 0:
+                return None
+        BlockKind.Html:
+            if current_item(token.text) and shape.loops > 0:
+                return None
+        _:
+            if len(shape.opened) >= limit:
+                return Err(BlockErr.DepthLimitExceeded(limit, token.offset))
+            each := token.kind == BlockKind.Each
+            if each:
+                shape.loops += 1
+            shape.opened.append(BlockOpening(token.offset, each))
+    if not valid_path(token.text):
+        return Err(BlockErr.InvalidExpression(token.offset))
+    return None
+
+def finish_blocks(shape BlockShape!mut) -> Result[None, BlockErr]:
+    match shape.opened.pop():
+        Some(mark):
+            return Err(BlockErr.UnclosedBlock(mark.offset))
+        None:
+            return None
+
+def!rs next_block(pattern Str, cursor TemplateCursor!mut) -> Result[BlockToken, BlockErr]:
+    begin := cursor.byte_at
+    offset := cursor.scalar
+    action := rs(pattern, begin) -> Bool {
+        let tail = &pattern[begin as usize..];
+        tail.starts_with('{') && !tail.starts_with("{{")
+    }
+    if not action:
+        # Share the legacy scanner's UTF-8 boundaries and brace handling.
+        match next_template_token(pattern, cursor!mut):
+            Ok(part):
+                # Store one consecutive literal run. A doubled brace
+                # contributes its second byte, followed by any plain text.
+                if part.kind == TemplateTokenKind.EscapedBrace:
+                    begin += 1
+                literal := rs(pattern, begin, cursor!mut) -> Str {
+                    let tail = &pattern[cursor.byte_at as usize..];
+                    let run = &tail[..tail.find(['{', '}']).unwrap_or(tail.len())];
+                    cursor.byte_at += run.len() as i64;
+                    cursor.scalar += run.chars().count() as i64;
+                    pattern[begin as usize..cursor.byte_at as usize].to_owned()
+                }
+                return BlockToken(BlockKind.Text, literal!take, offset)
+            Err(_error):
+                return Err(BlockErr.UnexpectedClose(offset))
+    name_begin := begin + 1
+    end := rs(pattern, name_begin) -> Int {
+        pattern[name_begin as usize..].find('}').map_or(-1, |n| name_begin + n as i64)
+    }
+    if end < 0:
+        return Err(BlockErr.UnclosedExpression(offset))
+    kind := BlockKind.Value
+    first := rs(pattern, name_begin) -> Int { pattern.as_bytes()[name_begin as usize] as i64 }
+    if first == 47 and end == name_begin + 1:
+        kind = BlockKind.End
+        name_begin += 1
+    elseif first == 63:
+        kind = BlockKind.Condition
+        name_begin += 1
+    elseif first == 35:
+        kind = BlockKind.Each
+        name_begin += 1
+    else:
+        html := rs(pattern, name_begin) -> Bool { pattern[name_begin as usize..].starts_with("html:") }
+        if html:
+            kind = BlockKind.Html
+            name_begin += 5
+    name := rs(pattern, name_begin, end) -> Str { pattern[name_begin as usize..end as usize].to_owned() }
+    cursor.byte_at = end + 1
+    # Successful actions are ASCII. Invalid actions stop before the next scan.
+    cursor.scalar += end + 1 - begin
+    return BlockToken(kind!take, name!take, offset)
+
+def compile_blocks(pattern Str, max_pattern_bytes Int, max_tokens Int, max_depth Int) -> Result[BlockTemplate, BlockErr]:
+    if max_pattern_bytes < 0 or max_tokens < 0 or max_depth < 0:
+        return Err(BlockErr.InvalidLimits)
+    end := template_byte_length(pattern)
+    if end > max_pattern_bytes:
+        return Err(BlockErr.PatternLimitExceeded(max_pattern_bytes))
+    cursor := TemplateCursor(0, 0)
+    tokens List[BlockToken] := []
+    shape := BlockShape([], 0)
+    while cursor.byte_at < end:
+        if len(tokens) == max_tokens:
+            return Err(BlockErr.TokenLimitExceeded(max_tokens, cursor.scalar))
+        token := next_block(pattern, cursor!mut)?
+        check_block(shape!mut, token, max_depth)?
+        tokens.append(token!take)
+    finish_blocks(shape!mut)?
+    return BlockTemplate(tokens!take, max_depth)

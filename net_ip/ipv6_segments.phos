@@ -1,0 +1,13 @@
+from .ipv6_addr import Ipv6Addr
+
+type Ipv6SegmentErr one:
+    InvalidCount(actual Int)
+
+# Fixed-width values, network order; no implicit narrowing.
+def ipv6_segments(value Ipv6Addr) -> List[U16]:
+    return [value.first, value.second, value.third, value.fourth, value.fifth, value.sixth, value.seventh, value.eighth]
+
+def ipv6_from_segments(parts Slice[U16]) -> Result[Ipv6Addr, Ipv6SegmentErr]:
+    if len(parts) != 8:
+        return Err(Ipv6SegmentErr.InvalidCount(len(parts)))
+    return Ipv6Addr(parts[0],parts[1],parts[2],parts[3],parts[4],parts[5],parts[6],parts[7])

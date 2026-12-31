@@ -1,0 +1,19 @@
+type PathErr one:
+    Nul(offset Int)
+    InvalidDrive(offset Int)
+    InvalidColon(offset Int)
+    InvalidUnc(offset Int)
+    UnsupportedNamespace
+    InvalidBoundary(offset Int)
+    AboveRoot(component_index Int)
+    RootedRight
+    IncompatibleRoots
+    UnresolvedParent
+    MissingName
+    InvalidExtension(offset Int)
+    PrefixMismatch
+    NotRelative
+    EmptyRelative
+    UnsafeComponent(component_index Int)
+    ExpectedAbsolute
+    UnknownVariable(offset Int)

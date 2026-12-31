@@ -1,0 +1,24 @@
+from .len import len as count
+from .clone import clone
+
+# Materialize clone(base) + merge(Replace). Only surviving base entries
+# need to be cloned. Rust exposes the two sorted, differently owned iterators.
+def!rs overlay[Value Clone](base Map[Str, Value], changes Map[Str, Value]!take) -> Map[Str, Value]:
+    if count(base) == 0:
+        return changes!take
+    if count(changes) == 0:
+        return clone(base)
+    return rs(base, changes) -> Map[Str, Value] {
+        // Size for a disjoint union. One new key must not double a full buffer.
+        let mut rows = Vec::with_capacity(base.len() + changes.len());
+        let mut delta = changes.into_iter().peekable();
+        for (key, value) in base {
+            while let Some(row) = delta.next_if(|(name, _)| name < key) {
+                rows.push(row);
+            }
+            rows.push(delta.next_if(|(name, _)| name == key)
+                .unwrap_or_else(|| (key.clone(), value.clone())));
+        }
+        rows.extend(delta);
+        rows.into_iter().collect()
+    }

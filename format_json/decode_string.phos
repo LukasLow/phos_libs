@@ -1,0 +1,136 @@
+from .json_err import JsonErr
+
+# Narrow UTF-8 conversion boundaries. The JSON grammar stays in Phos.
+def!rs finish_utf8(bytes List[U8]!take) -> Result[Str, JsonErr]:
+    result := rs(bytes) -> Result[Str, JsonErr] {
+        String::from_utf8(bytes).map_err(|err| JsonErr::InvalidUtf8(err.utf8_error().valid_up_to() as i64))
+    }
+    return result?
+
+def!rs append_scalar(output List[U8]!mut, point Int, slash Int) -> Result[None, JsonErr]:
+    result := rs(output, point, slash) -> Result[None, JsonErr] {
+        let scalar = u32::try_from(point).ok().and_then(char::from_u32)
+            .ok_or(JsonErr::InvalidSurrogate(slash))?;
+        let mut bytes = [0; 4];
+        output.extend_from_slice(scalar.encode_utf8(&mut bytes).as_bytes());
+        Ok(())
+    }
+    return result?
+
+def byte_at(data List[U8], index Int) -> U8?:
+    if index in 0..len(data):
+        return data[index]
+    return None
+
+def!rs widen_byte(byte U8) -> Int:
+    return rs(byte) -> Int { i64::from(byte) }
+
+def hex_quad(data List[U8], begin Int) -> Result[Int, JsonErr]:
+    value := 0
+    index := begin
+    for _index in 0..4:
+        found := byte_at(data, index)
+        if found == None:
+            return Err(JsonErr.UnexpectedEnd(index))
+        current U8 := found
+        byte := widen_byte(current)
+        digit := 0
+        if byte >= 48 and byte <= 57:
+            digit = byte - 48
+        else:
+            if byte >= 65 and byte <= 70:
+                digit = byte - 55
+            else:
+                if byte >= 97 and byte <= 102:
+                    digit = byte - 87
+                else:
+                    return Err(JsonErr.InvalidHex(index))
+        value = value * 16 + digit
+        index += 1
+    return value
+
+type UnicodeEscape all:
+    point Int
+    next Int
+
+def unicode_escape(data List[U8], slash Int) -> Result[UnicodeEscape, JsonErr]:
+    first := hex_quad(data, slash + 2)?
+    next := slash + 6
+    if first >= 56320 and first <= 57343:
+        return Err(JsonErr.InvalidSurrogate(slash))
+    if first < 55296 or first > 56319:
+        return UnicodeEscape(point=first, next=next)
+    # A high surrogate must immediately be followed by a low surrogate escape.
+    second_slash := byte_at(data, next)
+    if second_slash == None:
+        return Err(JsonErr.InvalidSurrogate(slash))
+    if second_slash != 92:
+        return Err(JsonErr.InvalidSurrogate(slash))
+    second_u := byte_at(data, next + 1)
+    if second_u == None:
+        return Err(JsonErr.InvalidSurrogate(slash))
+    if second_u != 117:
+        return Err(JsonErr.InvalidSurrogate(slash))
+    low := hex_quad(data, next + 2)?
+    if low < 56320 or low > 57343:
+        return Err(JsonErr.InvalidSurrogate(next))
+    point := 65536 + (first - 55296) * 1024 + (low - 56320)
+    return UnicodeEscape(point=point, next=next + 6)
+
+def decode_bytes(data List[U8]) -> Result[Str, JsonErr]:
+    first := byte_at(data, 0)
+    if first == None:
+        return Err(JsonErr.ExpectedQuote(0))
+    if first != 34:
+        return Err(JsonErr.ExpectedQuote(0))
+    output List[U8] := []
+    index := 1
+    while index < len(data):
+        found := byte_at(data, index)
+        if found == None:
+            return Err(JsonErr.UnexpectedEnd(index))
+        byte U8 := found
+        if byte == 34:
+            if index != len(data) - 1:
+                return Err(JsonErr.TrailingInput(index + 1))
+            return finish_utf8(output!take)?
+        if byte < 32:
+            return Err(JsonErr.RawControl(index))
+        if byte != 92:
+            output.append(byte)
+            index += 1
+        else:
+            slash := index
+            index += 1
+            found_code := byte_at(data, index)
+            if found_code == None:
+                return Err(JsonErr.UnexpectedEnd(index))
+            code U8 := found_code
+            if code == 117:
+                escape := unicode_escape(data, slash)?
+                append_scalar(output!mut, escape.point, slash)?
+                index = escape.next
+            else:
+                match code:
+                    34: output.append(34)
+                    92: output.append(92)
+                    47: output.append(47)
+                    98: output.append(8)
+                    102: output.append(12)
+                    110: output.append(10)
+                    114: output.append(13)
+                    116: output.append(9)
+                    _: return Err(JsonErr.InvalidEscape(index))
+                index += 1
+    return Err(JsonErr.UnexpectedEnd(index))
+
+# Read-only List[U8] parameters lower to Rust &[u8]. The boundary lends
+# the UTF-8 slice for this call without returning
+# a borrow or creating an owned input list. The result remains owned.
+def!rs decode_string(source Str) -> Result[Str, JsonErr]:
+    result := rs(source) -> Result[Str, JsonErr] { decode_bytes(source.as_bytes()) }
+    return result?
+
+test "Surrogatpaare":
+    value := decode_string("\"\\uD83D\\uDE00\"") || ""
+    assert value == "😀"

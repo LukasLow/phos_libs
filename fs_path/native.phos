@@ -1,0 +1,24 @@
+from .path_err import PathErr
+
+# No Unicode decoding. Nul offsets count units in the original representation.
+type NativeUnits one:
+    Unix(bytes List[U8])
+    Windows(units List[U16])
+
+type NativePath all:
+    raw NativeUnits
+
+def from_native(raw NativeUnits!take) -> Result[NativePath, PathErr]:
+    match raw:
+        NativeUnits.Unix(bytes):
+            for index in 0..len(bytes):
+                if index in 0..len(bytes) and bytes[index] == 0:
+                    return Err(PathErr.Nul(index))
+        NativeUnits.Windows(units):
+            for index in 0..len(units):
+                if index in 0..len(units) and units[index] == 0:
+                    return Err(PathErr.Nul(index))
+    return NativePath(raw=raw!take)
+
+def to_native(path NativePath!take) -> NativeUnits:
+    return path.raw!take

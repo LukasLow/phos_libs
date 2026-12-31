@@ -1,0 +1,38 @@
+from .entries import Pair
+from .contains import contains
+from .insert import insert
+
+type KeywordList all:
+    pairs List[Pair[Str, Int]]
+
+def keywords(pairs List[Pair[Str, Int]]!take, allowed Map[Str, Bool]) -> Result[KeywordList, Str]:
+    for pair in pairs:
+        if not contains(allowed, pair.key):
+            return Err(pair.key!copy)
+    return KeywordList(pairs!take)
+
+def keyword_get(items KeywordList, key Str, fallback def() -> Int) -> Int:
+    for pair in items.pairs:
+        if pair.key == key:
+            return pair.value
+    return fallback()
+
+def select(items KeywordList, names Map[Str, Bool]) -> KeywordList:
+    result List[Pair[Str, Int]] := []
+    for pair in items.pairs:
+        if contains(names, pair.key):
+            result.append(pair!copy)
+    return KeywordList(result!take)
+
+# Keep all right-hand occurrences, replacing every matching left-hand one.
+def keyword_merge(left KeywordList!take, right KeywordList!take) -> KeywordList:
+    names Map[Str, Bool] := {}
+    for pair in right.pairs:
+        insert(names!mut, pair.key!copy, true)
+    result List[Pair[Str, Int]] := []
+    for pair in left.pairs!take:
+        if not contains(names, pair.key):
+            result.append(pair!take)
+    for pair in right.pairs!take:
+        result.append(pair!take)
+    return KeywordList(result!take)

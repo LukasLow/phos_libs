@@ -1,0 +1,41 @@
+from .file_name import byte_len, byte_at, byte_slice
+from .path_parts import PathParts
+
+# Return the raw last component, including "." or ".."; roots have no basename.
+def lexical_basename(parts PathParts) -> Str?:
+    index := len(parts.components) - 1
+    if index in 0..len(parts.components):
+        return parts.components[index]!copy
+    return None
+
+def suffix_dot(name Str) -> Int:
+    if name == "." or name == "..":
+        return -1
+    index := byte_len(name)
+    while index > 1:
+        index -= 1
+        if byte_at(name, index) == 46:
+            return index
+    return -1
+
+def lexical_stem(parts PathParts) -> Str?:
+    index := len(parts.components) - 1
+    if index in 0..len(parts.components):
+        name := parts.components[index]!read
+        if name == "." or name == "..":
+            return None
+        dot := suffix_dot(name)
+        if dot < 0:
+            return byte_slice(name, 0, byte_len(name))
+        return byte_slice(name, 0, dot)
+    return None
+
+def lexical_extension(parts PathParts) -> Str?:
+    index := len(parts.components) - 1
+    if index in 0..len(parts.components):
+        name := parts.components[index]!read
+        dot := suffix_dot(name)
+        if dot < 0:
+            return None
+        return byte_slice(name, dot + 1, byte_len(name))
+    return None

@@ -1,0 +1,12 @@
+type Lookup[Value] all:
+    value Value
+    added Bool
+
+def!rs get_or_insert[Key Ord, Value Clone](items Map[Key, Value]!mut, key Key!take, fallback Value!take) -> Lookup[Value]:
+    return rs(items, key, fallback) -> Lookup[Value] {
+        use std::collections::btree_map::Entry;
+        match items.entry(key) {
+            Entry::Occupied(slot) => Lookup { value: slot.get().clone(), added: false },
+            Entry::Vacant(slot) => Lookup { value: slot.insert(fallback).clone(), added: true },
+        }
+    }

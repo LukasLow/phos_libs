@@ -1,0 +1,272 @@
+from .compression_err import CompressionErr
+from .deflate_err import DeflateErr
+from .raw_deflate_err import RawDeflateErr
+from .decode_stored_fixed import append_run, copy_run, DeflateBits, DynamicTrees, Huffman, read_bit, read_bits, align_bits, fixed_symbol, tree_symbol, read_dynamic_trees, match_length, match_distance, distance_value
+
+# kind -1 expects the next header, 0 copies stored bytes, 1/2 read codes.
+# Parsing commits a whole token before draining its output across calls.
+type InflateBlock all:
+    kind Int
+    last Bool
+    trees DynamicTrees
+    remaining Int
+    distance Int
+    literal U8
+    done Bool
+
+type DeflateReader all:
+    block InflateBlock
+    window List[U8]
+    next Int
+    partial List[U8]
+    bit Int
+    input_left Int
+    output_left Int
+    work_left Int
+    consumed Int
+    written Int
+    done Bool
+    failed Bool
+    cause RawDeflateErr
+
+def deflate_reader(output_limit Int, input_limit Int, work_limit Int, dictionary Slice[U8]) -> Result[DeflateReader, RawDeflateErr]:
+    if output_limit < 0 or input_limit < 0 or work_limit < 0:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.InvalidLimit)))
+    begin_at := 0
+    if len(dictionary) > 32768:
+        begin_at = len(dictionary) - 32768
+    if len(dictionary) - begin_at > work_limit:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.WorkLimitExceeded))
+    window List[U8] := []
+    size := len(dictionary) - begin_at
+    if size > 0:
+        reserve_history(window!mut, size, output_limit)
+        append_run(window!mut, dictionary[begin_at..len(dictionary)])
+    trees := DynamicTrees(Huffman([], [], 0), Huffman([], [], 0))
+    block := InflateBlock(-1, false, trees!take, 0, 0, 0, false)
+    return DeflateReader(block!take, window!take, size % 32768, [], 0, input_limit, output_limit, work_limit - size, 0, 0, false, false, RawDeflateErr.InvalidTree)
+
+def end_block(block InflateBlock!mut, data Slice[U8], bits DeflateBits!mut) -> Result[None, RawDeflateErr]:
+    if block.last:
+        align_bits(data, bits!mut)?
+        block.done = true
+    block.kind = -1
+    return None
+
+def!rs token(block InflateBlock!mut, data Slice[U8], bits DeflateBits!mut) -> Result[None, RawDeflateErr]:
+    if block.kind == -1:
+        last := read_bit(data, bits!mut)?
+        kind := read_bits(data, bits!mut, 2)?
+        if kind == 0:
+            align_bits(data, bits!mut)?
+            count := read_bits(data, bits!mut, 16)?
+            complement := read_bits(data, bits!mut, 16)?
+            if count + complement != 65535:
+                return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.InvalidLengthComplement)))
+            block.remaining = count
+        elseif kind == 2:
+            trees := read_dynamic_trees(data, bits!mut)?
+            block.trees = trees!take
+        elseif kind != 1:
+            return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.UnsupportedBlockType)))
+        block.kind = kind
+        block.last = last == 1
+        return None
+    if block.kind == 0:
+        return end_block(block!mut, data, bits!mut)?
+    symbol := 0
+    if block.kind == 1:
+        symbol = fixed_symbol(data, bits!mut)?
+    else:
+        symbol = tree_symbol(block.trees.literals, data, bits!mut)?
+    if symbol == 256:
+        return end_block(block!mut, data, bits!mut)?
+    if symbol < 256:
+        block.literal = rs(symbol) -> U8 { symbol as u8 }
+        block.remaining = 1
+        block.distance = 0
+        return None
+    count := match_length(data, bits!mut, symbol)?
+    distance := 0
+    if block.kind == 1:
+        distance = match_distance(data, bits!mut)?
+    else:
+        if block.trees.distances.maximum == 0:
+            return Err(RawDeflateErr.DeflateErr(DeflateErr.InvalidDistance))
+        code := tree_symbol(block.trees.distances, data, bits!mut)?
+        distance = distance_value(data, bits!mut, code)?
+    block.distance = distance
+    block.remaining = count
+    return None
+
+# Only a token split between calls needs scratch space. A dynamic header
+# has at most 3 + 14 + 57 + 318 * 14 bits, plus up to seven leading bits.
+# Retries, including table construction, spend real work units.
+def parse_token(state DeflateReader!mut, data Slice[U8], eof Bool) -> Result[Bool, RawDeflateErr]:
+    buffered := len(state.partial) > 0
+    bits := DeflateBits(0, state.bit, state.work_left, state.input_left)
+    if buffered:
+        bits.input_limit = len(state.partial)
+    outcome := token_from(state.block!mut, state.partial, data, bits!mut)
+    state.work_left = bits.work
+    match outcome!take:
+        Err(cause):
+            if cause != RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.Truncated)):
+                return Err(cause!take)
+            if not buffered:
+                for index in 0..len(data):
+                    state.partial.append(data[index])
+                state.input_left -= len(data)
+                state.consumed += len(data)
+            if buffered and len(data) > 0:
+                if state.input_left == 0:
+                    return Err(RawDeflateErr.DeflateErr(DeflateErr.InputLimitExceeded))
+                state.partial.append(data[0])
+                state.input_left -= 1
+                state.consumed += 1
+                return true
+            if eof:
+                return Err(cause!take)
+            return false
+        Ok(_):
+            state.bit = bits.bit
+            if buffered:
+                if bits.bit == 0:
+                    state.partial.clear()
+                else:
+                    pos := bits.offset
+                    if pos in 0..len(state.partial):
+                        item := state.partial[pos]
+                        state.partial.clear()
+                        state.partial.append(item)
+            else:
+                state.consumed += bits.offset
+                state.input_left -= bits.offset
+    if state.block.kind > 0 and state.block.distance > len(state.window):
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.InvalidDistance))
+    count := state.block.remaining
+    if count > state.output_left:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.OutputLimitExceeded)))
+    cost := count
+    if state.block.kind == 0:
+        if count > state.input_left:
+            return Err(RawDeflateErr.DeflateErr(DeflateErr.InputLimitExceeded))
+        cost *= 9
+    if cost > state.work_left:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.WorkLimitExceeded))
+    state.work_left -= cost
+    state.output_left -= count
+    return true
+
+def token_from(block InflateBlock!mut, partial Slice[U8], data Slice[U8], bits DeflateBits!mut) -> Result[None, RawDeflateErr]:
+    if len(partial) > 0:
+        return token(block!mut, partial, bits!mut)?
+    return token(block!mut, data, bits!mut)?
+
+def reader_update(state DeflateReader!mut, data Slice[U8], destination Slice[U8]!mut, eof Bool) -> Result[None, RawDeflateErr]:
+    state.consumed = 0
+    state.written = 0
+    if state.failed:
+        return Err(state.cause!copy)
+    outcome := read_into(state!mut, data, destination!mut, eof)
+    match outcome!take:
+        Err(cause):
+            state.cause = cause!copy
+            state.failed = true
+            return Err(cause!take)
+        Ok(_):
+            return None
+
+# Copy an already produced prefix into the next part of the same
+# destination. The source and target cannot be borrowed separately.
+def!rs repeat_run(target Slice[U8]!mut, count Int, offset Int):
+    rs(target, count, offset) { target.copy_within(..count as usize, offset as usize) }
+
+# Only grow beyond a small initial allocation after actual output has
+# reached that threshold. Never reserve from an unchecked caller limit.
+def!rs reserve_history(window List[U8]!mut, count Int, after Int):
+    extra := 1024 - len(window)
+    if count > extra:
+        extra = 32768 - len(window)
+    if extra - count > after:
+        extra = count + after
+    rs(window, extra) { window.reserve_exact(extra as usize) }
+
+def read_into(state DeflateReader!mut, data Slice[U8], destination Slice[U8]!mut, eof Bool) -> Result[None, RawDeflateErr]:
+    previous_distance := 0
+    previous_count := 0
+    while not state.block.done:
+        if state.block.remaining == 0:
+            begin_at := state.consumed
+            more := parse_token(state!mut, data[begin_at..len(data)], eof)?
+            if not more:
+                break
+        else:
+            at := state.written
+            if not (at in 0..len(destination)):
+                break
+            # Limit the run at either ring boundary. A match never reads
+            # beyond existing history. On overlap the next run sees it.
+            slot := state.next
+            count := state.block.remaining
+            if count > len(destination) - at:
+                count = len(destination) - at
+            if count > 32768 - slot:
+                count = 32768 - slot
+            if state.block.kind == 0:
+                previous_count = 0
+                pos := state.consumed
+                if pos >= len(data):
+                    if eof:
+                        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.Truncated)))
+                    break
+                if count > len(data) - pos:
+                    count = len(data) - pos
+                copy_run(destination[at..at + count]!mut, data[pos..pos + count])
+                state.consumed += count
+                state.input_left -= count
+            elseif state.block.distance > 0:
+                distance := state.block.distance
+                # Consecutive matches at the same distance continue the
+                # same period. Reuse whole periods from the preceding run
+                # instead of repeatedly doubling a short seed.
+                if count > distance and previous_distance == distance and previous_count >= distance:
+                    longer := previous_count - previous_count % distance + distance
+                    if longer <= slot:
+                        distance = longer
+                previous_distance = state.block.distance
+                pos := (32768 + slot - distance) & 32767
+                if count > 32768 - pos and distance > 32768 - pos:
+                    count = 32768 - pos
+                previous_count = count
+                copied := count
+                if copied > distance:
+                    copied = distance
+                copy_run(destination[at..at + copied]!mut, state.window[pos..pos + copied])
+                while copied < count:
+                    run := copied
+                    if run > count - copied:
+                        run = count - copied
+                    repeat_run(destination[at..at + count]!mut, run, copied)
+                    copied += run
+            else:
+                previous_count = 0
+                destination[at] = state.block.literal
+            if slot == len(state.window):
+                if slot == 0 or (slot <= 1024 and count > 1024 - slot):
+                    reserve_history(state.window!mut, count, state.output_left + state.block.remaining - count)
+                append_run(state.window!mut, destination[at..at + count])
+            else:
+                copy_run(state.window[slot..slot + count]!mut, destination[at..at + count])
+            state.written += count
+            state.block.remaining -= count
+            state.next = (slot + count) & 32767
+    state.done = state.block.done
+    # Charge a partially used byte once, even if output filled mid-token.
+    if state.bit > 0 and len(state.partial) == 0:
+        pos := state.consumed
+        if pos in 0..len(data):
+            state.partial.append(data[pos])
+            state.consumed += 1
+            state.input_left -= 1
+    return None

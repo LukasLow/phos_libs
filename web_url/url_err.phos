@@ -1,0 +1,7 @@
+type UrlErr one:
+    InvalidCharacter(byte_offset Int)
+    TruncatedEscape(byte_offset Int)
+    InvalidEscape(byte_offset Int)
+    InvalidUtf8(decoded_byte_offset Int)
+    IncompleteUtf8(decoded_byte_offset Int)
+    Capacity

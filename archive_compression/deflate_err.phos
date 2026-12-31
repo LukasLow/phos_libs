@@ -1,0 +1,9 @@
+from .compression_err import CompressionErr
+
+# Separate type keeps exhaustive matches on decode_stored's CompressionErr intact.
+type DeflateErr one:
+    from CompressionErr
+    InputLimitExceeded
+    WorkLimitExceeded
+    InvalidSymbol
+    InvalidDistance

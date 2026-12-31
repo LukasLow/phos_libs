@@ -1,0 +1,5 @@
+[package]
+name = "markup_template"
+
+[deps]
+io_stream = { path = "../io_stream" }

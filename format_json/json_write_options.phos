@@ -1,0 +1,5 @@
+# indent 0 is compact, 1..8 pretty spaces. sort_keys orders by UTF-8 bytes
+# (Unicode scalar order), not RFC 8785 canonical JSON.
+type JsonWriteOptions all:
+    indent Int
+    sort_keys Bool

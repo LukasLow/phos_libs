@@ -1,0 +1,33 @@
+from .hash_map import ArrayHashMap, reindex
+from .capacity import capacity
+
+# Validate both target widths before touching any buffer. Never shrink heads
+# when clone has reduced the spare capacity of rows or links.
+def!rs reserve(table ArrayHashMap!mut, amount Int, additional Bool) -> Result[None, Str]:
+    if amount < 0 or amount > 92233720368547757:
+        return Err("invalid capacity")
+    total := amount
+    if additional:
+        total += len(table.rows)
+    if total <= capacity(table):
+        return None
+    if total > 92233720368547757:
+        return Err("invalid capacity")
+    buckets := (total * 100 + table.index.load - 1) // table.index.load
+    result := rs(table, total, buckets) -> Result[Bool, Str] {
+        let total = usize::try_from(total).map_err(|_| "invalid capacity".to_string())?;
+        let buckets = usize::try_from(buckets).map_err(|_| "invalid capacity".to_string())?;
+        let extra = total.saturating_sub(table.rows.len());
+        let heads = &mut table.index.heads;
+        table.rows.try_reserve_exact(extra)
+            .and_then(|_| table.index.links.try_reserve_exact(extra))
+            .and_then(|_| heads.try_reserve_exact(buckets.saturating_sub(heads.len())))
+            .map_err(|_| "allocation failed".to_string())?;
+        let grow = buckets > heads.len();
+        if grow { heads.resize(buckets, -1); }
+        Ok(grow)
+    }
+    changed := result?
+    if changed:
+        reindex(table!mut)
+    return None

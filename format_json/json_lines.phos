@@ -1,0 +1,129 @@
+from .json_limits import JsonLimits
+from .json_value import JsonValue
+from .json_parse_err import JsonParseErr
+from .parse import check_limits, json_at, parse_bytes
+
+# Overall physical-source limits are independent of per-document limits.
+type JsonLinesLimits all:
+    max_input_bytes Int
+    max_line_bytes Int
+    max_records Int
+
+type JsonLine all:
+    line Int
+    byte_offset Int
+    value JsonValue
+
+type JsonLinesCursor all:
+    data List[U8]
+    limits JsonLinesLimits
+    record_limits JsonLimits
+    offset Int
+    records Int
+
+type JsonLinesErr one:
+    InvalidLimit
+    InvalidState
+    InputLimit(byte_offset Int)
+    LineLimit(line Int, byte_offset Int)
+    RecordLimit(line Int, byte_offset Int)
+    Record(line Int, byte_offset Int, cause JsonParseErr)
+
+def valid_lines_limits(limits JsonLinesLimits) -> Bool:
+    return limits.max_input_bytes >= 0 and limits.max_line_bytes >= 0 and limits.max_records >= 0
+
+def open_json_lines(data List[U8]!take, limits JsonLinesLimits!take, record_limits JsonLimits!take) -> Result[JsonLinesCursor, JsonLinesErr]:
+    if not valid_lines_limits(limits):
+        return Err(JsonLinesErr.InvalidLimit)
+    match check_limits(record_limits):
+        Err(_cause):
+            return Err(JsonLinesErr.InvalidLimit)
+        Ok(_valid):
+            _accepted := true
+    if len(data) > limits.max_input_bytes:
+        return Err(JsonLinesErr.InputLimit(limits.max_input_bytes))
+    return JsonLinesCursor(data!take, limits!take, record_limits!take, 0, 0)
+
+# Only this boundary borrows an existing byte range into the single-document
+# parser. Do not copy the full source, line bytes or completed record trees.
+def!rs parse_line_range(data List[U8], begin Int, end Int, limits JsonLimits) -> Result[JsonValue, JsonParseErr]:
+    result := rs(data, begin, end, limits) -> Result[JsonValue, JsonParseErr] {
+        let start = usize::try_from(begin).map_err(|_| JsonParseErr::UnexpectedEnd(0))?;
+        let finish = usize::try_from(end).map_err(|_| JsonParseErr::UnexpectedEnd(0))?;
+        let line = data.get(start..finish).ok_or(JsonParseErr::UnexpectedEnd(0))?;
+        parse_bytes(line, limits)
+    }
+    return result?
+
+# Keep the original typed cause and its record-relative offset. Add only
+# the outer absolute byte coordinate for ordinary source diagnostics.
+def line_error_offset(cause JsonParseErr) -> Int:
+    match cause:
+        JsonParseErr.InvalidLimit:
+            return 0
+        JsonParseErr.InputLimit(offset):
+            return offset
+        JsonParseErr.DepthLimit(offset):
+            return offset
+        JsonParseErr.TokenCountLimit(offset):
+            return offset
+        JsonParseErr.TokenByteLimit(offset):
+            return offset
+        JsonParseErr.StringByteLimit(offset):
+            return offset
+        JsonParseErr.MemberLimit(offset):
+            return offset
+        JsonParseErr.InvalidUtf8(offset):
+            return offset
+        JsonParseErr.UnexpectedEnd(offset):
+            return offset
+        JsonParseErr.UnexpectedToken(offset):
+            return offset
+        JsonParseErr.TrailingInput(offset):
+            return offset
+        JsonParseErr.InvalidString(offset, _reason):
+            return offset
+        JsonParseErr.InvalidNumber(offset, _reason):
+            return offset
+        JsonParseErr.DuplicateName(offset):
+            return offset
+
+# Scan only up to the allowed line length (and a possible CRLF terminator).
+# Success commits the cursor; a failed record leaves its start unchanged.
+def next_json_line(cursor JsonLinesCursor!mut) -> Result[JsonLine?, JsonLinesErr]:
+    size := len(cursor.data)
+    begin := cursor.offset
+    if not valid_lines_limits(cursor.limits) or size > cursor.limits.max_input_bytes or begin < 0 or begin > size or cursor.records < 0 or cursor.records > begin or cursor.records > cursor.limits.max_records:
+        return Err(JsonLinesErr.InvalidState)
+    if begin == size:
+        return None
+    line := cursor.records + 1
+    if cursor.records == cursor.limits.max_records:
+        return Err(JsonLinesErr.RecordLimit(line, begin))
+    end := begin
+    next := begin
+    while end < size:
+        item := json_at(cursor.data, end) || 0
+        if item == 10:
+            next = end + 1
+            break
+        if item == 13:
+            following := json_at(cursor.data, end + 1) || 0
+            if following == 10:
+                next = end + 2
+                break
+        if end - begin == cursor.limits.max_line_bytes:
+            return Err(JsonLinesErr.LineLimit(line, end))
+        end += 1
+        next = end
+    parsed := parse_line_range(cursor.data, begin, end, cursor.record_limits)
+    match parsed!take:
+        Ok(value):
+            cursor.offset = next
+            cursor.records = line
+            return Some(JsonLine(line, begin, value!take))
+        Err(cause):
+            relative := line_error_offset(cause)
+            if relative < 0 or relative > end - begin:
+                return Err(JsonLinesErr.InvalidState)
+            return Err(JsonLinesErr.Record(line, begin + relative, cause!take))

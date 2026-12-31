@@ -1,0 +1,16 @@
+from .emit import LogErr
+
+type MemoryWriter all:
+    data List[U8]
+
+def memory_writer() -> MemoryWriter:
+    return MemoryWriter([])
+
+def MemoryWriter.write(self!mut, data Slice[U8]) -> Result[Int, LogErr]:
+    for pos in 0..len(data):
+        if pos in 0..len(data):
+            self.data.append(data[pos])
+    return len(data)
+
+def MemoryWriter.flush(self!mut) -> Result[None, LogErr]:
+    return None

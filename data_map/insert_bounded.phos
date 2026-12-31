@@ -1,0 +1,30 @@
+from .hash_map import ArrayHashMap, _link, _bucket
+from .entries import Pair
+from .capacity import capacity
+from .index_of import _find
+from .reserve import reserve
+
+def _store(table ArrayHashMap!mut, key Str!take, value Int, grow Bool) -> Result[Bool, Str]:
+    bucket := _bucket(table.index, key)
+    position := _find(table, key, bucket) || -1
+    if position in 0..len(table.rows):
+        table.rows[position].value = value
+        return false
+    size := len(table.rows)
+    if size >= capacity(table):
+        if not grow:
+            return Err("capacity exhausted")
+        target := size * 2
+        if target < 4:
+            target = 4
+        reserve(table!mut, target, false)?
+        bucket = _bucket(table.index, key)
+    table.rows.append(Pair(key!take, value))
+    _link(table!mut, size, bucket)
+    return true
+
+def insert_bounded(table ArrayHashMap!mut, key Str!take, value Int) -> Result[Bool, Str]:
+    return _store(table!mut, key!take, value, false)?
+
+def hash_insert(table ArrayHashMap!mut, key Str!take, value Int) -> Result[Bool, Str]:
+    return _store(table!mut, key!take, value, true)?

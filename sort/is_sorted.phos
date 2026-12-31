@@ -1,4 +1,0 @@
-import "list"
-
-def is_sorted[Item Ord](items Slice[Item]) -> Bool:
-    return list:is_sorted(items)

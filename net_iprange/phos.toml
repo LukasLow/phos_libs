@@ -1,0 +1,5 @@
+[package]
+name = "net_iprange"
+
+[deps]
+net_ip = { path = "../net_ip" }

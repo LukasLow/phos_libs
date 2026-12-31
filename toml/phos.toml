@@ -1,7 +1,0 @@
-[package]
-name = "toml"
-
-[deps]
-core = { path = "../core" }
-scan = { path = "../scan" }
-text = { path = "../string" }

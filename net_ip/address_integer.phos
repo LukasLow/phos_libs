@@ -1,0 +1,25 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr
+
+# Family-specific unsigned network-order numbers; no narrowing of IPv6.
+def!rs ipv4_integer(value Ipv4Addr) -> U32:
+    return rs(value) -> U32 { u32::from_be_bytes([value.first, value.second, value.third, value.fourth]) }
+
+def!rs ipv4_from_integer(value U32) -> Ipv4Addr:
+    return rs(value) -> Ipv4Addr {
+        let [first, second, third, fourth] = value.to_be_bytes();
+        Ipv4Addr { first, second, third, fourth }
+    }
+
+def!rs ipv6_integer(value Ipv6Addr) -> U128:
+    return rs(value) -> U128 {
+        [value.first,value.second,value.third,value.fourth,value.fifth,value.sixth,value.seventh,value.eighth]
+            .into_iter().fold(0u128, |num, word| (num << 16) | u128::from(word))
+    }
+
+def!rs ipv6_from_integer(value U128) -> Ipv6Addr:
+    return rs(value) -> Ipv6Addr {
+        Ipv6Addr { first:(value>>112) as u16, second:(value>>96) as u16, third:(value>>80) as u16,
+            fourth:(value>>64) as u16, fifth:(value>>48) as u16, sixth:(value>>32) as u16,
+            seventh:(value>>16) as u16, eighth:value as u16 }
+    }

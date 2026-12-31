@@ -1,0 +1,23 @@
+from .resource import EmbedErr
+from .filesystem import Filesystem, open
+
+type Metadata all:
+    name Str
+    directory Bool
+    size Int
+    media Str
+
+def metadata(files Filesystem, name Str) -> Result[Metadata, EmbedErr]:
+    entries := files.value!read
+    match open(files, name):
+        Ok(index):
+            if index in 0..len(entries):
+                entry := entries[index]!read
+                return Metadata(name!copy, false, len(entry.data), entry.media!copy)
+            return Err(EmbedErr.Missing)
+        Err(cause):
+            match cause:
+                EmbedErr.IsDirectory:
+                    return Metadata(name!copy, true, 0, "")
+                _:
+                    return Err(cause!copy)

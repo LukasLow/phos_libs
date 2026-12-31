@@ -1,0 +1,63 @@
+from "text_helpers" import join
+from .file_name import byte_len, byte_at
+from .lexical_parse import checked_slice, ascii_letter
+from .path_err import PathErr
+
+type MissingVariable one:
+    Reject
+    Keep
+    Empty
+
+def missing_value(value Str, pos Int, end Int, missing MissingVariable) -> Result[Str, PathErr]:
+    match missing:
+        MissingVariable.Reject:
+            return Err(PathErr.UnknownVariable(pos))
+        MissingVariable.Keep:
+            return checked_slice(value, pos, end)?
+        MissingVariable.Empty:
+            return ""
+
+# Single pass over the template. Never interpret substitutions as new input.
+def expand_variables(value Str, lookup def(Str) -> Str?, missing MissingVariable) -> Result[Str, PathErr]:
+    pieces List[Str] := []
+    size := byte_len(value)
+    begin := 0
+    pos := 0
+    while pos < size:
+        current := byte_at(value, pos)
+        if current == 0:
+            return Err(PathErr.Nul(pos))
+        next_byte := byte_at(value, pos + 1)
+        if current != 36 or not (next_byte == 36 or next_byte == 95 or ascii_letter(next_byte)):
+            pos += 1
+        else:
+            if pos > begin:
+                literal := checked_slice(value, begin, pos)?
+                pieces.append(literal!take)
+            if next_byte == 36:
+                pieces.append("$")
+                pos += 2
+            else:
+                end := pos + 2
+                while end < size:
+                    item := byte_at(value, end)
+                    if not (ascii_letter(item) or item == 95 or (item >= 48 and item <= 57)):
+                        break
+                    end += 1
+                key := checked_slice(value, pos + 1, end)?
+                replacement := lookup(key)
+                match replacement!take:
+                    Some(text):
+                        for offset in 0..byte_len(text):
+                            if byte_at(text, offset) == 0:
+                                return Err(PathErr.Nul(pos))
+                        pieces.append(text!take)
+                    None:
+                        fallback := missing_value(value, pos, end, missing)?
+                        pieces.append(fallback!take)
+                pos = end
+            begin = pos
+    if begin < size:
+        tail := checked_slice(value, begin, size)?
+        pieces.append(tail!take)
+    return join(pieces, "")

@@ -1,0 +1,2 @@
+def!rs put[Key Ord, Value](items Map[Key, Value]!mut, key Key!take, value Value!take) -> Value?:
+    return rs(items, key, value) -> Value? { items.insert(key, value) }

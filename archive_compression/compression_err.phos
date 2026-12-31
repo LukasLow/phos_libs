@@ -1,0 +1,7 @@
+type CompressionErr one:
+    InvalidLimit
+    Truncated
+    UnsupportedBlockType
+    InvalidLengthComplement
+    OutputLimitExceeded
+    TrailingData

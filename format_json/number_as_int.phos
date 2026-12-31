@@ -1,0 +1,14 @@
+from .json_number_err import JsonNumberErr
+from .validate_number import number_class
+
+# Only the lexical integer form is eligible; do not silently round decimal
+# fractions or exponent spellings, even when mathematically integral.
+def!rs parse_integer(source Str) -> Result[Int, JsonNumberErr]:
+    result := rs(source) -> Result[Int, JsonNumberErr] { source.parse::<i64>().map_err(|_| JsonNumberErr::OutOfRange) }
+    return result?
+
+def number_as_int(source Str, max_bytes Int) -> Result[Int, JsonNumberErr]:
+    integer := number_class(source, max_bytes)?
+    if not integer:
+        return Err(JsonNumberErr.NotInteger)
+    return parse_integer(source)?

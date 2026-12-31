@@ -1,0 +1,79 @@
+from .template_err import TemplateErr
+
+# Ersetzt ausschließlich {name}; doppelte Klammern sind Literale.
+def!rs render(pattern Str, values Map[Str, Str]) -> Result[Str, TemplateErr]:
+    # Schmale UTF-8- und Map-Brücken bis Stdlib-Importe paketübergreifend
+    # verfügbar sind. Der Parser und die Validierung bleiben in Phos.
+    points := rs(pattern) -> List[Int] { pattern.chars().map(|point| point as i64).collect() }
+    output List[Int] := []
+    name_points List[Int] := []
+    inside := false
+    opened := 0
+    skip := false
+    for index in 0..len(points):
+        if skip:
+            skip = false
+        elseif index in 0..len(points):
+            point Int := points[index]
+            next_index := index + 1
+            next_point Int := -1
+            if next_index in 0..len(points):
+                next_point = points[next_index]
+            if inside:
+                if point == 125:
+                    if len(name_points) == 0:
+                        return Err(TemplateErr.MissingName(opened))
+                    # Die Namenszeichen wurden unten auf ASCII beschränkt.
+                    name := rs(name_points) -> Str { name_points.iter().map(|&point| point as u8 as char).collect() }
+                    replacement := rs(values, name) -> List[Int]? { values.get(&name).map(|value| value.chars().map(|point| point as i64).collect()) }
+                    match replacement:
+                        Some(replacement_points):
+                            # Der Ersetzungstext wird nur kopiert, niemals geparst.
+                            for replacement_point in replacement_points:
+                                output.append(replacement_point!copy)
+                        None:
+                            return Err(TemplateErr.UnknownName(name!take, opened))
+                    name_points = []
+                    inside = false
+                else:
+                    letter := (point >= 65 and point <= 90) or (point >= 97 and point <= 122) or point == 95
+                    digit := point >= 48 and point <= 57
+                    if not letter and (not digit or len(name_points) == 0):
+                        return Err(TemplateErr.InvalidName(index))
+                    name_points.append(point!copy)
+            elseif point == 123:
+                if next_point == 123:
+                    output.append(123)
+                    skip = true
+                else:
+                    inside = true
+                    opened = index
+            elseif point == 125:
+                if next_point == 125:
+                    output.append(125)
+                    skip = true
+                else:
+                    return Err(TemplateErr.UnexpectedClose(index))
+            else:
+                output.append(point!copy)
+    if inside:
+        return Err(TemplateErr.UnclosedPlaceholder(opened))
+    return rs(output) -> Str { output.iter().map(|&point| char::from_u32(point as u32).expect("template scalar invariant")).collect() }
+
+test "Platzhalter, Maskierung und fehlender Name":
+    values Map[Str, Str] := {"name": "Welt"}
+    match render("{{{name}}} {name}", values):
+        Ok(result):
+            assert result == "{Welt} Welt"
+        Err(_error):
+            assert false
+    match render("{other}", values):
+        Ok(_result):
+            assert false
+        Err(error):
+            match error:
+                UnknownName(name, offset):
+                    assert name == "other"
+                    assert offset == 0
+                _:
+                    assert false

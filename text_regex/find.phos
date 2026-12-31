@@ -1,0 +1,687 @@
+import "data_map" as map
+import "text_scan" as scan
+from "prim_core" import text_byte
+from "text_scan" import Utf8Cursor, utf8_eof, utf8_next
+from .regex_err import RegexErr
+from .regex_pattern import RegexPattern, group_repeat_progress, reserve
+from .regex_match import RegexMatch
+
+# One table indexed by source PC, including a root at len(atoms).
+# A negative skip below -1 encodes -(count marker + 2).
+type Slot all:
+    last Int
+    previous Int
+    jump Int
+    skip Int
+    back Int
+    seen Int
+    deferred Int
+
+type SearchPlan all:
+    alternation Bool
+    slots List[Slot]
+    repeats Bool
+    group_repeat Bool
+
+def charge(remaining Int!mut, limit Int) -> Result[None, RegexErr]:
+    if remaining == 0:
+        return Err(RegexErr.WorkLimit(limit))
+    remaining -= 1
+    return None
+
+def valid_scalar(point U32) -> Bool:
+    return point <= 1114111 and not (point >= 55296 and point <= 57343)
+
+def shortcut(point U32) -> Bool:
+    return (point >= 1114120 and point <= 1114122) or (point >= 1114125 and point <= 1114127)
+
+def class_shortcut_matches(atom U32, point U32) -> Bool:
+    if atom == 1114120 or atom == 1114125:
+        return scan:utf8_ascii_digit(point) == (atom == 1114120)
+    if atom == 1114121 or atom == 1114126:
+        return (scan:utf8_ascii_alnum(point) or point == 95) == (atom == 1114121)
+    # RE2 excludes VT, unlike scan's general ASCII whitespace.
+    return (point != 11 and scan:utf8_ascii_whitespace(point)) == (atom == 1114122)
+
+def valid_atom(point U32) -> Bool:
+    return point == 1114112 or point == 1114140 or point == 1114116 or point == 1114117 or shortcut(point) or valid_scalar(point)
+
+def planned(atom U32) -> Bool:
+    return atom == 1114123 or atom == 1114124 or (atom >= 1114128 and atom <= 1114139) or atom == 1114141 or atom == 1114142
+
+# Shared by the allocation-free flat validation and full planning pass.
+type ClassCheck all:
+    opening Int
+    nonempty Bool
+    step Int
+    low U32
+
+def check_member(state ClassCheck!mut, atom U32, index Int) -> Result[None, RegexErr]:
+    if state.step == 1:
+        if not valid_scalar(atom):
+            return Err(RegexErr.InvalidPattern(index))
+        state.low = atom
+        state.step = 2
+    elseif state.step == 2:
+        if not valid_scalar(atom) or atom < state.low:
+            return Err(RegexErr.InvalidPattern(index))
+        state.step = 0
+        state.nonempty = true
+    elseif atom == 1114114:
+        if not state.nonempty:
+            return Err(RegexErr.InvalidPattern(index))
+        state.opening = -1
+    elseif atom == 1114115:
+        state.step = 1
+    elseif valid_scalar(atom) or shortcut(atom):
+        state.nonempty = true
+    else:
+        return Err(RegexErr.InvalidPattern(index))
+    return None
+
+def validate_pattern(atoms List[U32], remaining Int!mut, limit Int) -> Result[Int, RegexErr]:
+    state := ClassCheck(-1,false,0,0)
+    branch := 0
+    for index in 0..len(atoms):
+        _ := charge(remaining!mut,limit)?
+        atom := atoms[index]
+        if state.opening >= 0:
+            _ := check_member(state!mut,atom,index)?
+        elseif atom == 1114118:
+            if index == branch or index + 1 == len(atoms):
+                return Err(RegexErr.InvalidPattern(index))
+            branch = index + 1
+        elseif planned(atom):
+            return 2
+        elseif atom == 1114113 or atom == 1114119:
+            state = ClassCheck(index,false,0,0)
+        elseif not valid_atom(atom):
+            return Err(RegexErr.InvalidPattern(index))
+    if state.opening >= 0:
+        return Err(RegexErr.InvalidPattern(len(atoms)))
+    if branch != 0:
+        return 1
+    return 0
+
+def close_scope(slots List[Slot]!mut, scope Int, end Int, remaining Int!mut, limit Int) -> Result[None, RegexErr]:
+    if scope in 0..len(slots):
+        alt := slots[scope].last
+        while alt >= 0:
+            _ := charge(remaining!mut,limit)?
+            if alt in 0..len(slots):
+                slots[alt].jump = end
+                alt = slots[alt].previous
+            else:
+                return Err(RegexErr.InvalidPattern(scope))
+        return None
+    return Err(RegexErr.InvalidPattern(scope))
+
+# Bill the same logical columns as before, even though a single allocation
+# now holds jumps, optional/repeat edges and generation stamps.
+def column(remaining Int!mut, limit Int, size Int) -> Result[None, RegexErr]:
+    if remaining < size:
+        return Err(RegexErr.WorkLimit(limit))
+    remaining -= size
+    return None
+
+def prepare_grouped(atoms List[U32], remaining Int!mut, limit Int) -> Result[SearchPlan, RegexErr]:
+    size := len(atoms)
+    _ := column(remaining!mut,limit,3 * size + 1)?
+    slots List[Slot] := []
+    _ := reserve(slots!mut,size + 1)?
+    for _index in 0..=size:
+        slots.append(Slot(-1,-1,-1,-1,-1,-1,-1))
+    scope := size
+    branch := 0
+    parents List[Int] := []
+    state := ClassCheck(-1,false,0,0)
+    eligible := -1
+    payload := 0
+    lower U32 := 0
+    repeats := false
+    skips := false
+    group_repeat := false
+    for index in 0..len(atoms):
+        _ := charge(remaining!mut,limit)?
+        atom := atoms[index]
+        if payload > 0:
+            if payload == 2:
+                if atom < 1115000 or atom > 1116000:
+                    return Err(RegexErr.InvalidPattern(index))
+                lower = atom
+            elseif atom < lower or atom > 1116001:
+                return Err(RegexErr.InvalidPattern(index))
+            payload -= 1
+        elseif state.opening >= 0:
+            opening := state.opening
+            _ := check_member(state!mut,atom,index)?
+            if state.opening < 0:
+                eligible = opening
+        elseif atom == 1114113 or atom == 1114119:
+            state = ClassCheck(index,false,0,0)
+        elseif atom == 1114123:
+            _ := reserve(parents!mut,1)?
+            parents.append(scope)
+            scope = index
+            branch = index + 1
+            eligible = -1
+        elseif atom == 1114124:
+            if scope == size or index == branch:
+                return Err(RegexErr.InvalidPattern(index))
+            _ := close_scope(slots!mut,scope,index + 1,remaining!mut,limit)?
+            eligible = scope
+            # A closed group always counts as an element in the parent.
+            branch = scope
+            scope = parents.pop() || size
+        elseif atom == 1114118:
+            if index == branch:
+                return Err(RegexErr.InvalidPattern(index))
+            if scope in 0..len(slots):
+                if index in 0..len(slots):
+                    slots[index].previous = slots[scope].last
+                    slots[scope].last = index
+            branch = index + 1
+            eligible = -1
+        elseif planned(atom):
+            optional := atom == 1114128 or atom == 1114133
+            counted := atom == 1114134 or atom == 1114135 or atom == 1114141 or atom == 1114142
+            group := atom >= 1114136
+            if eligible in 0..len(atoms):
+                if not optional and group != (atoms[eligible] == 1114123):
+                    return Err(RegexErr.InvalidPattern(index))
+            else:
+                return Err(RegexErr.InvalidPattern(index))
+            if not optional:
+                group_repeat = group_repeat or group
+                if not repeats:
+                    _ := column(remaining!mut,limit,size)?
+                    repeats = true
+                _ := charge(remaining!mut,limit)?
+                if index in 0..len(slots):
+                    slots[index].back = eligible
+            if optional or counted or atom == 1114130 or atom == 1114132 or atom == 1114137 or atom == 1114139:
+                if not skips:
+                    _ := column(remaining!mut,limit,size)?
+                    skips = true
+                _ := charge(remaining!mut,limit)?
+                if eligible in 0..len(slots):
+                    if counted:
+                        slots[eligible].skip = -index - 2
+                        payload = 2
+                    else:
+                        slots[eligible].skip = index + 1
+            eligible = -1
+        elseif atom == 1114116 or atom == 1114117:
+            eligible = -1
+        elseif valid_atom(atom):
+            eligible = index
+        else:
+            return Err(RegexErr.InvalidPattern(index))
+    if state.opening >= 0 or payload != 0 or scope != size or branch == size:
+        return Err(RegexErr.InvalidPattern(size))
+    _ := close_scope(slots!mut,size,size,remaining!mut,limit)?
+    return SearchPlan(false,slots!take,repeats,group_repeat)
+
+# phase 0 = source token, 1 = deferred lazy operand, 2+2*k = count
+# decision, 3+2*k = consume with prospective count k (0..1000).
+type Thread all:
+    pc Int
+    phase Int
+    context Int
+    begin Int
+
+type Frame all:
+    parent Int
+    marker Int
+    count Int
+
+type Machine all:
+    limit Int
+    cap Int
+    stack List[Thread]
+    following List[Thread]
+    generation Int
+    visited Int
+    sparse Map[Int,Int]
+    frames List[Frame]
+    ids Map[Int,Int]
+    best_begin Int
+    best_end Int
+
+def machine(plan SearchPlan, limit Int) -> Machine:
+    cap := 65552
+    if not plan.repeats:
+        cap = 16 * len(plan.slots)
+    if limit < cap:
+        cap = limit
+    return Machine(limit,cap,[],[],0,0,{},[],{},-1,-1)
+
+def room(work Machine) -> Result[None, RegexErr]:
+    used := len(work.stack) + len(work.following) + work.visited + len(work.frames)
+    if work.best_begin >= 0:
+        used += 1
+    if used >= work.cap:
+        return Err(RegexErr.WorkLimit(work.limit))
+    return None
+
+def push(work Machine!mut, remaining Int!mut, pc Int, phase Int, context Int, begin Int) -> Result[None, RegexErr]:
+    _ := charge(remaining!mut,work.limit)?
+    _ := room(work)?
+    _ := reserve(work.stack!mut,1)?
+    work.stack.append(Thread(pc,phase,context,begin))
+    return None
+
+# Reverse separator links put the first alternative on top of the stack.
+def schedule(slots List[Slot], scope Int, first Int, context Int, begin Int, work Machine!mut, remaining Int!mut) -> Result[None, RegexErr]:
+    if scope in 0..len(slots):
+        alt := slots[scope].last
+        while alt >= 0:
+            _ := push(work!mut,remaining!mut,alt + 1,0,context,begin)?
+            if alt in 0..len(slots):
+                alt = slots[alt].previous
+            else:
+                return Err(RegexErr.InvalidPattern(scope))
+        return push(work!mut,remaining!mut,first,0,context,begin)?
+    return Err(RegexErr.InvalidPattern(scope))
+
+# A position is implicit in the current row. Without captures or mutable
+# flags, the earliest thread at (pc, phase, context) dominates every later
+# one. Ordinary threads need two generation stamps, no map or row reset.
+def first_visit(slots List[Slot]!mut, item Thread, work Machine!mut) -> Result[Bool, RegexErr]:
+    index := item.pc
+    if item.context == 0 and item.phase < 2:
+        if index in 0..len(slots):
+            if item.phase == 0:
+                if slots[index].seen == work.generation:
+                    return false
+                slots[index].seen = work.generation
+            else:
+                if slots[index].deferred == work.generation:
+                    return false
+                slots[index].deferred = work.generation
+        else:
+            return Err(RegexErr.InvalidPattern(index))
+    else:
+        # Mixed radix, at most 65552 contexts, 2004 phases, 4097 PCs.
+        key := (item.context * 2004 + item.phase) * 4097 + index
+        if map:get(work.sparse,key) != None:
+            return false
+        _ := room(work)?
+        map:insert(work.sparse!mut,key,1)
+    work.visited += 1
+    return true
+
+# Immutable context IDs are shared across starts, including nested groups.
+# Zero is the empty context. A frame remains charged until this find ends.
+def intern(work Machine!mut, remaining Int!mut, parent Int, marker Int, count Int) -> Result[Int, RegexErr]:
+    _ := charge(remaining!mut,work.limit)?
+    key := (parent * 4097 + marker) * 1001 + count
+    prior := map:get(work.ids,key) || 0
+    if prior != 0:
+        return prior
+    _ := charge(remaining!mut,work.limit)?
+    _ := room(work)?
+    _ := reserve(work.frames!mut,1)?
+    work.frames.append(Frame(parent,marker,count))
+    identity := len(work.frames)
+    map:insert(work.ids!mut,key,identity)
+    return identity
+
+def frame_at(frames List[Frame], identity Int, marker Int, remaining Int!mut, limit Int) -> Result[Frame, RegexErr]:
+    _ := charge(remaining!mut,limit)?
+    index := identity - 1
+    if index in 0..len(frames):
+        if frames[index].marker == marker:
+            return frames[index]!copy
+    return Err(RegexErr.InvalidPattern(marker))
+
+def token(atoms List[U32], index Int) -> Result[U32, RegexErr]:
+    if index in 0..len(atoms):
+        return atoms[index]
+    return Err(RegexErr.InvalidPattern(index))
+
+# The plan validated the metadata and proved group progress. Open counts
+# saturate at the minimum. Exit restores the enclosing context.
+def decide(atoms List[U32], marker Int, item Thread, parent Int, work Machine!mut, remaining Int!mut) -> Result[None, RegexErr]:
+    _ := column(remaining!mut,work.limit,3)?
+    kind := token(atoms,marker)?
+    low := token(atoms,marker + 1)?
+    lower Int := low.into()
+    high := token(atoms,marker + 2)?
+    upper Int := high.into()
+    count := (item.phase - 2) // 2
+    encoded := count + 1115000
+    leave := encoded >= lower
+    consume := upper == 1116001 or encoded < upper
+    next := count + 1
+    if upper == 1116001 and leave:
+        next = count
+    lazy := kind == 1114135 or kind == 1114142
+    if leave and not lazy:
+        _ := push(work!mut,remaining!mut,marker + 3,0,parent,item.begin)?
+    if consume:
+        _ := push(work!mut,remaining!mut,item.pc,3 + 2 * next,item.context,item.begin)?
+    if leave and lazy:
+        _ := push(work!mut,remaining!mut,marker + 3,0,parent,item.begin)?
+    return None
+
+def match_class(atoms List[U32], index Int, negated Bool, point U32, remaining Int!mut, limit Int) -> Result[Int, RegexErr]:
+    member := false
+    after := index + 1
+    while after < len(atoms):
+        _ := charge(remaining!mut,limit)?
+        atom := token(atoms,after)?
+        after += 1
+        if atom == 1114114:
+            if member != negated:
+                return after
+            return -1
+        if atom == 1114115:
+            _ := column(remaining!mut,limit,2)?
+            low := token(atoms,after)?
+            high := token(atoms,after + 1)?
+            member = member or (low <= point and point <= high)
+            after += 2
+        elseif shortcut(atom):
+            member = member or class_shortcut_matches(atom,point)
+        else:
+            member = member or atom == point
+    return Err(RegexErr.InvalidPattern(index))
+
+def matches_scalar(atom U32, point U32) -> Bool:
+    if atom == 1114112:
+        return point != 10
+    if shortcut(atom):
+        return class_shortcut_matches(atom,point)
+    return atom == 1114140 or atom == point
+
+# Consuming edges are queued in priority order for the next scalar.
+def advance(atoms List[U32], item Thread, atom U32, point U32, work Machine!mut, remaining Int!mut) -> Result[None, RegexErr]:
+    after := item.pc + 1
+    if atom == 1114113 or atom == 1114119:
+        after = match_class(atoms,item.pc,atom == 1114119,point,remaining!mut,work.limit)?
+        if after < 0:
+            return None
+    elseif not matches_scalar(atom,point):
+        return None
+    phase := 0
+    if item.phase >= 3:
+        after = item.pc
+        phase = item.phase - 1
+    _ := charge(remaining!mut,work.limit)?
+    _ := room(work)?
+    _ := reserve(work.following!mut,1)?
+    work.following.append(Thread(after,phase,item.context,item.begin))
+    return None
+
+# Expand zero-width edges depth first within this position. A deferred
+# operand bypasses its skip edge exactly once.
+def expand(atoms List[U32], slots List[Slot], item Thread, pos Int, eof Bool, point U32, work Machine!mut, remaining Int!mut) -> Result[None, RegexErr]:
+    index := item.pc
+    atom := token(atoms,index)?
+    skip := -1
+    back := -1
+    jump := -1
+    if index in 0..len(slots):
+        skip = slots[index].skip
+        back = slots[index].back
+        jump = slots[index].jump
+    context := item.context
+    begin := item.begin
+    if item.phase >= 2:
+        marker := -skip - 2
+        parent := context
+        if atom == 1114123:
+            frame := frame_at(work.frames,context,marker,remaining!mut,work.limit)?
+            parent = frame.parent
+            if item.phase % 2 == 1:
+                count := (item.phase - 3) // 2
+                child := intern(work!mut,remaining!mut,parent,marker,count)?
+                return schedule(slots,index,index + 1,child,begin,work!mut,remaining!mut)?
+        if item.phase % 2 == 0:
+            return decide(atoms,marker,item,parent,work!mut,remaining!mut)?
+    elseif item.phase == 0:
+        if skip < -1:
+            if atom == 1114123:
+                context = intern(work!mut,remaining!mut,context,-skip - 2,0)?
+            return push(work!mut,remaining!mut,index,2,context,begin)?
+        if skip >= 0:
+            kind := token(atoms,skip - 1)?
+            if kind == 1114132 or kind == 1114133 or kind == 1114139:
+                _ := push(work!mut,remaining!mut,index,1,context,begin)?
+                return push(work!mut,remaining!mut,skip,0,context,begin)?
+            _ := push(work!mut,remaining!mut,skip,0,context,begin)?
+    if atom == 1114123:
+        return schedule(slots,index,index + 1,context,begin,work!mut,remaining!mut)?
+    if atom == 1114118:
+        return push(work!mut,remaining!mut,jump,0,context,begin)?
+    if atom == 1114141 or atom == 1114142:
+        frame := frame_at(work.frames,context,index,remaining!mut,work.limit)?
+        return push(work!mut,remaining!mut,back,2 + 2 * frame.count,context,begin)?
+    if back >= 0:
+        if atom == 1114129 or atom == 1114136:
+            _ := push(work!mut,remaining!mut,index + 1,0,context,begin)?
+        _ := push(work!mut,remaining!mut,back,0,context,begin)?
+        if atom == 1114131 or atom == 1114138:
+            _ := push(work!mut,remaining!mut,index + 1,0,context,begin)?
+        return None
+    if atom == 1114116 or atom == 1114117:
+        if (atom == 1114116 and pos != 0) or (atom == 1114117 and not eof):
+            return None
+    elseif atom != 1114124 and atom != 1114128 and atom != 1114133:
+        if not eof:
+            return advance(atoms,item,atom,point,work!mut,remaining!mut)?
+        return None
+    return push(work!mut,remaining!mut,index + 1,0,context,begin)?
+
+# The first acceptance discards all lower priorities, including new starts.
+# Only already queued continuations may supersede this fallback. Its push
+# was charged when scheduled, its final pop is charged once when returned.
+def drain(atoms List[U32], slots List[Slot]!mut, pos Int, eof Bool, point U32, work Machine!mut, remaining Int!mut) -> Result[None, RegexErr]:
+    while len(work.stack) > 0:
+        item := work.stack.pop() || Thread(-1,0,0,0)
+        if item.pc == len(atoms):
+            work.best_begin = item.begin
+            work.best_end = pos
+            work.stack.clear()
+            return None
+        _ := charge(remaining!mut,work.limit)?
+        if first_visit(slots!mut,item,work!mut)?:
+            _ := expand(atoms,slots,item,pos,eof,point,work!mut,remaining!mut)?
+    return None
+
+def find_grouped_next(atoms List[U32], source Str, start_byte Int, remaining Int!mut, slots List[Slot]!mut, work Machine!mut) -> Result[RegexMatch?, RegexErr]:
+    cursor := Utf8Cursor(byte_offset=start_byte,line=1,column=1)
+    work.best_begin = -1
+    work.frames.clear()
+    work.ids.clear()
+    while true:
+        pos := cursor.byte_offset
+        eof := utf8_eof(source,cursor)?
+        point U32 := 0
+        if not eof:
+            point = utf8_next(source,cursor!mut)?
+        work.generation += 1
+        work.visited = 0
+        work.sparse.clear()
+        _ := drain(atoms,slots!mut,pos,eof,point,work!mut,remaining!mut)?
+        if work.best_begin < 0:
+            _ := charge(remaining!mut,work.limit)?
+            _ := schedule(slots,len(atoms),0,0,pos,work!mut,remaining!mut)?
+            _ := drain(atoms,slots!mut,pos,eof,point,work!mut,remaining!mut)?
+        if len(work.following) == 0 and work.best_begin >= 0:
+            _ := charge(remaining!mut,work.limit)?
+            return RegexMatch(work.best_begin,work.best_end)
+        if eof:
+            return None
+        # LIFO transfer restores source priority. Both buffers retain
+        # capacity. Each transfer belongs to an already charged push.
+        _ := reserve(work.stack!mut,len(work.following))?
+        while len(work.following) > 0:
+            pending := work.following.pop() || Thread(-1,0,0,0)
+            work.stack.append(pending!take)
+    return None
+
+# Check limits and the original start before the shared work budget is
+# spent. A compiled token stream is validated once per public search.
+def prepare_search(pattern RegexPattern, source Str, start_byte Int, max_text_bytes Int, max_work Int, remaining Int!mut) -> Result[SearchPlan, RegexErr]:
+    if max_text_bytes < 0 or max_text_bytes > 1048576:
+        return Err(RegexErr.InvalidTextLimit(max_text_bytes))
+    if max_work < 0 or max_work > 16777216:
+        return Err(RegexErr.InvalidWorkLimit(max_work))
+    if text_byte(source,max_text_bytes) != None:
+        return Err(RegexErr.TextLimit(max_text_bytes))
+    count := len(pattern.atoms)
+    if count > 4096:
+        return Err(RegexErr.PatternLimit(4096))
+    candidate := Utf8Cursor(byte_offset=start_byte,line=1,column=1)
+    _ := utf8_eof(source,candidate)?
+    kind := validate_pattern(pattern.atoms,remaining!mut,max_work)?
+    if kind == 2:
+        plan := prepare_grouped(pattern.atoms,remaining!mut,max_work)?
+        if plan.group_repeat:
+            invalid := group_repeat_progress(pattern.atoms,remaining!mut,max_work)?
+            match invalid!take:
+                Some(index):
+                    return Err(RegexErr.InvalidPattern(index!take))
+                None:
+                    return plan!take
+        return plan!take
+    return SearchPlan(kind == 1,[],false,false)
+
+# Earliest match from a known valid UTF-8 boundary. The caller initializes
+# and owns the shared remaining-work counter; no validation or budget reset.
+# At each candidate, alternatives are tried in source order.
+def find_next(pattern RegexPattern, source Str, start_byte Int, max_work Int, remaining Int!mut, plan SearchPlan!mut, work Machine!mut) -> Result[RegexMatch?, RegexErr]:
+    if len(plan.slots) > 0:
+        return find_grouped_next(pattern.atoms,source,start_byte,remaining!mut,plan.slots!mut,work!mut)?
+    alternation := plan.alternation
+    count := len(pattern.atoms)
+    candidate := Utf8Cursor(byte_offset=start_byte,line=1,column=1)
+    while true:
+        _ := charge(remaining!mut,max_work)?
+        pending := Utf8Cursor(byte_offset=candidate.byte_offset,line=candidate.line,column=candidate.column)
+        matched := true
+        inside := false
+        member := false
+        negated := false
+        range_step := 0
+        low U32 := 0
+        class_point U32 := 0
+        for index in 0..count:
+            # Charge every visited token, including class markers and both
+            # range endpoints, skipped branch tokens, and alternative separators.
+            # A class reads one source scalar of its own.
+            _ := charge(remaining!mut,max_work)?
+            atom := pattern.atoms[index]
+            if atom == 1114118:
+                if matched:
+                    return RegexMatch(candidate.byte_offset,pending.byte_offset)
+                pending = Utf8Cursor(byte_offset=candidate.byte_offset,line=candidate.line,column=candidate.column)
+                matched = true
+                inside = false
+                member = false
+                negated = false
+                range_step = 0
+                low = 0
+                class_point = 0
+                continue
+            if not matched:
+                continue
+            if inside:
+                if range_step == 1:
+                    low = atom
+                    range_step = 2
+                elseif range_step == 2:
+                    if class_point >= low and class_point <= atom:
+                        member = true
+                    range_step = 0
+                elseif atom == 1114114:
+                    # Positive classes need membership; negated classes
+                    # need nonmembership in the same union of scalars/ranges.
+                    if member == negated:
+                        matched = false
+                        if not alternation:
+                            break
+                        continue
+                    inside = false
+                elseif atom == 1114115:
+                    range_step = 1
+                elseif class_point == atom:
+                    member = true
+                elseif shortcut(atom):
+                    if class_shortcut_matches(atom,class_point):
+                        member = true
+            elseif atom == 1114116:
+                if pending.byte_offset != 0:
+                    matched = false
+                    if not alternation:
+                        break
+                    continue
+            elseif atom == 1114117:
+                if not (utf8_eof(source,pending)?):
+                    matched = false
+                    if not alternation:
+                        break
+                    continue
+            else:
+                if utf8_eof(source,pending)?:
+                    matched = false
+                    if not alternation:
+                        break
+                    continue
+                point U32 := utf8_next(source,pending!mut)?
+                if atom == 1114113 or atom == 1114119:
+                    inside = true
+                    member = false
+                    negated = atom == 1114119
+                    class_point = point
+                elseif not matches_scalar(atom,point):
+                    matched = false
+                    if not alternation:
+                        break
+                    continue
+        if matched:
+            return RegexMatch(candidate.byte_offset,pending.byte_offset)
+        if utf8_eof(source,candidate)?:
+            return None
+        _ := utf8_next(source,candidate!mut)?
+    return None
+
+# Original one-hit API preserves its previous validation and work ordering.
+def find(pattern RegexPattern, source Str, start_byte Int, max_text_bytes Int, max_work Int) -> Result[RegexMatch?, RegexErr]:
+    remaining := max_work
+    plan := prepare_search(pattern,source,start_byte,max_text_bytes,max_work,remaining!mut)?
+    work := machine(plan,max_work)
+    return find_next(pattern,source,start_byte,max_work,remaining!mut,plan!mut,work!mut)?
+
+# Collect non-overlapping spans. The cap is an error if another actual hit
+# exists, never a successful truncated result. One global work counter.
+def find_all(pattern RegexPattern, source Str, start_byte Int, max_text_bytes Int, max_work Int, max_matches Int) -> Result[List[RegexMatch], RegexErr]:
+    if max_matches < 0 or max_matches > 4096:
+        return Err(RegexErr.InvalidMatchLimit(max_matches))
+    remaining := max_work
+    plan := prepare_search(pattern,source,start_byte,max_text_bytes,max_work,remaining!mut)?
+    work := machine(plan,max_work)
+    matches List[RegexMatch] := []
+    next_start := start_byte
+    while true:
+        found := find_next(pattern,source,next_start,max_work,remaining!mut,plan!mut,work!mut)?
+        match found!take:
+            Some(hit):
+                if len(matches) >= max_matches:
+                    return Err(RegexErr.MatchLimit(max_matches))
+                begin := hit.begin
+                end := hit.end
+                matches.append(hit!take)
+                next_start = end
+                if begin == end:
+                    cursor := Utf8Cursor(byte_offset=end,line=1,column=1)
+                    if utf8_eof(source,cursor)?:
+                        return matches!take
+                    _ := charge(remaining!mut,max_work)?
+                    _ := utf8_next(source,cursor!mut)?
+                    next_start = cursor.byte_offset
+            None:
+                return matches!take
+    return matches!take

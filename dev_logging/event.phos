@@ -1,0 +1,28 @@
+from .types import LogLevel
+
+# Redacted is a marker, never a container for the original secret.
+type EventValue one:
+    Text(value Str)
+    Integer(value I64)
+    Flag(value Bool)
+    Redacted
+
+type EventField all:
+    name Str
+    value EventValue
+
+type Event all:
+    level LogLevel
+    target Str
+    message Str
+    fields List[EventField]
+
+type EventErr one:
+    TooManyFields
+    FieldTooLong
+    TextTooLong
+    RecordTooLong
+
+type LogOutcome one:
+    Filtered
+    Line(text Str)

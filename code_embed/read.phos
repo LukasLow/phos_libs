@@ -1,0 +1,22 @@
+from .resource import EmbedErr
+from .filesystem import Filesystem, open
+
+def read(files Filesystem, name Str) -> Result[List[U8], EmbedErr]:
+    entries := files.value!read
+    index := open(files, name)?
+    if index in 0..len(entries):
+        return entries[index].data!copy
+    return Err(EmbedErr.Missing)
+
+def!rs copy_slice(data Slice[U8]) -> List[U8]:
+    return rs(data) -> List[U8] { data.to_vec() }
+
+def read_range(files Filesystem, name Str, begin Int, end Int) -> Result[List[U8], EmbedErr]:
+    entries := files.value!read
+    index := open(files, name)?
+    if index in 0..len(entries):
+        data := entries[index].data!read
+        if begin < 0 or end < begin or end > len(data):
+            return Err(EmbedErr.InvalidRange)
+        return copy_slice(data[begin..end])
+    return Err(EmbedErr.Missing)

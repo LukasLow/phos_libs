@@ -1,0 +1,9 @@
+from .template_err import TemplateErr
+
+# Syntaxpositionen sind Unicode-Skalarindizes; Grenzen zählen UTF-8-Bytes.
+type BoundedTemplateErr one:
+    Template(error TemplateErr)
+    InvalidLimit(limit Int)
+    OutputLimitExceeded(limit Int, offset Int)
+    OutputTooLarge(size Int)
+    AllocationFailed(size Int)

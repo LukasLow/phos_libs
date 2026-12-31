@@ -1,0 +1,6 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr
+
+type IpAddr one:
+    Ipv4(address Ipv4Addr)
+    Ipv6(address Ipv6Addr)

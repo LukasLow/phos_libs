@@ -1,0 +1,27 @@
+from .ip_addr import IpAddr
+from .parse_ipv4 import parse_ipv4_from
+from .parse_ipv6 import parse_ipv6_bytes
+from .ipv4_parse_err import Ipv4ParseErr
+from .ip_parse_err import IpParseErr
+
+def parse_ip_ascii(input Slice[U8]) -> Result[IpAddr, IpParseErr]:
+    if len(input) > 45:
+        return Err(IpParseErr.InvalidSyntax)
+    for item in input:
+        if item == 58:
+            addr := parse_ipv6_bytes(input)?
+            return IpAddr.Ipv6(addr!take)
+    result := parse_ipv4_from(input, 0)
+    match result!take:
+        Ok(addr):
+            return IpAddr.Ipv4(addr!take)
+        Err(error):
+            match error:
+                Ipv4ParseErr.InvalidSyntax:
+                    return Err(IpParseErr.InvalidSyntax)
+                Ipv4ParseErr.OctetOutOfRange:
+                    return Err(IpParseErr.OctetOutOfRange)
+
+def!rs parse_ip(input Str) -> Result[IpAddr, IpParseErr]:
+    result := rs(input) -> Result[IpAddr, IpParseErr] { parse_ip_ascii(input.as_bytes()) }
+    return result?

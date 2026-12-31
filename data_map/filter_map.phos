@@ -1,0 +1,7 @@
+def!rs filter_map[Key Ord, Value](items Map[Key, Value]!mut, update def(Key, Value) -> Value?):
+    rs(items, update) {
+        items.retain(|key, value| match update(key, value) {
+            Some(next) => { *value = next; true }
+            None => false,
+        });
+    }

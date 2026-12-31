@@ -1,0 +1,94 @@
+from "text_helpers" import contains
+from .file_name import byte_at
+from .path_parts import PathParts, PathRoot, PathFlavor, own_root, own_flavor
+from .path_err import PathErr
+from .lexical_parse import parse_start, is_windows, shared_offsets
+from .lexical_normalize import normalized_tail, dot_component
+from .lexical_join import append_components
+
+def fold_drive(letter Str) -> Int:
+    code := byte_at(letter, 0)
+    if code >= 97 and code <= 122:
+        return code - 32
+    return code
+
+def roots_equal(left PathRoot, right PathRoot) -> Bool:
+    match left:
+        PathRoot.Relative:
+            match right:
+                PathRoot.Relative:
+                    return true
+                _:
+                    return false
+        PathRoot.PosixRoot:
+            match right:
+                PathRoot.PosixRoot:
+                    return true
+                _:
+                    return false
+        PathRoot.WindowsRooted:
+            match right:
+                PathRoot.WindowsRooted:
+                    return true
+                _:
+                    return false
+        PathRoot.DriveRelative(letter):
+            match right:
+                PathRoot.DriveRelative(other):
+                    return fold_drive(letter) == fold_drive(other)
+                _:
+                    return false
+        PathRoot.DriveAbsolute(letter):
+            match right:
+                PathRoot.DriveAbsolute(other):
+                    return fold_drive(letter) == fold_drive(other)
+                _:
+                    return false
+        PathRoot.Unc(server, share):
+            match right:
+                PathRoot.Unc(other_server, other_share):
+                    return server == other_server and share == other_share
+                _:
+                    return false
+
+# Only normalized paths enter here. Remaining parents always form a prefix.
+def unresolved_parent(parts PathParts) -> Bool:
+    if 0 in 0..len(parts.components):
+        return dot_component(parts.components[0]) == 2
+    return false
+
+def common_count(source PathParts, destination PathParts) -> Int:
+    common := 0
+    while common < len(source.components) and common < len(destination.components):
+        if common in 0..len(source.components) and common in 0..len(destination.components):
+            if source.components[common] != destination.components[common]:
+                break
+        common += 1
+    return common
+
+# Compute a purely lexical route from a base directory to the target.
+# No cwd, current-drive resolution or case-folding of components.
+def lexical_relative_to(target Str, base Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    source_parts := parse_start(base, flavor)?
+    target_parts := parse_start(target, flavor)?
+    # Without ".." no parent can undo the shared prefix. Even if "." remains
+    # after the split, both suffixes will be normalized and compared again.
+    parent := ".."
+    if not contains(base, parent) and not contains(target, parent):
+        shared := shared_offsets(base, source_parts.offset, target, target_parts.offset, is_windows(flavor))
+        source_parts.offset = shared.left
+        target_parts.offset = shared.right
+    source := normalized_tail(base, flavor, source_parts!take)?
+    destination := normalized_tail(target, flavor, target_parts!take)?
+    if not roots_equal(source.root, destination.root):
+        return Err(PathErr.IncompatibleRoots)
+    if unresolved_parent(source) or unresolved_parent(destination):
+        return Err(PathErr.UnresolvedParent)
+    common := common_count(source, destination)
+    components List[Str] := []
+    for _index in common..len(source.components):
+        components.append("..")
+    append_components(components!mut, destination.components!take, common)
+    selected := own_flavor(flavor)
+    root := own_root(PathRoot.Relative)
+    return PathParts(flavor=selected!take, root=root!take, components=components!take, trailing_separator=false)

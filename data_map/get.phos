@@ -1,0 +1,9 @@
+def!rs get[Key Ord, Value Clone](items Map[Key, Value], key Key) -> Value?:
+    return rs(items, key) -> Value? { items.get(key).cloned() }
+
+test "Vorhandener und fehlender Schlüssel":
+    items Map[Str, Int] := {"one": 1}
+    found := get(items, "one") || -1
+    missing := get(items, "two") || -1
+    assert found == 1
+    assert missing == -1

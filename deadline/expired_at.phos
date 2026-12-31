@@ -1,9 +1,0 @@
-import "time"
-from .deadline import Deadline
-from .deadline_err import DeadlineErr
-
-# Equality expires. Compare coordinates only after checking their domain.
-def expired_at(limit Deadline, sample time:Instant) -> Result[Bool, DeadlineErr]:
-    if limit.expires_at.clock_id != sample.clock_id:
-        return Err(DeadlineErr.DifferentClock)
-    return sample.nanoseconds >= limit.expires_at.nanoseconds

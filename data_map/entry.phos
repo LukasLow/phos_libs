@@ -1,0 +1,2 @@
+def!rs entry[Key Ord, Value, Output](items Map[Key, Value], key Key, visit def(Key, Value) -> Output) -> Output?:
+    return rs(items, key, visit) -> Output? { items.get_key_value(key).map(|(stored, value)| visit(stored, value)) }

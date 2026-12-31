@@ -1,0 +1,11 @@
+import "time_datetime" as datetime
+from .load import Zone
+from .offset_at import offset_at
+
+def convert(zone Zone, stamp datetime:Epoch) -> Result[datetime:OffsetDateTime, datetime:DateTimeErr]:
+    east := offset_at(zone, stamp)?
+    value := datetime:at_offset(stamp, east)?
+    # Keep both sides inside resolve's documented civil window.
+    if value.local.date.year < 1800 or value.local.date.year > 2100:
+        return Err(datetime:DateTimeErr.OutOfRange)
+    return value

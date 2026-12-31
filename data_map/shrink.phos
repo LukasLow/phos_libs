@@ -1,0 +1,11 @@
+from .hash_map import ArrayHashMap, reindex
+
+def!rs shrink(table ArrayHashMap!mut):
+    buckets := (len(table.rows) * 100 + table.index.load - 1) // table.index.load
+    rs(table, buckets) {
+        table.index.heads.truncate(buckets as usize);
+        table.index.heads.shrink_to_fit();
+        table.index.links.shrink_to_fit();
+        table.rows.shrink_to_fit();
+    }
+    reindex(table!mut)

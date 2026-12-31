@@ -1,0 +1,96 @@
+from .regex_err import RegexErr
+
+# Unicode scalar values encode literals, 1114112 encodes dot.
+# 1114113/1114114 open/close a positive class; 1114115 precedes a range's
+# low and high scalar endpoints. 1114116/1114117 assert absolute start/end.
+# 1114118 separates nonempty top-level alternatives.
+# 1114119 opens a negated class (combined source [^), same close marker.
+# 1114120 matches one ASCII digit as atom or class member (source \d).
+# 1114121 matches one ASCII word scalar as atom or class member (source \w).
+# 1114122 matches one ASCII RE2 whitespace scalar as atom or class member (source \s).
+# 1114123/1114124 open/close a nonempty noncapturing group.
+# 1114125/1114126/1114127 are the complements of ASCII digit/word/RE2 whitespace.
+# 1114128 marks greedy optional after one consuming atom/class or group.
+# 1114129 marks greedy one-or-more after one consuming atom/class.
+# 1114130 marks greedy zero-or-more after one consuming atom/class.
+# 1114131 marks lazy one-or-more after one consuming atom/class.
+# 1114132 marks lazy zero-or-more after one consuming atom/class.
+# 1114133 marks lazy optional after one consuming atom/class or group.
+# 1114134/1114135 mark greedy/lazy counted repetition after a consuming atom/class;
+# the following two non-scalar tokens are 1115000+min and 1115000+max
+# (each 0..1000; 1001 as max only represents an open upper bound).
+# 1114136/1114137 mark greedy one/zero-or-more after a provably positive group;
+# 1114138/1114139 mark lazy one/zero-or-more after such a group.
+# 1114140 encodes dot-all: one Unicode scalar including LF.
+# 1114141/1114142 mark greedy/lazy counted repetition after a provably
+# positive noncapturing group; same two encoded bounds as atom counts.
+# Public representation is validated by find.
+type RegexPattern all:
+    atoms List[U32]
+
+# The compiler and public token validator use the same conservative proof.
+# A branch guarantees progress if any of its elements guarantees progress;
+# a group does so only if every branch does. Analyze iteratively once.
+# Structural grammar has already been checked by the respective caller.
+type Progress all:
+    prefix Bool
+    last Bool
+    branches Bool
+
+# Phos append has no fallible reservation. Keep allocation errors typed
+# for source-bounded tables and the growing search frontier.
+def!rs reserve[Item](items List[Item]!mut, count Int) -> Result[None, RegexErr]:
+    result := rs(items,count) -> Result[None, RegexErr] {
+        items.try_reserve(count as usize).map_err(|_| RegexErr::AllocationFailed)
+    }
+    return result?
+
+def group_repeat_progress(atoms List[U32], remaining Int!mut, limit Int) -> Result[Int?, RegexErr]:
+    parents List[Progress] := []
+    current := Progress(false,false,true)
+    inside := false
+    payload := 0
+    for index in 0..len(atoms):
+        if remaining == 0:
+            return Err(RegexErr.WorkLimit(limit))
+        remaining -= 1
+        atom := atoms[index]
+        if payload > 0:
+            if payload == 2 and atom == 1115000:
+                current.last = false
+            payload -= 1
+        elseif inside:
+            inside = atom != 1114114
+        elseif atom == 1114123:
+            _ := reserve(parents!mut,1)?
+            parents.append(current!take)
+            current = Progress(false,false,true)
+        elseif atom == 1114124:
+            positive := current.branches and (current.prefix or current.last)
+            if len(parents) == 0:
+                return Err(RegexErr.InvalidPattern(index))
+            current = parents.pop() || Progress(false,false,false)
+            current.prefix = current.prefix or current.last
+            current.last = positive
+        elseif atom == 1114118:
+            current.branches = current.branches and (current.prefix or current.last)
+            current.prefix = false
+            current.last = false
+        elseif atom == 1114128 or atom == 1114130 or atom == 1114132 or atom == 1114133:
+            current.last = false
+        elseif atom == 1114129 or atom == 1114131:
+            continue
+        elseif atom == 1114134 or atom == 1114135:
+            payload = 2
+        elseif atom == 1114141 or atom == 1114142 or (atom >= 1114136 and atom <= 1114139):
+            if not current.last:
+                return index
+            if atom == 1114141 or atom == 1114142:
+                payload = 2
+            elseif atom == 1114137 or atom == 1114139:
+                current.last = false
+        else:
+            current.prefix = current.prefix or current.last
+            current.last = atom != 1114116 and atom != 1114117
+            inside = atom == 1114113 or atom == 1114119
+    return None

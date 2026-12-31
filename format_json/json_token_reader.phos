@@ -1,0 +1,191 @@
+from .json_tokens import JsonTokenLimits, JsonTokenValue, JsonToken, JsonTokenErr, lexical_limits, token_value
+from .json_parse_err import JsonParseErr
+from .parse import check_limits, check_utf8, next_json_token, json_at, json_whitespace, number_start, number_byte
+
+# Frame: 0 idle, 1 number, 2 string, 3 fixed keyword.
+# Punctuation completes in the call that accepts it.
+type JsonTokenReader all:
+    limits JsonTokenLimits
+    accepted_bytes Int
+    emitted_tokens Int
+    pending_start Int
+    pending List[U8]
+    frame Int
+    escaped Bool
+    failed Bool
+
+type JsonTokenReadEvent one:
+    NeedInput
+    Token(token JsonToken)
+    End
+
+type JsonTokenReadStep all:
+    consumed Int
+    event JsonTokenReadEvent
+
+type JsonTokenReaderErr one:
+    Token(cause JsonTokenErr)
+    AllocationFailed
+
+def keyword_width(first U8) -> Int:
+    if first == 110 or first == 116:
+        return 4
+    if first == 102:
+        return 5
+    return 0
+
+def valid_token_reader(reader JsonTokenReader) -> Bool:
+    size := len(reader.pending)
+    if reader.failed or reader.limits.max_input_bytes < 0 or reader.limits.max_tokens < 0 or reader.limits.max_token_bytes < 0 or reader.limits.max_string_bytes < 0:
+        return false
+    if reader.accepted_bytes < size or reader.accepted_bytes > reader.limits.max_input_bytes or size > reader.limits.max_token_bytes:
+        return false
+    if reader.pending_start != reader.accepted_bytes - size or reader.emitted_tokens < 0 or reader.emitted_tokens > reader.limits.max_tokens or reader.emitted_tokens > reader.pending_start:
+        return false
+    if size == 0:
+        return reader.frame == 0 and not reader.escaped
+    first U8 := json_at(reader.pending, 0) || 0
+    match reader.frame:
+        1: return not reader.escaped and number_start(first)
+        2: return first == 34 and size - 1 <= reader.limits.max_string_bytes
+        3: return not reader.escaped and size < keyword_width(first)
+        _: return false
+
+def open_json_token_reader(limits JsonTokenLimits!take) -> Result[JsonTokenReader, JsonTokenReaderErr]:
+    checked := lexical_limits(limits)
+    validation := check_limits(checked)
+    match validation!take:
+        Err(cause):
+            return Err(JsonTokenReaderErr.Token(JsonTokenErr.Parse(cause!take)))
+        Ok(_valid):
+            _accepted := true
+    pending List[U8] := []
+    return JsonTokenReader(limits!take,0,0,0,pending!take,0,false,false)
+
+# The lexer reports offsets in 0..=len(pending). The reader invariant
+# base_offset + len(pending) == accepted_bytes bounds each absolute position.
+# Nested causes keep their token-local coordinates.
+def reader_parse_error(cause JsonParseErr!take) -> JsonTokenReaderErr:
+    return JsonTokenReaderErr.Token(JsonTokenErr.Parse(cause!take))
+
+def rebase_reader_error(cause JsonParseErr!take, base_offset Int) -> JsonTokenReaderErr:
+    match cause!take:
+        JsonParseErr.InvalidLimit: return reader_parse_error(JsonParseErr.InvalidLimit)
+        JsonParseErr.InputLimit(at): return reader_parse_error(JsonParseErr.InputLimit(base_offset + at))
+        JsonParseErr.DepthLimit(at): return reader_parse_error(JsonParseErr.DepthLimit(base_offset + at))
+        JsonParseErr.TokenCountLimit(at): return reader_parse_error(JsonParseErr.TokenCountLimit(base_offset + at))
+        JsonParseErr.TokenByteLimit(at): return reader_parse_error(JsonParseErr.TokenByteLimit(base_offset + at))
+        JsonParseErr.StringByteLimit(at): return reader_parse_error(JsonParseErr.StringByteLimit(base_offset + at))
+        JsonParseErr.MemberLimit(at): return reader_parse_error(JsonParseErr.MemberLimit(base_offset + at))
+        JsonParseErr.InvalidUtf8(at): return reader_parse_error(JsonParseErr.InvalidUtf8(base_offset + at))
+        JsonParseErr.UnexpectedEnd(at): return reader_parse_error(JsonParseErr.UnexpectedEnd(base_offset + at))
+        JsonParseErr.UnexpectedToken(at): return reader_parse_error(JsonParseErr.UnexpectedToken(base_offset + at))
+        JsonParseErr.TrailingInput(at): return reader_parse_error(JsonParseErr.TrailingInput(base_offset + at))
+        JsonParseErr.DuplicateName(at): return reader_parse_error(JsonParseErr.DuplicateName(base_offset + at))
+        JsonParseErr.InvalidString(at, reason): return reader_parse_error(JsonParseErr.InvalidString(base_offset + at, reason!take))
+        JsonParseErr.InvalidNumber(at, reason): return reader_parse_error(JsonParseErr.InvalidNumber(base_offset + at, reason!take))
+
+def complete_reader_token(reader JsonTokenReader!mut) -> Result[JsonTokenReadEvent, JsonTokenReaderErr]:
+    base_offset := reader.pending_start
+    utf8 := check_utf8(reader.pending)
+    match utf8!take:
+        Err(cause): return Err(rebase_reader_error(cause!take, base_offset))
+        Ok(_valid): _accepted := true
+    limits := lexical_limits(reader.limits)
+    parsed := next_json_token(reader.pending, 0, limits)
+    match parsed!take:
+        Err(cause): return Err(rebase_reader_error(cause!take, base_offset))
+        Ok(token):
+            if token.next != len(reader.pending) or token.next == 0 or reader.emitted_tokens >= reader.limits.max_tokens:
+                return Err(JsonTokenReaderErr.Token(JsonTokenErr.InvalidState))
+            decoded := token_value(token!mut, base_offset)
+            match decoded!take:
+                Err(error): return Err(JsonTokenReaderErr.Token(error!take))
+                Ok(value):
+                    reader.emitted_tokens += 1
+                    reader.pending = []
+                    reader.pending_start = reader.accepted_bytes
+                    reader.frame = 0
+                    reader.escaped = false
+                    return JsonTokenReadEvent.Token(JsonToken(base_offset, reader.accepted_bytes, value!take))
+
+# List.append has no fallible reservation. Keep allocation failure visible.
+def!rs push_pending(reader JsonTokenReader!mut, item U8) -> Result[None, JsonTokenReaderErr]:
+    result := rs(reader, item) -> Result[None, JsonTokenReaderErr] {
+        reader.pending.try_reserve(1).map_err(|_| JsonTokenReaderErr::AllocationFailed)?;
+        reader.pending.push(item);
+        Ok(())
+    }
+    return result?
+
+def start_frame(item U8, position Int) -> Result[Int, JsonTokenReaderErr]:
+    if number_start(item):
+        return 1
+    if item == 34:
+        return 2
+    if keyword_width(item) > 0:
+        return 3
+    if item == 91 or item == 93 or item == 123 or item == 125 or item == 58 or item == 44:
+        return 0
+    return Err(reader_parse_error(JsonParseErr.UnexpectedToken(position)))
+
+def feed_reader(reader JsonTokenReader!mut, chunk Slice[U8]) -> Result[JsonTokenReadStep, JsonTokenReaderErr]:
+    used := 0
+    for item in chunk:
+        position := reader.accepted_bytes
+        if position == reader.limits.max_input_bytes:
+            return Err(reader_parse_error(JsonParseErr.InputLimit(position)))
+        # Number lookahead belongs to the caller, even at consumed == 0.
+        if reader.frame == 1 and not number_byte(item):
+            event := complete_reader_token(reader!mut)?
+            return JsonTokenReadStep(used, event!take)
+        if reader.frame == 0 and json_whitespace(item):
+            reader.accepted_bytes += 1
+            reader.pending_start = reader.accepted_bytes
+            used += 1
+            continue
+        if reader.frame == 0 and reader.emitted_tokens == reader.limits.max_tokens:
+            return Err(reader_parse_error(JsonParseErr.TokenCountLimit(position)))
+        size := len(reader.pending)
+        if size >= reader.limits.max_token_bytes:
+            return Err(reader_parse_error(JsonParseErr.TokenByteLimit(position)))
+        frame := reader.frame
+        escaped := reader.escaped
+        complete := false
+        if frame == 0:
+            frame = start_frame(item, position)?
+            complete = frame == 0
+        elseif frame == 2:
+            complete = not escaped and item == 34
+            if not complete and size - 1 >= reader.limits.max_string_bytes:
+                return Err(reader_parse_error(JsonParseErr.StringByteLimit(position)))
+            escaped = not escaped and item == 92
+        elseif frame == 3:
+            first U8 := json_at(reader.pending, 0) || 0
+            complete = size + 1 == keyword_width(first)
+        push_pending(reader!mut, item)?
+        reader.accepted_bytes += 1
+        reader.frame = frame
+        reader.escaped = escaped
+        used += 1
+        if complete:
+            event := complete_reader_token(reader!mut)?
+            return JsonTokenReadStep(used, event!take)
+    return JsonTokenReadStep(used, JsonTokenReadEvent.NeedInput)
+
+def read_json_token_chunk(reader JsonTokenReader!mut, chunk Slice[U8]) -> Result[JsonTokenReadStep, JsonTokenReaderErr]:
+    if not valid_token_reader(reader):
+        return Err(JsonTokenReaderErr.Token(JsonTokenErr.InvalidState))
+    outcome := feed_reader(reader!mut, chunk)
+    match outcome!take:
+        Ok(step): return step!take
+        Err(cause):
+            reader.failed = true
+            return Err(cause!take)
+
+def finish_json_token_reader(reader JsonTokenReader!take) -> Result[JsonTokenReadEvent, JsonTokenReaderErr]:
+    if not valid_token_reader(reader):
+        return Err(JsonTokenReaderErr.Token(JsonTokenErr.InvalidState))
+    if reader.frame == 0:
+        return JsonTokenReadEvent.End
+    return complete_reader_token(reader!mut)?

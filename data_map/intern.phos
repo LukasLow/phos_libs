@@ -1,0 +1,19 @@
+from .get import get
+from .insert import insert
+from .len import len as count
+
+type Symbols all:
+    handles Map[Str, Int]
+
+def symbols() -> Symbols:
+    handles Map[Str, Int] := {}
+    return Symbols(handles!take)
+
+# Append only. Handles are local to the pool and start at zero.
+def intern(pool Symbols!mut, key Str) -> Int:
+    known := get(pool.handles, key) || -1
+    if known >= 0:
+        return known
+    handle := count(pool.handles)
+    insert(pool.handles!mut, key!copy, handle!copy)
+    return handle

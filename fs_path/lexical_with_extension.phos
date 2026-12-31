@@ -1,0 +1,28 @@
+from "text_helpers" import join
+from .path_parts import PathParts, PathFlavor
+from .path_err import PathErr
+from .file_name import byte_len, byte_at
+from .lexical_parse import has_nt_prefix, lexical_parse, is_windows, is_separator
+from .lexical_name import lexical_stem
+
+# None removes an extension; Some("") explicitly sets the empty extension/dot.
+def lexical_with_extension(value Str, flavor PathFlavor, extension Str?) -> Result[PathParts, PathErr]:
+    state := lexical_parse(value, flavor)?
+    name := lexical_stem(state)
+    if name == None:
+        return Err(PathErr.MissingName)
+    replacement := name!take
+    if extension != None:
+        windows := is_windows(flavor)
+        for index in 0..byte_len(extension):
+            item := byte_at(extension, index)
+            if item == 0 or is_separator(item, windows) or (windows and item == 58):
+                return Err(PathErr.InvalidExtension(index))
+        fields List[Str] := [replacement!take, ".", extension!copy]
+        replacement = join(fields, "")
+    index := len(state.components) - 1
+    if index in 0..len(state.components):
+        state.components[index] = replacement!take
+    if has_nt_prefix(state.root, state.components, state.trailing_separator):
+        return Err(PathErr.UnsupportedNamespace)
+    return state!take

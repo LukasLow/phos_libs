@@ -1,0 +1,115 @@
+from "prim_core" import text_byte
+from .duration import Duration
+from .parse_err import ParseErr
+from .unit import Unit, unit_nanoseconds
+
+type ParsedUnit all:
+    unit Unit
+    next Int
+    mask Int
+
+def parse_unit(text Str, offset Int) -> Result[ParsedUnit, ParseErr]:
+    first := text_byte(text, offset) || -1
+    second := text_byte(text, offset + 1) || -1
+    if first == 110 and second == 115:
+        return ParsedUnit(Unit.Nanosecond, offset + 2, 1)
+    if first == 117 and second == 115:
+        return ParsedUnit(Unit.Microsecond, offset + 2, 2)
+    if (first == 194 and second == 181) or (first == 206 and second == 188):
+        third := text_byte(text, offset + 2) || -1
+        if third == 115:
+            return ParsedUnit(Unit.Microsecond, offset + 3, 2)
+    if first == 109 and second == 115:
+        return ParsedUnit(Unit.Millisecond, offset + 2, 4)
+    if first == 115:
+        return ParsedUnit(Unit.Second, offset + 1, 8)
+    if first == 109:
+        return ParsedUnit(Unit.Minute, offset + 1, 16)
+    if first == 104:
+        return ParsedUnit(Unit.Hour, offset + 1, 32)
+    return Err(ParseErr.UnknownUnit)
+
+def byte_or_end(text Str, offset Int) -> Int:
+    return text_byte(text, offset) || -1
+
+def parse_duration(text Str) -> Result[Duration, ParseErr]:
+    # The canonical I64 output is at most 28 bytes. Bound accepted
+    # noncanonical input before scanning or constructing any value.
+    if byte_or_end(text, 128) != -1:
+        return Err(ParseErr.TooLong)
+    index := 0
+    first := byte_or_end(text, 0)
+    negative := first == 45
+    if negative or first == 43:
+        index += 1
+    first_digit := byte_or_end(text, index)
+    # Go-compatible bare zero, with optional single sign.
+    if first_digit == 48 and byte_or_end(text, index + 1) == -1:
+        return Duration(0)
+    if first_digit == -1:
+        return Err(ParseErr.InvalidSyntax)
+    limit I64 := -9223372036854775807
+    if negative:
+        limit -= 1
+    total I64 := 0
+    seen := 0
+    while byte_or_end(text, index) != -1:
+        whole I64 := 0
+        digits := 0
+        current := byte_or_end(text, index)
+        while current >= 48 and current <= 57:
+            digit I64 := current - 48
+            if whole < limit // 10 or (whole == limit // 10 and -digit < limit % 10):
+                return Err(ParseErr.Overflow)
+            whole = whole * 10 - digit
+            digits += 1
+            index += 1
+            current = byte_or_end(text, index)
+        fraction_start := index
+        fraction_end := index
+        if current == 46:
+            index += 1
+            fraction_start = index
+            current = byte_or_end(text, index)
+            while current >= 48 and current <= 57:
+                digits += 1
+                index += 1
+                current = byte_or_end(text, index)
+            fraction_end = index
+        if digits == 0:
+            return Err(ParseErr.InvalidSyntax)
+        if current == -1 or current == 43 or current == 45 or current == 46:
+            return Err(ParseErr.InvalidSyntax)
+        parsed := parse_unit(text, index)?
+        if (seen & parsed.mask) != 0:
+            return Err(ParseErr.DuplicateUnit)
+        seen = seen | parsed.mask
+        index = parsed.next
+        next_byte := byte_or_end(text, index)
+        if (next_byte >= 65 and next_byte <= 90) or (next_byte >= 97 and next_byte <= 122) or next_byte >= 128:
+            return Err(ParseErr.UnknownUnit)
+        scale := unit_nanoseconds(parsed.unit)
+        # Negative accumulation permits I64.MIN without abs/negation.
+        if whole < limit // scale:
+            return Err(ParseErr.Overflow)
+        component := whole * scale
+        fraction I64 := 0
+        cursor := fraction_end
+        while cursor > fraction_start:
+            cursor -= 1
+            digit I64 := byte_or_end(text, cursor) - 48
+            # 0 <= fraction < scale, scale <= one hour, so this
+            # intermediate is strictly below ten times one hour.
+            scaled := digit * scale + fraction
+            if scaled % 10 != 0:
+                return Err(ParseErr.Precision)
+            fraction = scaled // 10
+        if component < limit + fraction:
+            return Err(ParseErr.Overflow)
+        component -= fraction
+        if total < limit - component:
+            return Err(ParseErr.Overflow)
+        total += component
+    if negative:
+        return Duration(total)
+    return Duration(-total)

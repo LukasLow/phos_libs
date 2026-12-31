@@ -1,0 +1,51 @@
+from .regex_err import RegexErr
+from .regex_pattern import RegexPattern
+from .find import find_all
+
+# Split uses the existing complete non-overlapping search once. The native
+# transition borrows the source and spans, checks all UTF-8 boundaries and
+# aggregate retained bytes before allocating the output strings.
+def!rs split(pattern RegexPattern, source Str, max_text_bytes Int, max_work Int, max_matches Int, max_output_bytes Int) -> Result[List[Str], RegexErr]:
+    if max_output_bytes < 0 or max_output_bytes > 1048576:
+        return Err(RegexErr.InvalidOutputLimit(max_output_bytes))
+    hits := find_all(pattern,source,0,max_text_bytes,max_work,max_matches)?
+    result := rs(source,hits,max_output_bytes) -> Result[List[Str], RegexErr] {
+        let span = |begin: i64, end: i64| -> Result<(usize, usize), RegexErr> {
+            let begin = usize::try_from(begin).map_err(|_| RegexErr::InvalidSpan)?;
+            let end = usize::try_from(end).map_err(|_| RegexErr::InvalidSpan)?;
+            source.get(begin..end).ok_or(RegexErr::InvalidSpan)?;
+            Ok((begin, end))
+        };
+        let mut retained = source.len();
+        let mut previous = 0usize;
+        for hit in hits.iter() {
+            let (begin, end) = span(hit.begin, hit.end)?;
+            if begin < previous {
+                return Err(RegexErr::InvalidSpan);
+            }
+            retained -= end - begin;
+            previous = end;
+        }
+        if retained > max_output_bytes as usize {
+            return Err(RegexErr::OutputLimit(max_output_bytes));
+        }
+
+        let part = |begin: usize, end: usize| -> Result<String, RegexErr> {
+            let value = source.get(begin..end).ok_or(RegexErr::InvalidSpan)?;
+            let mut owned = String::new();
+            owned.try_reserve_exact(value.len()).map_err(|_| RegexErr::AllocationFailed)?;
+            owned.push_str(value);
+            Ok(owned)
+        };
+        let mut output = Vec::new();
+        output.try_reserve_exact(hits.len() + 1).map_err(|_| RegexErr::AllocationFailed)?;
+        previous = 0;
+        for hit in hits.iter() {
+            let (begin, end) = span(hit.begin, hit.end)?;
+            output.push(part(previous, begin)?);
+            previous = end;
+        }
+        output.push(part(previous, source.len())?);
+        Ok(output)
+    }
+    return result?

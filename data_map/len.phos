@@ -1,0 +1,2 @@
+def!rs len[Key, Value](items Map[Key, Value]) -> Int:
+    return rs(items) -> Int { items.len() as i64 }

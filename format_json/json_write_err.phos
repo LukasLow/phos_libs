@@ -1,0 +1,18 @@
+from .json_err import JsonErr
+from .json_number_err import JsonNumberErr
+
+type JsonWriteErr one:
+    InvalidLimit
+    InvalidIndent
+    OutputLimit(limit Int)
+    DepthLimit(depth Int)
+    NodeLimit
+    MemberLimit
+    StringByteLimit
+    NumberByteLimit
+    NameByteLimit(member_index Int)
+    DuplicateName(member_index Int)
+    InvalidNumber(cause JsonNumberErr)
+    InvalidString(cause JsonErr)
+    AllocationFailed
+    InvalidPath

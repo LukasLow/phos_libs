@@ -1,0 +1,68 @@
+from .path_parts import PathRoot, PathParts, PathFlavor, own_flavor
+from .path_err import PathErr
+from .lexical_parse import has_nt_prefix, PathStart, parse_start, is_windows, next_segment_end, skip_separators, checked_slice
+from .file_name import byte_len, byte_at
+
+def root_anchored(root PathRoot) -> Bool:
+    match root:
+        PathRoot.Relative:
+            return false
+        PathRoot.DriveRelative(_letter):
+            return false
+        PathRoot.PosixRoot:
+            return true
+        PathRoot.WindowsRooted:
+            return true
+        PathRoot.DriveAbsolute(_letter):
+            return true
+        PathRoot.Unc(_server, _share):
+            return true
+
+# Detect dot components without allocating strings for discarded segments.
+def dot_kind(value Str, begin Int, end Int) -> Int:
+    size := end - begin
+    if size == 1 and byte_at(value, begin) == 46:
+        return 1
+    if size == 2 and byte_at(value, begin) == 46 and byte_at(value, begin + 1) == 46:
+        return 2
+    return 0
+
+def dot_component(name Str) -> Int:
+    return dot_kind(name, 0, byte_len(name))
+
+# Consume validated text directly into the result stack. A second call can
+# continue at a supplied cwd while keeping raw component indices for errors.
+def fold_tail(value Str, windows Bool, offset Int, anchored Bool, components List[Str]!mut, index Int) -> Result[Int, PathErr]:
+    size := byte_len(value)
+    while offset < size:
+        end := next_segment_end(value, offset, size, windows)
+        kind := dot_kind(value, offset, end)
+        keep := kind != 1
+        if kind == 2:
+            top := len(components) - 1
+            if top in 0..len(components):
+                if dot_component(components[top]) != 2:
+                    removed := components.pop() || ""
+                    removed!drop
+                    keep = false
+            if keep and anchored:
+                return Err(PathErr.AboveRoot(index))
+        if keep:
+            part := checked_slice(value, offset, end)?
+            components.append(part!take)
+        offset = skip_separators(value, end, size, windows)
+        index += 1
+    return index
+
+def normalized_tail(value Str, flavor PathFlavor, head PathStart!take) -> Result[PathParts, PathErr]:
+    components List[Str] := []
+    _count := fold_tail(value, is_windows(flavor), head.offset, root_anchored(head.root), components!mut, 0)?
+    selected := own_flavor(flavor)
+    return PathParts(flavor=selected!take, root=head.root!take, components=components!take, trailing_separator=false)
+
+def lexical_normalize(value Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    head := parse_start(value, flavor)?
+    normalized := normalized_tail(value, flavor, head!take)?
+    if has_nt_prefix(normalized.root, normalized.components, normalized.trailing_separator):
+        return Err(PathErr.UnsupportedNamespace)
+    return normalized!take

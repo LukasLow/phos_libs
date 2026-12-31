@@ -1,0 +1,48 @@
+from "math_numerics" import fabs, is_finite
+from .stats_err import StatsErr
+from .compensated import Total, add
+from .covariance import Axis, axis
+
+type Moment all:
+    scale F64
+    square F64
+
+# Keep the squared scale out of the sum. A representable standard
+# deviation need not have a representable variance (in either direction).
+def!rs moment(data Slice[F64], known_mean F64?, correction Int) -> Result[Moment, StatsErr]:
+    count := len(data)
+    if count == 0:
+        return Err(StatsErr.Empty)
+    if correction < 0 or correction >= count:
+        return Err(StatsErr.InvalidCorrection)
+    origin := known_mean || 0.0
+    if not is_finite(origin):
+        return Err(StatsErr.NonFiniteInput)
+    center := Axis(origin, 0.0, 0.0)
+    if known_mean == None:
+        center = axis(data)?
+    else:
+        for value in data:
+            if not is_finite(value):
+                return Err(StatsErr.NonFiniteInput)
+            difference := fabs(value - origin)
+            if not is_finite(difference):
+                return Err(StatsErr.NumericOverflow)
+            if difference > center.scale:
+                center.scale = difference
+        if center.scale == 0.0:
+            return Moment(1.0, 0.0)
+    denominator := count - correction
+    divisor := rs(denominator) -> F64 { denominator as f64 }
+    squares := Total(0.0, 0.0)
+    for value in data:
+        delta := (value - center.origin) / center.scale - center.offset
+        add(squares!mut, delta * delta)
+    return Moment(center.scale, (squares.high + squares.low) / divisor)
+
+def variance(data Slice[F64], known_mean F64?, correction Int) -> Result[F64, StatsErr]:
+    spread := moment(data, known_mean, correction)?
+    result := (spread.square * spread.scale) * spread.scale
+    if not is_finite(result):
+        return Err(StatsErr.NumericOverflow)
+    return result

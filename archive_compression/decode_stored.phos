@@ -1,0 +1,58 @@
+from .compression_err import CompressionErr
+
+def stored_byte(data Slice[U8], offset Int) -> Result[U8, CompressionErr]:
+    if offset in 0..len(data):
+        return data[offset]
+    return Err(CompressionErr.Truncated)
+
+# Decode exactly one raw DEFLATE stream containing only stored blocks.
+def!rs decode_stored(data Slice[U8], limit Int) -> Result[List[U8], CompressionErr]:
+    if limit < 0:
+        return Err(CompressionErr.InvalidLimit)
+    output List[U8] := []
+    offset := 0
+    last_block := false
+    while not last_block:
+        if offset >= len(data):
+            return Err(CompressionErr.Truncated)
+        header := stored_byte(data, offset)?
+        if (header & 6) != 0:
+            return Err(CompressionErr.UnsupportedBlockType)
+        last_block = (header & 1) != 0
+        offset += 1
+        if len(data) - offset < 4:
+            return Err(CompressionErr.Truncated)
+        lo := stored_byte(data, offset)?
+        hi := stored_byte(data, offset + 1)?
+        inverse_lo := stored_byte(data, offset + 2)?
+        inverse_hi := stored_byte(data, offset + 3)?
+        if (lo ^ inverse_lo) != 255 or (hi ^ inverse_hi) != 255:
+            return Err(CompressionErr.InvalidLengthComplement)
+        offset += 4
+        count := rs(lo, hi) -> Int { i64::from(u16::from_le_bytes([lo, hi])) }
+        if count > len(data) - offset:
+            return Err(CompressionErr.Truncated)
+        if count > limit - len(output):
+            return Err(CompressionErr.OutputLimitExceeded)
+        for index in offset..offset + count:
+            output.append(stored_byte(data, index)?)
+        offset += count
+    if offset != len(data):
+        return Err(CompressionErr.TrailingData)
+    return output
+
+test "Gespeicherte DEFLATE-Blöcke":
+    empty := decode_stored([1, 0, 0, 255, 255], 0) || [255]
+    assert len(empty) == 0
+    data := decode_stored([0, 1, 0, 254, 255, 65, 249, 2, 0, 253, 255, 66, 67], 3) || []
+    assert data == [65, 66, 67]
+
+test "Begrenzte und strikte DEFLATE-Dekodierung":
+    malformed := decode_stored([1, 1, 0, 255, 255, 65], 1) || [255]
+    assert malformed == [255]
+    truncated := decode_stored([1, 1, 0, 254, 255], 1) || [255]
+    assert truncated == [255]
+    limited := decode_stored([1, 1, 0, 254, 255, 65], 0) || [255]
+    assert limited == [255]
+    unsupported := decode_stored([3, 0], 10) || [255]
+    assert unsupported == [255]

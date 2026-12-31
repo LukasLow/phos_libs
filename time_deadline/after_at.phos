@@ -1,0 +1,15 @@
+import "time_clock" as time
+import "time_duration" as duration
+from .deadline import Deadline
+from .deadline_err import DeadlineErr
+
+# No clock read: the caller supplies the initial point and a nonnegative span.
+def after_at(sample time:Instant, timeout duration:Duration) -> Result[Deadline, DeadlineErr]:
+    if timeout.nanoseconds < 0:
+        return Err(DeadlineErr.NegativeTimeout)
+    result := time:checked_add(sample, timeout)
+    match result!take:
+        Ok(point):
+            return Deadline(point!take)
+        Err(_error):
+            return Err(DeadlineErr.Overflow)

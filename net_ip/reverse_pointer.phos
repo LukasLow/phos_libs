@@ -1,0 +1,23 @@
+from "prim_core" import reserved_bytes, text_from_bytes
+from .ip_addr import IpAddr
+from .ipv6_addr import ipv6_word, word_to_int
+from .address_text import hex_byte
+
+# Pure reverse-domain spelling (no DNS query and no final root dot).
+# IPv4-mapped IPv6 remains an IPv6 name unless explicitly unmapped.
+def reverse_pointer(value IpAddr) -> Str:
+    match value:
+        IpAddr.Ipv4(addr):
+            return f"{addr.fourth}.{addr.third}.{addr.second}.{addr.first}.in-addr.arpa"
+        IpAddr.Ipv6(addr):
+            buffer List[U8] := reserved_bytes(72) || []
+            for index in 0..8:
+                word := word_to_int(ipv6_word(addr, 7 - index))
+                for _digit in 0..4:
+                    buffer.append(hex_byte(word % 16))
+                    buffer.append(46)
+                    word = word // 16
+            suffix List[U8] := [105,112,54,46,97,114,112,97]
+            for item in suffix:
+                buffer.append(item)
+            return text_from_bytes(buffer) || ""

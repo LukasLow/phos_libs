@@ -1,7 +1,0 @@
-[package]
-name = "diff"
-
-[deps]
-core = { path = "../core" }
-list = { path = "../list" }
-text = { path = "../string" }

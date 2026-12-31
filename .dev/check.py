@@ -19,7 +19,9 @@ with tempfile.TemporaryDirectory() as work:
     run(work, "init", "consumer")
     for name, path in packages.items():
         folder = (root / path).resolve()
-        if folder != root / name or not (folder / "__init__.phos").is_file():
+        if (folder != root / name or "_" not in name
+                or not (folder / "__init__.phos").is_file()
+                or tomllib.loads((folder / "phos.toml").read_text())["package"]["name"] != name):
             raise ValueError(f"{name}: expected {name}/__init__.phos")
         run(app, "mod", "get", folder)
         for profile in ("dev", "prod"):
@@ -28,8 +30,8 @@ with tempfile.TemporaryDirectory() as work:
     (app / "main.phos").write_text(imports + """
 def main():
     word U64 := 13
-    print(bit:count_ones(word))
-    print(http:ok("Phos").status)
+    print(prim_bit:count_ones(word))
+    print(web_http:ok("Phos").status)
 """, encoding="utf-8")
     for profile in ("dev", "prod"):
         output = subprocess.check_output([compiler, "run", "main.phos", "-p", profile],

@@ -1,0 +1,4 @@
+# Half-open UTF-8 byte coordinates in the unchanged caller-owned text.
+type RegexMatch all:
+    begin Int
+    end Int

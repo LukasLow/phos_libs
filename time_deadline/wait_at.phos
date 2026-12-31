@@ -1,0 +1,33 @@
+import "time_clock" as time
+import "time_duration" as duration
+from .limit import Limit
+from .deadline_err import DeadlineErr
+from .remaining_at import remaining_at
+
+# Pending covers the initial wait, partial progress and early wake-ups.
+type Event one:
+    Pending
+    Cancelled
+    Eof
+
+type Wait one:
+    ForUnits(count I64)
+    Unlimited
+    Timeout
+    Cancelled
+    Eof
+
+# Preserve terminal events already observed by the adapter. Only pending work
+# needs a fresh sample. Never pass zero as a finite wait to a blocking API.
+def wait_at(limit Limit, sample time:Instant, unit duration:Unit, event Event) -> Result[Wait, DeadlineErr]:
+    match event:
+        Event.Cancelled: return Wait.Cancelled
+        Event.Eof: return Wait.Eof
+        Event.Pending:
+            match limit:
+                Limit.Unlimited: return Wait.Unlimited
+                Limit.Finite(bound):
+                    rest := remaining_at(bound, sample)?
+                    if rest.nanoseconds == 0:
+                        return Wait.Timeout
+                    return Wait.ForUnits(duration:whole_units(rest, unit, duration:Rounding.Ceil))

@@ -1,0 +1,53 @@
+from .csv_err import CsvErr
+
+type CsvDialect all:
+    delimiter U32
+    quote U32
+
+def csv_dialect() -> CsvDialect:
+    return CsvDialect(44, 34)
+
+type CsvLimits all:
+    field_bytes Int
+    record_bytes Int
+    columns Int
+    total_bytes Int
+    records Int
+
+type CsvReader all:
+    byte_offset Int
+    scalar_offset Int
+    line Int
+    column Int
+    records Int
+
+def csv_reader() -> CsvReader:
+    return CsvReader(0, 0, 1, 1, 0)
+
+type CsvPosition all:
+    byte_offset Int
+    scalar_offset Int
+    line Int
+    column Int
+    record Int
+    field Int
+
+type CsvLimitKind one:
+    FieldBytes
+    RecordBytes
+    Columns
+    TotalBytes
+    Records
+
+type CsvReadErr one:
+    InvalidDialect
+    InvalidLimits
+    InvalidPosition(position CsvPosition)
+    PositionOverflow(position CsvPosition)
+    Syntax(error CsvErr, position CsvPosition)
+    LimitExceeded(kind CsvLimitKind, position CsvPosition, limit Int)
+    WrongColumnCount(expected Int, actual Int, position CsvPosition)
+
+type CsvReadOutcome one:
+    EndOfInput
+    Record(fields List[Str])

@@ -1,0 +1,79 @@
+from .entries import Pair
+from .hash_map import ArrayHashMap, hash_map, string_equal
+from .secure_map import _keyed
+from .index_of import index_of
+from .insert_bounded import hash_insert
+
+# HLM1 / u32 row count / repeated u32 key size, UTF-8 bytes, i64 value.
+# Little-endian, no padding. Integers remain in the owned byte buffer.
+type MappedTable all:
+    data List[U8]
+    offsets ArrayHashMap
+
+def!rs pack(rows List[Pair[Str, Int]]) -> Result[List[U8], Str]:
+    if len(rows) > 4294967295:
+        return Err("too many rows")
+    size := len(rows)
+    data := rs(size) -> List[U8] {
+        let mut bytes = b"HLM1".to_vec();
+        bytes.extend_from_slice(&(size as u32).to_le_bytes());
+        bytes
+    }
+    for row in rows:
+        width := rs(row) -> Int { row.key.len() as i64 }
+        if width > 4294967295:
+            return Err("key too long")
+        rs(data, row, width) {
+            data.extend_from_slice(&(width as u32).to_le_bytes());
+            data.extend_from_slice(row.key.as_bytes());
+            data.extend_from_slice(&row.value.to_le_bytes());
+        }
+    return data
+
+def!rs _size(data List[U8], offset Int) -> Int:
+    return rs(data, offset) -> Int {
+        let mut bytes = [0; 4];
+        bytes.copy_from_slice(&data[offset as usize..][..4]);
+        i64::from(u32::from_le_bytes(bytes))
+    }
+
+def!rs mapped_table(data List[U8]!take) -> Result[MappedTable, Str]:
+    magic := rs(data) -> Bool { data.starts_with(b"HLM1") }
+    if len(data) < 8 or not magic:
+        return Err("invalid header")
+    offsets := hash_map(_keyed, string_equal, 0, 75)?
+    count := _size(data, 4)
+    cursor := 8
+    for _position in 0..count:
+        if len(data) - cursor < 12:
+            return Err("truncated row")
+        width := _size(data, cursor)
+        cursor += 4
+        if width > len(data) - cursor - 8:
+            return Err("invalid key size")
+        key := rs(data, cursor, width) -> Str? {
+            std::str::from_utf8(&data[cursor as usize..][..width as usize]).ok().map(str::to_owned)
+        }
+        if key == None:
+            return Err("invalid UTF-8")
+        cursor += width
+        added := hash_insert(offsets!mut, key!take, cursor)?
+        if not added:
+            return Err("duplicate key")
+        cursor += 8
+    if cursor != len(data):
+        return Err("trailing bytes")
+    return MappedTable(data!take, offsets!take)
+
+def!rs mapped_at(table MappedTable, position Int) -> Int?:
+    if position in 0..len(table.offsets.rows):
+        offset Int := table.offsets.rows[position].value!copy
+        return rs(table, offset) -> Int? {
+            let bytes = table.data.get(offset as usize..)?.get(..8)?;
+            Some(i64::from_le_bytes(bytes.try_into().ok()?))
+        }
+    return None
+
+def mapped_get(table MappedTable, key Str) -> Int?:
+    position := index_of(table.offsets, key) || -1
+    return mapped_at(table, position)

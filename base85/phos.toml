@@ -1,5 +1,0 @@
-[package]
-name = "base85"
-
-[deps]
-core = { path = "../core" }

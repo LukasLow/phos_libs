@@ -1,17 +1,18 @@
 # phos_libs
 
 Experimentelle Pakete für Phos. Jedes Paket liegt direkt im Projektstamm,
-zum Beispiel `bit/`. Der Einstieg ist `__init__.phos`. Das Manifest
-`phos.mod.toml` ordnet die Paketnamen den Verzeichnissen zu.
+mit dem Namen `gruppe_modul`, zum Beispiel `web_http/`. Der Einstieg ist
+`__init__.phos`. Das Manifest `phos.mod.toml` ordnet die Paketnamen den
+Verzeichnissen zu.
 
 ## Lokal ausprobieren
 
 Wenn dieses Repository neben einem Phos-Projekt liegt, führe im Projekt
-`phos mod get ../phos_libs/bit` aus. Die Abhängigkeit bleibt mit dem lokalen
+`phos mod get ../phos_libs/prim_bit` aus. Die Abhängigkeit bleibt mit dem lokalen
 Ordner verbunden. Änderungen sind beim nächsten Build sichtbar.
 
 ```phos
-import "bit"
+import "prim_bit" as bit
 
 def main():
     word U64 := 13
@@ -19,54 +20,77 @@ def main():
 ```
 
 Speichere das Beispiel als `main.phos`. `phos run main.phos` gibt `3` aus.
-`phos api docs '"bit":count_ones'` zeigt den Vertrag aus dem Paket.
+`phos api docs '"prim_bit":count_ones'` zeigt den Vertrag aus dem Paket.
+
+## Bestehende Projekte umstellen
+
+Wenn du bisher `http` lokal eingebunden hast, entferne den alten Eintrag aus
+`phos.toml`. Führe dann `phos mod get ../phos_libs/web_http` aus. Mit
+`import "web_http" as http` bleiben Aufrufe wie `http:ok("Phos")` gültig.
+Der Unterstrich gehört zum Paketnamen. Es gibt kein separates Paket `web`.
 
 ## Pakete
 
 | Paket | Zweck |
 | --- | --- |
-| [base85](base85/__init__.phos) | ASCII85, Base85 und Z85 |
-| [bit](bit/__init__.phos) | Bitoperationen |
-| [buffered](buffered/__init__.phos) | Zeilen mit begrenzter Länge lesen |
-| [byte](byte/__init__.phos) | Bytefolgen und Binärdaten |
-| [checksum](checksum/__init__.phos) | CRC32 und inkrementelle Prüfsummen |
-| [cli](cli/__init__.phos) | Argumente und Fehlerausgabe |
-| [complex](complex/__init__.phos) | Komplexe Zahlen und Funktionen |
-| [context](context/__init__.phos) | Abbruch, Fristen und Werte für Aufrufe |
-| [core](core/__init__.phos) | Grundoperationen für Zahlen, Text und Systemzugriff |
-| [datetime](datetime/__init__.phos) | Kalender und UTC-Zeitpunkte |
-| [deadline](deadline/__init__.phos) | Fristen und verbleibende Zeit |
-| [deque](deque/__init__.phos) | Warteschlangen mit zwei Enden |
-| [diff](diff/__init__.phos) | Textdifferenzen und Ähnlichkeit |
-| [duration](duration/__init__.phos) | Zeitspannen |
-| [encoding](encoding/__init__.phos) | Kodierung von Binärdaten |
-| [format](format/__init__.phos) | Text und Zahlen formatieren und ausrichten |
-| [fs](fs/__init__.phos) | Dateien lesen und Text schreiben |
-| [handlemap](handlemap/__init__.phos) | Zugriffe über Handles |
-| [http](http/__init__.phos) | Experimentelle lokale HTTP/1.1-Aufrufe und Antworten |
-| [io](io/__init__.phos) | Fehler und Ergebnisse von Leseoperationen |
-| [list](list/__init__.phos) | Listenoperationen |
-| [math](math/__init__.phos) | Mathematik, Rundung und Trigonometrie |
-| [num](num/__init__.phos) | Große Zahlen und Dezimalwerte |
-| [os](os/__init__.phos) | Prozessumgebung und Systempfade |
-| [random](random/__init__.phos) | Reproduzierbare Zufallsfolgen für Simulationen |
-| [ranges](ranges/__init__.phos) | Ganzzahlbereiche |
-| [rational](rational/__init__.phos) | Bruchrechnung |
-| [scan](scan/__init__.phos) | Eingaben zerlegen |
-| [si](si/__init__.phos) | Physikalische Größen und Einheiten |
-| [sort](sort/__init__.phos) | Sortierverfahren und Ordnungsprüfung |
-| [stats](stats/__init__.phos) | Statistische Auswertung von Messreihen |
-| [str](str/__init__.phos) | Kurze Hilfsfunktionen für Strings |
-| [string](string/__init__.phos) | Text und Unicode |
-| [thread](thread/__init__.phos) | Wartezeiten und kooperativer Abbruch |
-| [time](time/__init__.phos) | Zeitmessung und Rechnen mit Zeitpunkten |
-| [toml](toml/__init__.phos) | TOML-Einträge mit Zeichenkettenwerten |
-| [uuid](uuid/__init__.phos) | UUIDs |
+| [algo_sort](algo_sort/__init__.phos) | Sortierverfahren und Ordnungsprüfung |
+| [archive_compression](archive_compression/__init__.phos) | DEFLATE kodieren und dekodieren |
+| [cli_args](cli_args/__init__.phos) | Argumente und Fehlerausgabe |
+| [code_context](code_context/__init__.phos) | Abbruch, Fristen und Werte für Aufrufe |
+| [code_embed](code_embed/__init__.phos) | Dateien über relative Pfade einbetten |
+| [codec_base85](codec_base85/__init__.phos) | ASCII85, Base85 und Z85 |
+| [codec_encoding](codec_encoding/__init__.phos) | Kodierung von Binärdaten |
+| [codec_uuencode](codec_uuencode/__init__.phos) | UUencode-Zeilen kodieren und dekodieren |
+| [data_deque](data_deque/__init__.phos) | Warteschlangen mit zwei Enden |
+| [data_handlemap](data_handlemap/__init__.phos) | Zugriffe über Handles |
+| [data_list](data_list/__init__.phos) | Listenoperationen |
+| [data_map](data_map/__init__.phos) | Maps und Hash-Tabellen |
+| [data_ranges](data_ranges/__init__.phos) | Ganzzahlbereiche |
+| [dev_logging](dev_logging/__init__.phos) | Strukturierte Protokolle |
+| [format_csv](format_csv/__init__.phos) | CSV lesen und schreiben |
+| [format_json](format_json/__init__.phos) | JSON lesen und schreiben |
+| [format_toml](format_toml/__init__.phos) | TOML-Einträge mit Zeichenkettenwerten |
+| [format_yaml](format_yaml/__init__.phos) | YAML verarbeiten |
+| [fs_file](fs_file/__init__.phos) | Dateien lesen und Text schreiben |
+| [fs_path](fs_path/__init__.phos) | Dateipfade verarbeiten |
+| [hash_crc](hash_crc/__init__.phos) | CRC32 und inkrementelle Prüfsummen |
+| [io_buffered](io_buffered/__init__.phos) | Zeilen mit begrenzter Länge lesen |
+| [io_stream](io_stream/__init__.phos) | Fehler und Ergebnisse von Leseoperationen |
+| [markup_template](markup_template/__init__.phos) | Vorlagen mit Platzhaltern |
+| [math_big_numbers](math_big_numbers/__init__.phos) | Große Zahlen und Dezimalwerte |
+| [math_complex](math_complex/__init__.phos) | Komplexe Zahlen und Funktionen |
+| [math_numerics](math_numerics/__init__.phos) | Mathematik, Rundung und Trigonometrie |
+| [math_random](math_random/__init__.phos) | Reproduzierbare Zufallsfolgen für Simulationen |
+| [math_rational](math_rational/__init__.phos) | Bruchrechnung |
+| [net_ip](net_ip/__init__.phos) | IPv4- und IPv6-Adressen |
+| [net_iprange](net_iprange/__init__.phos) | Netzpräfixe und IP-Bereiche |
+| [os_env](os_env/__init__.phos) | Prozessumgebung und Systempfade |
+| [prim_bit](prim_bit/__init__.phos) | Bitoperationen |
+| [prim_byte](prim_byte/__init__.phos) | Bytefolgen und Binärdaten |
+| [prim_core](prim_core/__init__.phos) | Grundoperationen für Zahlen, Text und Systemzugriff |
+| [serialize_uuid](serialize_uuid/__init__.phos) | UUIDs |
+| [stat_statistics](stat_statistics/__init__.phos) | Statistische Auswertung von Messreihen |
+| [sync_thread](sync_thread/__init__.phos) | Wartezeiten und kooperativer Abbruch |
+| [text_diff](text_diff/__init__.phos) | Textdifferenzen und Ähnlichkeit |
+| [text_format](text_format/__init__.phos) | Text und Zahlen formatieren und ausrichten |
+| [text_helpers](text_helpers/__init__.phos) | Kurze Hilfsfunktionen für Strings |
+| [text_regex](text_regex/__init__.phos) | Reguläre Ausdrücke |
+| [text_scan](text_scan/__init__.phos) | Eingaben zerlegen |
+| [text_string](text_string/__init__.phos) | Text und Unicode |
+| [time_clock](time_clock/__init__.phos) | Zeitmessung und Rechnen mit Zeitpunkten |
+| [time_datetime](time_datetime/__init__.phos) | Kalender und UTC-Zeitpunkte |
+| [time_deadline](time_deadline/__init__.phos) | Fristen und verbleibende Zeit |
+| [time_duration](time_duration/__init__.phos) | Zeitspannen |
+| [time_zone](time_zone/__init__.phos) | IANA-Zeitzonen |
+| [units_si](units_si/__init__.phos) | Physikalische Größen und Einheiten |
+| [web_headers](web_headers/__init__.phos) | HTTP-Header verarbeiten |
+| [web_http](web_http/__init__.phos) | Experimentelle lokale HTTP/1.1-Aufrufe und Antworten |
+| [web_url](web_url/__init__.phos) | URLs lesen und zusammensetzen |
 
 Die Pakete sind Experimente. Einige haben eigene Tests, andere werden
 bisher nur als Import in einem gemeinsamen Beispiel geprüft. Gleichartige
-Pakete wie `str` und `string` können vor einer Aufnahme zusammengeführt
-werden. `http` dient lokalen Versuchen und unterstützt bisher nur HTTP/1.1.
+Pakete wie `text_helpers` und `text_string` können vor einer Aufnahme zusammengeführt
+werden. `web_http` dient lokalen Versuchen und unterstützt bisher nur HTTP/1.1.
 Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
@@ -77,11 +101,11 @@ prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
 Dafür sind Python ab 3.11 und der Phos-Compiler im PATH erforderlich.
 Alternativ wählt `PHOS` eine bestimmte Compilerdatei.
 
-Git-Versionen gelten je Paket, beispielsweise `bit@v0.1.0`. Bei einem
+Git-Versionen gelten je Paket, beispielsweise `prim_bit@v0.1.0`. Bei einem
 privaten Repository benötigt Git dafür Leserechte. Die Aufnahme in die
 Phos-Stdlib wird im Compiler-Projekt über die
 [Queue](https://github.com/LukasLow/phos/blob/main/QUEUE.md) entschieden.
 Erst dort erhält ein Modul seinen Stdlib-Namensraum.
 
 Für die Pakete gilt die [MPL 2.0](LICENSE).
-Für die Unicode-Daten gilt zusätzlich die [Unicode-Lizenz](string/LICENSE).
+Für die Unicode-Daten gilt zusätzlich die [Unicode-Lizenz](text_string/LICENSE).

@@ -1,0 +1,26 @@
+from .hash_map import ArrayHashMap
+
+type Statistics all:
+    occupied Int
+    collisions Int
+    histogram List[Int]
+
+def statistics(table ArrayHashMap) -> Statistics:
+    histogram List[Int] := [0]
+    occupied := 0
+    for head in table.index.heads:
+        cursor Int := head!copy
+        depth := 0
+        while cursor >= 0:
+            if cursor in 0..len(table.index.links):
+                depth += 1
+                cursor = table.index.links[cursor]
+            else:
+                break
+        if depth > 0:
+            occupied += 1
+        while len(histogram) <= depth:
+            histogram.append(0)
+        if depth in 0..len(histogram):
+            histogram[depth] += 1
+    return Statistics(occupied, len(table.rows) - occupied, histogram!take)

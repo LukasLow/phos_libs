@@ -1,0 +1,8 @@
+[package]
+name = "format_yaml"
+
+[deps]
+data_map = { path = "../data_map" }
+prim_core = { path = "../prim_core" }
+text_scan = { path = "../text_scan" }
+text_string = { path = "../text_string" }

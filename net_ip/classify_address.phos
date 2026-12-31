@@ -1,0 +1,43 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr, is_ipv4_mapped, ipv6_mapped_ipv4
+from .ip_addr import IpAddr
+
+type AddressClass all:
+    unspecified Bool
+    loopback Bool
+    private Bool
+    link_local Bool
+    multicast Bool
+    mapped Bool
+
+def classify_ipv4(addr Ipv4Addr) -> AddressClass:
+    unspecified := addr.first == 0 and addr.second == 0 and addr.third == 0 and addr.fourth == 0
+    loopback := addr.first == 127
+    private := addr.first == 10 or (addr.first == 172 and addr.second >= 16 and addr.second <= 31) or (addr.first == 192 and addr.second == 168)
+    link_local := addr.first == 169 and addr.second == 254
+    multicast := addr.first >= 224 and addr.first <= 239
+    return AddressClass(unspecified, loopback, private, link_local, multicast, false)
+
+def classify_ipv6(addr Ipv6Addr) -> AddressClass:
+    leading_zero := addr.first == 0 and addr.second == 0 and addr.third == 0 and addr.fourth == 0 and addr.fifth == 0 and addr.sixth == 0 and addr.seventh == 0
+    unspecified := leading_zero and addr.eighth == 0
+    loopback := leading_zero and addr.eighth == 1
+    private := (addr.first & 65024) == 64512
+    link_local := (addr.first & 65472) == 65152
+    multicast := (addr.first & 65280) == 65280
+    return AddressClass(unspecified, loopback, private, link_local, multicast, is_ipv4_mapped(addr))
+
+def classify_address(value IpAddr) -> AddressClass:
+    match value:
+        IpAddr.Ipv4(addr):
+            return classify_ipv4(addr)
+        IpAddr.Ipv6(addr):
+            return classify_ipv6(addr)
+
+# No implicit projection: the caller explicitly requests mapped Ipv4.
+def mapped_ipv4(value IpAddr) -> Ipv4Addr?:
+    match value:
+        IpAddr.Ipv4(_addr):
+            return None
+        IpAddr.Ipv6(addr):
+            return ipv6_mapped_ipv4(addr)

@@ -1,0 +1,69 @@
+from .template_err import TemplateErr
+from .bounded_template_err import BoundedTemplateErr
+from .scanner import TemplateToken, TemplateTokenKind, TemplateCursor, template_byte_length, bounded_template_token
+
+# Scanner/compiled validator guarantees these byte spans refer to the same
+# immutable source. Values are borrowed, and only unknown names are copied.
+def!rs template_token_size(pattern Str, values Map[Str, Str], token TemplateToken) -> Result[Int, BoundedTemplateErr]:
+    match token.kind:
+        TemplateTokenKind.Literal:
+            return token.end - token.begin
+        TemplateTokenKind.EscapedBrace:
+            return 1
+        TemplateTokenKind.Placeholder:
+            begin := token.begin + 1
+            end := token.end - 1
+            replacement_size := rs(pattern, values, begin, end) -> Int? { values.get(&pattern[begin as usize..end as usize]).map(|value| value.len() as i64) }
+            match replacement_size:
+                Some(amount):
+                    return amount
+                None:
+                    name := rs(pattern, begin, end) -> Str { pattern[begin as usize..end as usize].to_owned() }
+                    return Err(BoundedTemplateErr.Template(TemplateErr.UnknownName(name!take, token.offset)))
+
+def!rs append_template_token(output Str!mut, pattern Str, values Map[Str, Str], token TemplateToken):
+    begin := token.begin
+    end := token.end
+    match token.kind:
+        TemplateTokenKind.Literal:
+            rs(output, pattern, begin, end) { output.push_str(&pattern[begin as usize..end as usize]); }
+        TemplateTokenKind.EscapedBrace:
+            rs(output, pattern, begin) { output.push(pattern.as_bytes()[begin as usize] as char); }
+        TemplateTokenKind.Placeholder:
+            rs(output, pattern, values, begin, end) { output.push_str(values.get(&pattern[begin as usize + 1..end as usize - 1]).expect("validated template key")); }
+
+def template_capacity(size Int, platform_max Int) -> Result[Int, BoundedTemplateErr]:
+    if size < 0 or size > platform_max:
+        return Err(BoundedTemplateErr.OutputTooLarge(size))
+    return size
+
+def!rs template_reserve(size Int) -> Result[Str, BoundedTemplateErr]:
+    platform_max := rs() -> Int { isize::MAX as i64 }
+    capacity := template_capacity(size, platform_max)?
+    allocated := rs(capacity) -> Result[Str, BoundedTemplateErr] {
+        let mut out = String::new();
+        out.try_reserve_exact(capacity as usize).map_err(|_| BoundedTemplateErr::AllocationFailed(capacity))?;
+        Ok(out)
+    }
+    return allocated?
+
+# Two passes preserve the original first-error ordering and reserve only after
+# the whole source and output size have been validated.
+def render_limited(pattern Str, values Map[Str, Str], max_bytes Int) -> Result[Str, BoundedTemplateErr]:
+    if max_bytes < 0:
+        return Err(BoundedTemplateErr.InvalidLimit(max_bytes))
+    size := 0
+    cursor := TemplateCursor(0, 0)
+    end := template_byte_length(pattern)
+    while cursor.byte_at < end:
+        token := bounded_template_token(pattern, cursor!mut)?
+        token_size := template_token_size(pattern, values, token)?
+        if token_size > max_bytes - size:
+            return Err(BoundedTemplateErr.OutputLimitExceeded(max_bytes, token.offset))
+        size += token_size
+    output := template_reserve(size)?
+    cursor = TemplateCursor(0, 0)
+    while cursor.byte_at < end:
+        token := bounded_template_token(pattern, cursor!mut)?
+        append_template_token(output!mut, pattern, values, token)
+    return output

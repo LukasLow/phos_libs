@@ -1,0 +1,14 @@
+from .hash_map import ArrayHashMap, reindex
+from .entries import Pair
+from .index_of import index_of
+
+def!rs ordered_remove(table ArrayHashMap!mut, position Int) -> Pair[Str, Int]?:
+    if not (position in 0..len(table.rows)):
+        return None
+    old := rs(table, position) -> Pair[Str, Int] { table.rows.remove(position as usize) }
+    reindex(table!mut)
+    return old
+
+def remove_key(table ArrayHashMap!mut, key Str) -> Pair[Str, Int]?:
+    position := index_of(table, key) || -1
+    return ordered_remove(table!mut, position)

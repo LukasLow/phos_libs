@@ -1,0 +1,35 @@
+from .ip_addr import IpAddr
+from .classify_address import classify_address
+from .address_special_use import special_use
+
+# Structural categories. A global unicast address can still be private,
+# reserved, or unreachable. Only the limited broadcast is prefix-independent.
+type AddressScope all:
+    unicast Bool
+    broadcast Bool
+    multicast Bool
+    interface_local Bool
+    link_local Bool
+    site_local Bool
+    global_unicast Bool
+    reserved Bool
+
+def address_scope(value IpAddr) -> AddressScope:
+    kind := classify_address(value)
+    special := special_use(value)
+    unicast := not (kind.unspecified or kind.multicast or special.limited_broadcast)
+    global_unicast := unicast and not kind.loopback and not kind.link_local
+    match value:
+        IpAddr.Ipv4(addr):
+            link := kind.link_local or (addr.first == 224 and addr.second == 0 and addr.third == 0)
+            return AddressScope(unicast, special.limited_broadcast, kind.multicast, false, link, false, global_unicast, special.reserved_high_v4)
+        IpAddr.Ipv6(addr):
+            scope := addr.first & 15
+            interface := kind.multicast and scope == 1
+            link := kind.link_local or (kind.multicast and scope == 2)
+            site := special.deprecated_site_local or (kind.multicast and scope == 5)
+            # Fixed reserved blocks from ipaddress, evaluated on IPv6 bits.
+            # ::/3, 4000:: through fbff::, and fe00::/9.
+            high := addr.first
+            reserved := high < 8192 or (high >= 16384 and high < 64512) or (high >= 65024 and high < 65152)
+            return AddressScope(unicast, false, kind.multicast, interface, link, site, global_unicast, reserved)

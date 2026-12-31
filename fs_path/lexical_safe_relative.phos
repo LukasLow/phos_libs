@@ -1,0 +1,20 @@
+from .path_parts import PathFlavor, PathParts
+from .path_err import PathErr
+from .lexical_parse import lexical_parse, is_windows
+from .lexical_classify_name import ordinary_name, component_kind
+from .lexical_join import root_relative
+
+# A restrictive lexical relative shape, NOT a filesystem or archive safety check.
+def lexical_safe_relative(value Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    parts := lexical_parse(value, flavor)?
+    if not root_relative(parts.root):
+        return Err(PathErr.NotRelative)
+    if len(parts.components) == 0:
+        return Err(PathErr.EmptyRelative)
+    windows := is_windows(flavor)
+    for index in 0..len(parts.components):
+        if index in 0..len(parts.components):
+            name := parts.components[index]!read
+            if not ordinary_name(component_kind(name, windows)):
+                return Err(PathErr.UnsafeComponent(index))
+    return parts!take

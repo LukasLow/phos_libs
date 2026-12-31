@@ -1,0 +1,8 @@
+type Pair[Key, Value] all:
+    key Key
+    value Value
+
+def!rs entries[Key Clone, Value Clone](items Map[Key, Value]) -> List[Pair[Key, Value]]:
+    return rs(items) -> List[Pair[Key, Value]] {
+        items.iter().map(|(key, value)| Pair { key: key.clone(), value: value.clone() }).collect()
+    }

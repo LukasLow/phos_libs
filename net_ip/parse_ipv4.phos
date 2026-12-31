@@ -1,0 +1,53 @@
+from .ipv4_addr import Ipv4Addr
+from .ipv4_parse_err import Ipv4ParseErr
+
+# Strict dotted decimal: four nonempty ASCII octets, no leading zeros.
+def parse_ipv4_from(input Slice[U8], begin Int) -> Result[Ipv4Addr, Ipv4ParseErr]:
+    addr := Ipv4Addr(0, 0, 0, 0)
+    if begin < 0 or begin >= len(input):
+        return Err(Ipv4ParseErr.InvalidSyntax)
+    part := 0
+    value U8 := 0
+    empty := true
+    for item in input[begin..len(input)]:
+        if item == 46:
+            if empty or part == 3:
+                return Err(Ipv4ParseErr.InvalidSyntax)
+            if part == 0:
+                addr.first = value
+                part = 1
+            elseif part == 1:
+                addr.second = value
+                part = 2
+            else:
+                addr.third = value
+                part = 3
+            empty = true
+        elseif item < 48 or item > 57:
+            return Err(Ipv4ParseErr.InvalidSyntax)
+        elseif empty:
+            value = item & 15
+            empty = false
+        else:
+            if value == 0:
+                return Err(Ipv4ParseErr.InvalidSyntax)
+            digit := item & 15
+            # Prove the next step fits before multiplying, even on a long field.
+            if value > 25 or (value == 25 and digit > 5):
+                return Err(Ipv4ParseErr.OctetOutOfRange)
+            value = value * 10 + digit
+    if empty or part != 3:
+        return Err(Ipv4ParseErr.InvalidSyntax)
+    addr.fourth = value
+    return addr
+
+def!rs parse_ipv4(input Str) -> Result[Ipv4Addr, Ipv4ParseErr]:
+    # Borrow the UTF-8 bytes for the same ASCII parser, without allocation.
+    result := rs(input) -> Result[Ipv4Addr, Ipv4ParseErr] { parse_ipv4_from(input.as_bytes(), 0) }
+    return result?
+
+test "Strikte IPv4-Adressen":
+    address := parse_ipv4("0.255.1.254") || Ipv4Addr(0, 0, 0, 0)
+    assert address.text() == "0.255.1.254"
+    invalid := parse_ipv4("01.2.3.4") || Ipv4Addr(0, 0, 0, 0)
+    assert invalid.text() == "0.0.0.0"

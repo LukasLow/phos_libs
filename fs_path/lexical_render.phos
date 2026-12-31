@@ -1,0 +1,37 @@
+from "text_helpers" import join
+from .path_parts import PathRoot, PathParts
+from .lexical_parse import is_windows
+
+def root_text(root PathRoot) -> Str:
+    match root:
+        PathRoot.Relative:
+            return ""
+        PathRoot.PosixRoot:
+            return "/"
+        PathRoot.WindowsRooted:
+            return "\\"
+        PathRoot.DriveRelative(letter):
+            fields List[Str] := [letter!copy, ":"]
+            return join(fields, "")
+        PathRoot.DriveAbsolute(letter):
+            fields List[Str] := [letter!copy, ":\\"]
+            return join(fields, "")
+        PathRoot.Unc(server, share):
+            fields List[Str] := ["\\\\", server!copy, "\\", share!copy, "\\"]
+            return join(fields, "")
+
+# Canonical spelling, not round-trip preservation of repeated/mixed separators.
+def lexical_render(parts PathParts) -> Str:
+    prefix := root_text(parts.root)
+    separator := "/"
+    if is_windows(parts.flavor):
+        separator = "\\"
+    if len(parts.components) == 0:
+        if prefix == "":
+            return "."
+        return prefix!take
+    body := join(parts.components, separator)
+    fields List[Str] := [prefix!take, body!take]
+    if parts.trailing_separator:
+        fields.append(separator!take)
+    return join(fields, "")

@@ -1,0 +1,32 @@
+from .emit import LogErr
+
+type StderrWriter all:
+    failed Bool
+
+def stderr_writer() -> StderrWriter:
+    return StderrWriter(false)
+
+# Keep the stream lock across every syscall for one complete frame.
+def!rs write_stderr_frame(data Slice[U8]) -> Bool:
+    return rs(data) -> Bool {
+        use std::io::Write;
+        std::io::stderr().lock().write_all(data).is_ok()
+    }
+
+def!rs flush_stderr() -> Bool:
+    return rs() -> Bool {
+        use std::io::Write;
+        std::io::stderr().lock().flush().is_ok()
+    }
+
+def StderrWriter.write(self!mut, data Slice[U8]) -> Result[Int, LogErr]:
+    if self.failed or not write_stderr_frame(data):
+        self.failed = true
+        return Err(LogErr.WriteFailed)
+    return len(data)
+
+def StderrWriter.flush(self!mut) -> Result[None, LogErr]:
+    if self.failed or not flush_stderr():
+        self.failed = true
+        return Err(LogErr.FlushFailed)
+    return None

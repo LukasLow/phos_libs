@@ -1,0 +1,93 @@
+import "text_string" as text
+from .span import Kind, Span
+from .search import DiffErr
+from .compare import compare
+from .patch_lines import write_lines
+
+def line_range(begin Int, end Int) -> Str:
+    count := end - begin
+    first := begin + 1
+    if count == 0:
+        return f"{begin},0"
+    if count == 1:
+        return f"{first}"
+    return f"{first},{count}"
+
+def hunk[Line](output text:Builder!mut, old Slice[Line], new Slice[Line], materialize def(Line) -> Str, spans List[Span], first Int, last Int, padding Int):
+    if first in 0..len(spans):
+        if last in 0..len(spans):
+            lead := padding
+            if lead > spans[first].old_start:
+                lead = spans[first].old_start
+            tail := padding
+            if tail > len(old) - spans[last].old_end:
+                tail = len(old) - spans[last].old_end
+            begin := spans[first].old_start - lead
+            end := spans[last].old_end + tail
+            left := line_range(begin, end)
+            right := line_range(spans[first].new_start - lead, spans[last].new_end + tail)
+            text:builder_append(output!mut, f"@@ -{left} +{right} @@\n")
+            cursor := begin
+            for index in first..=last:
+                if index in 0..len(spans):
+                    if spans[index].kind != Kind.Equal:
+                        write_lines(output!mut, materialize, " ", old, cursor, spans[index].old_start)
+                        write_lines(output!mut, materialize, "-", old, spans[index].old_start, spans[index].old_end)
+                        write_lines(output!mut, materialize, "+", new, spans[index].new_start, spans[index].new_end)
+                        cursor = spans[index].old_end
+            write_lines(output!mut, materialize, " ", old, cursor, end)
+
+def render[Line Ord](old Slice[Line], new Slice[Line], materialize def(Line) -> Str, context Int) -> Result[Str, DiffErr]:
+    spans := compare(old, new)?
+    output := text:builder()
+    text:builder_append(output!mut, "--- a\n+++ b\n")
+    padding := context
+    if padding > len(old):
+        padding = len(old)
+    # Consecutive changes share a hunk when their contexts touch.
+    first := -1
+    last := -1
+    for pos in 0..len(spans):
+        if pos in 0..len(spans):
+            if spans[pos].kind != Kind.Equal:
+                if first < 0:
+                    first = pos
+                last = pos
+            elseif first >= 0 and spans[pos].old_end - spans[pos].old_start > 2 * padding:
+                hunk(output!mut, old, new, materialize, spans, first, last, padding)
+                first = -1
+    if first >= 0:
+        hunk(output!mut, old, new, materialize, spans, first, last, padding)
+    return text:builder_finish(output!mut)
+
+def line_count(value Str) -> Result[Int, DiffErr]:
+    if text:byte_len(value) > 8388608:
+        return Err(DiffErr.InputLimit)
+    count := text:count(value, "\n") || 0
+    if value != "" and not text:ends_with(value, "\n"):
+        count += 1
+    if count > 262144:
+        return Err(DiffErr.InputLimit)
+    return count
+
+# Phos cannot store borrowed slices in a list. Keep the two borrowed
+# tables local to the call and materialize only lines selected for output.
+def!rs unified(before Str, after Str, context Int) -> Result[Str, DiffErr]:
+    if context < 0:
+        return Err(DiffErr.InvalidContext)
+    if before == after:
+        return ""
+    old_count := line_count(before)?
+    new_count := line_count(after)?
+    result := rs(before, after, old_count, new_count, context) -> Result[Str, DiffErr] {
+        let mut old = Vec::with_capacity(old_count as usize);
+        let mut new = Vec::with_capacity(new_count as usize);
+        old.extend(before.split_inclusive('\n'));
+        new.extend(after.split_inclusive('\n'));
+        render(&old, &new, |line| (*line).to_owned(), context)
+    }
+    return result?
+
+test "Insertion into empty input":
+    patch := unified("", "one\n", 0) || ""
+    assert patch == "--- a\n+++ b\n@@ -0,0 +1 @@\n+one\n"

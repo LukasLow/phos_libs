@@ -1,0 +1,44 @@
+import "math_numerics" as math
+from .number import Complex
+from .phase import principal, odd_series
+from .finite import finite
+
+def log_radius(real Float, imag Float) -> Result[Float, Str]:
+    large := math:copysign(real, 1.0)
+    small := math:copysign(imag, 1.0)
+    if large < small:
+        large = small
+        small = math:copysign(real, 1.0)
+    if large == 0.0:
+        return Err("Logarithmus von Null")
+    if large == 1.0 and small < 0.000000001:
+        # Nur einmal in den subnormalen Bereich runden.
+        return (0.5 * small) * small
+    if large >= 0.5 and large <= 1.25:
+        # Nahe dem Einheitskreis zuerst r² - 1 bilden. Auch wenn
+        # r auf 1 rundet, bleiben die Reste beider Produkte erhalten.
+        square := small * small
+        offset := square - 1.0
+        # Bis square = 1 lässt sich der Subtraktionsrest per FastTwoSum
+        # zurückholen. Darüber ist die Subtraktion bis 1.25² exakt.
+        lost := square - (offset + 1.0)
+        high := math:fma(large, large, offset)
+        delta := (high + lost) + math:fma(small, small, -square)
+        # log(1 + delta) / 2 = atanh(delta / (2 + delta)).
+        # Hier ist der Betrag des Arguments höchstens 1/3.
+        if delta >= -0.5 and delta <= 1.0:
+            reduced := delta / (2.0 + delta)
+            return odd_series(reduced, reduced * reduced)
+        result := math:log1p(delta)?
+        return 0.5 * result
+    ratio := small / large
+    leading := math:log(large)?
+    extra := math:log1p(ratio * ratio)?
+    return leading + 0.5 * extra
+
+def log(value Complex) -> Result[Complex, Str]:
+    if not finite(value):
+        return Err("Endliche Koordinaten erforderlich")
+    angle Float := principal(value)
+    radius Float := log_radius(value.real, value.imaginary)?
+    return Complex(radius, angle)

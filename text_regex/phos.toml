@@ -1,0 +1,7 @@
+[package]
+name = "text_regex"
+
+[deps]
+data_map = { path = "../data_map" }
+prim_core = { path = "../prim_core" }
+text_scan = { path = "../text_scan" }

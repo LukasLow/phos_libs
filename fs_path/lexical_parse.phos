@@ -1,0 +1,157 @@
+from .file_name import byte_len, byte_at, byte_slice
+from .path_parts import PathFlavor, PathRoot, PathParts, own_flavor, own_root
+from .path_err import PathErr
+
+def is_windows(flavor PathFlavor) -> Bool:
+    match flavor:
+        PathFlavor.Windows:
+            return true
+        PathFlavor.Posix:
+            return false
+
+def is_separator(byte Int, windows Bool) -> Bool:
+    return byte == 47 or (windows and byte == 92)
+
+def ascii_letter(byte Int) -> Bool:
+    return (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+
+def checked_slice(value Str, begin Int, end Int) -> Result[Str, PathErr]:
+    part := byte_slice(value, begin, end)
+    if part == None:
+        return Err(PathErr.InvalidBoundary(begin))
+    return part!take
+
+def next_segment_end(value Str, begin Int, size Int, windows Bool) -> Int:
+    end := begin
+    while end < size and not is_separator(byte_at(value, end), windows):
+        end += 1
+    return end
+
+def skip_separators(value Str, begin Int, size Int, windows Bool) -> Int:
+    index := begin
+    while index < size and is_separator(byte_at(value, index), windows):
+        index += 1
+    return index
+
+type PathStart all:
+    root PathRoot
+    offset Int
+
+# Borrow the UTF-8 suffix for a single ASCII search without allocating a Str.
+def!rs find_ascii(value Str, begin Int, needle U8) -> Int:
+    return rs(value, begin, needle) -> Int {
+        value.get(begin as usize..).and_then(|tail| tail.find(char::from(needle)))
+            .map_or(-1, |pos| begin + pos as i64)
+    }
+
+# Always check the full input, even if a prefix will fail at the first byte.
+def parse_start(value Str, flavor PathFlavor) -> Result[PathStart, PathErr]:
+    size := byte_len(value)
+    windows := is_windows(flavor)
+    # Never interpret verbatim/device namespaces as ordinary UNC, even with drive colons.
+    if windows and size >= 4 and is_separator(byte_at(value, 0), true) and is_separator(byte_at(value, 1), true):
+        if (byte_at(value, 2) == 63 or byte_at(value, 2) == 46) and is_separator(byte_at(value, 3), true):
+            return Err(PathErr.UnsupportedNamespace)
+    if windows and size >= 4 and is_separator(byte_at(value, 0), true) and byte_at(value, 1) == 63 and byte_at(value, 2) == 63 and is_separator(byte_at(value, 3), true):
+        return Err(PathErr.UnsupportedNamespace)
+    # Only skip a complete ASCII drive. Report the first invalid byte as
+    # before, even when both NUL and a misplaced colon occur in one path.
+    index := 0
+    if windows and size >= 2 and byte_at(value, 1) == 58 and ascii_letter(byte_at(value, 0)):
+        index = 2
+    nul := find_ascii(value, index, 0)
+    if windows:
+        colon := find_ascii(value, index, 58)
+        if colon >= 0 and (nul < 0 or colon < nul):
+            if colon == 1:
+                return Err(PathErr.InvalidDrive(colon))
+            return Err(PathErr.InvalidColon(colon))
+    if nul >= 0:
+        return Err(PathErr.Nul(nul))
+    root := own_root(PathRoot.Relative)
+    if windows:
+        if index == 2:
+            letter := checked_slice(value, 0, 1)?
+            if index < size and is_separator(byte_at(value, index), true):
+                root = PathRoot.DriveAbsolute(letter!take)
+                index = skip_separators(value, index, size, true)
+            else:
+                root = PathRoot.DriveRelative(letter!take)
+        elseif size > 0 and is_separator(byte_at(value, 0), true):
+            if size >= 2 and is_separator(byte_at(value, 1), true):
+                server_end := next_segment_end(value, 2, size, true)
+                if server_end == 2 or server_end >= size:
+                    return Err(PathErr.InvalidUnc(2))
+                share_begin := server_end + 1
+                share_end := next_segment_end(value, share_begin, size, true)
+                if share_begin == share_end:
+                    return Err(PathErr.InvalidUnc(share_begin))
+                server := checked_slice(value, 2, server_end)?
+                share := checked_slice(value, share_begin, share_end)?
+                if server == "." or server == ".." or share == "." or share == "..":
+                    return Err(PathErr.InvalidUnc(2))
+                root = PathRoot.Unc(server!take, share!take)
+                index = skip_separators(value, share_end, size, true)
+            else:
+                root = own_root(PathRoot.WindowsRooted)
+                index = 1
+    elseif size > 0 and byte_at(value, 0) == 47:
+        root = own_root(PathRoot.PosixRoot)
+        index = skip_separators(value, 0, size, false)
+    return PathStart(root=root!take, offset=index)
+
+# A transformation can expose the NT prefix \??\ after input validation.
+# The separator after ?? is required, just as in parse_start.
+def has_nt_prefix(root PathRoot, components List[Str], trailing Bool) -> Bool:
+    match root:
+        PathRoot.WindowsRooted:
+            if 0 in 0..len(components):
+                return components[0] == "??" and (len(components) > 1 or trailing)
+            return false
+        _:
+            return false
+
+def parse_tail(value Str, flavor PathFlavor, root PathRoot!take, index Int, size Int) -> Result[PathParts, PathErr]:
+    windows := is_windows(flavor)
+    parts List[Str] := []
+    while index < size:
+        end := next_segment_end(value, index, size, windows)
+        if end > index:
+            part := checked_slice(value, index, end)?
+            parts.append(part!take)
+        index = skip_separators(value, end, size, windows)
+    trailing := false
+    if size > 0:
+        trailing = is_separator(byte_at(value, size - 1), windows)
+    selected := own_flavor(flavor)
+    return PathParts(flavor=selected!take, root=root!take, components=parts!take, trailing_separator=trailing)
+
+def lexical_parse(value Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    head := parse_start(value, flavor)?
+    return parse_tail(value, flavor, head.root!take, head.offset, byte_len(value))?
+
+type SharedOffsets all:
+    left Int
+    right Int
+
+# Each cursor points to a component start, or the end of its input.
+# Advance both only after the two whole components compare equal.
+def shared_offsets(first Str, left Int, second Str, right Int, windows Bool) -> SharedOffsets:
+    size := byte_len(first)
+    limit := byte_len(second)
+    while right < limit and left < size:
+        left_end := left
+        right_end := right
+        while right_end < limit:
+            item := byte_at(second, right_end)
+            if is_separator(item, windows):
+                break
+            if left_end >= size or byte_at(first, left_end) != item:
+                return SharedOffsets(left, right)
+            left_end += 1
+            right_end += 1
+        if left_end < size and not is_separator(byte_at(first, left_end), windows):
+            break
+        left = skip_separators(first, left_end, size, windows)
+        right = skip_separators(second, right_end, limit, windows)
+    return SharedOffsets(left, right)

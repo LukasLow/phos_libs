@@ -1,0 +1,11 @@
+import "time_clock" as time
+from .deadline import Deadline
+from .deadline_err import DeadlineErr
+from .expired_at import expired_at
+
+# A pure pre-check only, never a promise that an operation will finish on time.
+def check_at(limit Deadline, sample time:Instant) -> Result[None, DeadlineErr]:
+    expired := expired_at(limit, sample)?
+    if expired:
+        return Err(DeadlineErr.Expired)
+    return None

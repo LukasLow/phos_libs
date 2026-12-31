@@ -1,0 +1,5 @@
+[package]
+name = "codec_base85"
+
+[deps]
+prim_core = { path = "../prim_core" }

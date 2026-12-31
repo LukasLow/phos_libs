@@ -1,0 +1,33 @@
+from .path_parts import PathParts, PathRoot, own_flavor, own_root
+
+def absolute_root(root PathRoot) -> Bool:
+    match root:
+        PathRoot.PosixRoot:
+            return true
+        PathRoot.DriveAbsolute(_letter):
+            return true
+        PathRoot.Unc(_server, _share):
+            return true
+        PathRoot.Relative:
+            return false
+        PathRoot.WindowsRooted:
+            return false
+        PathRoot.DriveRelative(_letter):
+            return false
+
+def lexical_is_absolute(parts PathParts) -> Bool:
+    return absolute_root(parts.root)
+
+# Lexical parent of raw components only; a root/empty path has no parent.
+def lexical_parent(parts PathParts) -> PathParts?:
+    count := len(parts.components)
+    if count == 0:
+        return None
+    components List[Str] := []
+    for index in 0..count - 1:
+        if index in 0..len(parts.components):
+            component := parts.components[index]!copy
+            components.append(component!take)
+    flavor := own_flavor(parts.flavor)
+    root := own_root(parts.root)
+    return PathParts(flavor=flavor!take, root=root!take, components=components!take, trailing_separator=false)

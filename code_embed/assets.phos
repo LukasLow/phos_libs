@@ -1,0 +1,48 @@
+from "prim_core" import text_byte, text_slice
+from "text_string" import byte_len, starts_with
+from .resource import EmbedErr
+from .filesystem import Filesystem, lower, open, directory_prefix
+
+def assets(files Filesystem) -> List[Str]:
+    entries := files.value!read
+    names List[Str] := []
+    for index in 0..len(entries):
+        if index in 0..len(entries):
+            names.append(entries[index].name!copy)
+    return names
+
+def read_dir(files Filesystem, name Str) -> Result[List[Str], EmbedErr]:
+    entries := files.value!read
+    # Only a complete, validated directory prefix can match. Defer the
+    # more expensive diagnostics until a query has no children.
+    prefix := directory_prefix(name)
+    offset Int := byte_len(prefix)
+    first Int := lower(entries, prefix)
+    names List[Str] := []
+    for index in first..len(entries):
+        if index in 0..len(entries):
+            full := entries[index].name!read
+            if not starts_with(full, prefix):
+                break
+            end := offset!copy
+            size := byte_len(full)
+            while end < size:
+                current := text_byte(full, end) || -1
+                if current == 47:
+                    break
+                end += 1
+            child := text_slice(full, offset, end) || ""
+            last := len(names) - 1
+            if last in 0..len(names):
+                if names[last] == child:
+                    continue
+            names.append(child!take)
+    if len(names) == 0 and name != ".":
+        match open(files, name):
+            Ok(_item):
+                return Err(EmbedErr.NotDirectory)
+            Err(cause):
+                return Err(cause!take)
+    # A slash may sort after punctuation in a sibling file, e.g. a! before a/b.
+    names.sort()
+    return names

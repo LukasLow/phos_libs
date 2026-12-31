@@ -1,0 +1,7 @@
+from .hash_map import ArrayHashMap
+from .entries import Pair
+
+def at(table ArrayHashMap, position Int) -> Pair[Str, Int]?:
+    if position in 0..len(table.rows):
+        return table.rows[position]!copy
+    return None

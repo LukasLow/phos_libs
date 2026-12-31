@@ -1,0 +1,7 @@
+# Alle Positionen sind Unicode-Skalarindizes ab null in der Eingabe.
+type CsvErr one:
+    UnexpectedQuote(offset Int)
+    UnclosedQuote(offset Int)
+    AfterQuote(offset Int)
+    BareCarriageReturn(offset Int)
+    TrailingData(offset Int)

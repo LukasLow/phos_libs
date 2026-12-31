@@ -1,0 +1,119 @@
+from .template_err import TemplateErr
+from .bounded_template_err import BoundedTemplateErr
+from .scanner import TemplateToken, TemplateTokenKind, TemplateCursor, template_byte_length, next_template_token
+from .render_limited import template_token_size, template_reserve, append_template_token
+
+# Own the source once; tokens contain only checked byte spans and scalar offsets.
+type CompiledTemplate all:
+    pattern Str
+    tokens List[TemplateToken]
+
+type TemplateCompileErr one:
+    Template(error TemplateErr)
+    InvalidLimits
+    PatternLimitExceeded(limit Int)
+    TokenLimitExceeded(limit Int, offset Int)
+    AllocationFailed(tokens Int)
+
+type CompiledRenderErr one:
+    from BoundedTemplateErr
+    InvalidCompiledToken(index Int)
+
+def!rs reserve_template_token(tokens List[TemplateToken]!mut) -> Result[Bool, TemplateCompileErr]:
+    size := len(tokens)
+    result := rs(tokens!mut, size) -> Result[Bool, TemplateCompileErr] {
+        tokens.try_reserve(1).map_err(|_| TemplateCompileErr::AllocationFailed(size))?;
+        Ok(true)
+    }
+    return result?
+
+def compile_template(pattern Str!take, max_pattern_bytes Int, max_tokens Int) -> Result[CompiledTemplate, TemplateCompileErr]:
+    if max_pattern_bytes < 0 or max_tokens < 0:
+        return Err(TemplateCompileErr.InvalidLimits)
+    end := template_byte_length(pattern)
+    if end > max_pattern_bytes:
+        return Err(TemplateCompileErr.PatternLimitExceeded(max_pattern_bytes))
+    cursor := TemplateCursor(0, 0)
+    tokens List[TemplateToken] := []
+    while cursor.byte_at < end:
+        if len(tokens) >= max_tokens:
+            return Err(TemplateCompileErr.TokenLimitExceeded(max_tokens, cursor.scalar))
+        scanned := next_template_token(pattern, cursor!mut)
+        match scanned!take:
+            Ok(token):
+                _ := reserve_template_token(tokens!mut)?
+                tokens.append(token!take)
+            Err(error):
+                return Err(TemplateCompileErr.Template(error!take))
+    return CompiledTemplate(pattern!take, tokens!take)
+
+# Public Phos fields may be directly constructed/modified. Do not rely on
+# invisible private fields or unchecked pointers. Validate spans, kinds and
+# exact token offsets against the borrowed immutable source before output.
+def!rs valid_compiled_token(pattern Str, token TemplateToken, byte_at Int, scalar Int) -> Bool:
+    return rs(pattern, token, byte_at, scalar) -> Bool {
+        if token.begin != byte_at || token.offset != scalar || token.end <= token.begin {
+            return false;
+        }
+        let Ok(begin) = usize::try_from(token.begin) else { return false; };
+        let Ok(end) = usize::try_from(token.end) else { return false; };
+        let Some(text) = pattern.get(begin..end) else { return false; };
+        match token.kind {
+            TemplateTokenKind::Literal => {
+                let mut chars = text.chars();
+                chars.next().is_some_and(|c| c != '{' && c != '}') && chars.next().is_none()
+            }
+            TemplateTokenKind::EscapedBrace => text == "{{" || text == "}}",
+            TemplateTokenKind::Placeholder => {
+                let bytes = text.as_bytes();
+                if bytes.len() < 3 || bytes[0] != b'{' || bytes[bytes.len() - 1] != b'}' {
+                    return false;
+                }
+                let first = bytes[1];
+                let tail = &bytes[2..bytes.len() - 1];
+                if !first.is_ascii_alphabetic() && first != b'_' { return false; }
+                let valid = |&b: &u8| b.is_ascii_alphanumeric() | (b == b'_');
+                if tail.len() < 16 { return tail.iter().all(valid); }
+                // Reduce within a bounded chunk so a long valid prefix can
+                // be checked in parallel and a bad byte still stops early.
+                tail.chunks(64).all(|chunk| chunk.iter().fold(true, |ok, b| ok & valid(b)))
+            }
+        }
+    }
+
+def token_scalar_width(token TemplateToken) -> Int:
+    match token.kind:
+        TemplateTokenKind.Literal:
+            return 1
+        TemplateTokenKind.EscapedBrace:
+            return 2
+        TemplateTokenKind.Placeholder:
+            return token.end - token.begin
+
+def compiled_size(compiled CompiledTemplate, values Map[Str, Str], max_bytes Int) -> Result[Int, CompiledRenderErr]:
+    if max_bytes < 0:
+        return Err(CompiledRenderErr.BoundedTemplateErr(BoundedTemplateErr.InvalidLimit(max_bytes)))
+    size := 0
+    byte_at := 0
+    scalar := 0
+    index := 0
+    for token in compiled.tokens:
+        if not valid_compiled_token(compiled.pattern, token, byte_at, scalar):
+            return Err(CompiledRenderErr.InvalidCompiledToken(index))
+        token_size := template_token_size(compiled.pattern, values, token)?
+        if token_size > max_bytes - size:
+            return Err(CompiledRenderErr.BoundedTemplateErr(BoundedTemplateErr.OutputLimitExceeded(max_bytes, token.offset)))
+        size += token_size
+        byte_at = token.end
+        scalar += token_scalar_width(token)
+        index += 1
+    if byte_at != template_byte_length(compiled.pattern):
+        return Err(CompiledRenderErr.InvalidCompiledToken(index))
+    return size
+
+def render_compiled(compiled CompiledTemplate, values Map[Str, Str], max_bytes Int) -> Result[Str, CompiledRenderErr]:
+    size := compiled_size(compiled, values, max_bytes)?
+    output := template_reserve(size)?
+    for token in compiled.tokens:
+        append_template_token(output!mut, compiled.pattern, values, token)
+    return output

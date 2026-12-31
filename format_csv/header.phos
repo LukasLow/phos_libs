@@ -1,0 +1,51 @@
+from .reader_types import CsvReader, CsvDialect, CsvLimits, CsvReadErr, CsvReadOutcome
+from .reader import next_record
+
+type CsvHeader all:
+    names List[Str]
+
+type CsvHeaderErr one:
+    from CsvReadErr
+    MissingHeader
+    EmptyName(index Int)
+    DuplicateName(first Int, duplicate Int)
+
+# Exact Unicode-string equality, no trim, case folding or normalization.
+def header_from_record(fields List[Str]!take) -> Result[CsvHeader, CsvHeaderErr]:
+    if len(fields) == 0:
+        return Err(CsvHeaderErr.MissingHeader)
+    for index in 0..len(fields):
+        if index in 0..len(fields):
+            if fields[index] == "":
+                return Err(CsvHeaderErr.EmptyName(index))
+            for previous in 0..index:
+                if previous in 0..len(fields):
+                    if fields[previous] == fields[index]:
+                        return Err(CsvHeaderErr.DuplicateName(previous, index))
+    return CsvHeader(fields!take)
+
+# Cursor commits only after parsing AND header validation succeed.
+def read_header(source Str, state CsvReader!mut, dialect CsvDialect, limits CsvLimits) -> Result[CsvHeader, CsvHeaderErr]:
+    pending := CsvReader(state.byte_offset, state.scalar_offset, state.line, state.column, state.records)
+    outcome := next_record(source, pending!mut, dialect, limits, -1)?
+    match outcome!take:
+        CsvReadOutcome.EndOfInput:
+            return Err(CsvHeaderErr.MissingHeader)
+        CsvReadOutcome.Record(fields):
+            header := header_from_record(fields!take)?
+            state.byte_offset = pending.byte_offset
+            state.scalar_offset = pending.scalar_offset
+            state.line = pending.line
+            state.column = pending.column
+            state.records = pending.records
+            return header
+
+def header_index(header CsvHeader, name Str) -> Int?:
+    for index in 0..len(header.names):
+        if index in 0..len(header.names):
+            if header.names[index] == name:
+                return index
+    return None
+
+def next_header_record(source Str, state CsvReader!mut, dialect CsvDialect, limits CsvLimits, header CsvHeader) -> Result[CsvReadOutcome, CsvReadErr]:
+    return next_record(source, state!mut, dialect, limits, len(header.names))?

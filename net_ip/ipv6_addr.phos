@@ -1,0 +1,66 @@
+from .ipv4_addr import Ipv4Addr
+
+# Eight network-order 16-bit words. Every possible field value is valid.
+type Ipv6Addr all:
+    first U16
+    second U16
+    third U16
+    fourth U16
+    fifth U16
+    sixth U16
+    seventh U16
+    eighth U16
+
+def ipv6_word(value Ipv6Addr, index Int) -> U16:
+    return match index:
+        0: value.first
+        1: value.second
+        2: value.third
+        3: value.fourth
+        4: value.fifth
+        5: value.sixth
+        6: value.seventh
+        7: value.eighth
+        _: 0
+
+def set_ipv6_word(value Ipv6Addr!mut, index Int, word U16):
+    if index == 0:
+        value.first = word
+    elseif index == 1:
+        value.second = word
+    elseif index == 2:
+        value.third = word
+    elseif index == 3:
+        value.fourth = word
+    elseif index == 4:
+        value.fifth = word
+    elseif index == 5:
+        value.sixth = word
+    elseif index == 6:
+        value.seventh = word
+    elseif index == 7:
+        value.eighth = word
+
+def!rs word_to_int(value U16) -> Int:
+    return rs(value) -> Int { i64::from(value) }
+
+# Callers prove 0..65535 before conversion.
+def!rs int_to_word(value Int) -> U16:
+    return rs(value) -> U16 { value as u16 }
+
+def!rs word_from_octets(high U8, low U8) -> U16:
+    return rs(high, low) -> U16 { u16::from_be_bytes([high, low]) }
+
+def!rs word_high(value U16) -> U8:
+    return rs(value) -> U8 { value.to_be_bytes()[0] }
+
+def!rs word_low(value U16) -> U8:
+    return rs(value) -> U8 { value.to_be_bytes()[1] }
+
+def is_ipv4_mapped(value Ipv6Addr) -> Bool:
+    return value.first == 0 and value.second == 0 and value.third == 0 and value.fourth == 0 and value.fifth == 0 and value.sixth == 65535
+
+def ipv6_mapped_ipv4(value Ipv6Addr) -> Ipv4Addr?:
+    if not is_ipv4_mapped(value):
+        return None
+    return Ipv4Addr(word_high(value.seventh), word_low(value.seventh), word_high(value.eighth), word_low(value.eighth))

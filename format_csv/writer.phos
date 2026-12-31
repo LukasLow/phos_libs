@@ -1,0 +1,178 @@
+from .reader_types import CsvLimitKind
+from .reader_input import csv_valid_delimiter, csv_byte_length, csv_scalar, csv_width, csv_scalar_value
+from .writer_types import CsvQuoteMode, CsvLineEnding, CsvSpreadsheetMode, CsvWriteOptions, CsvWriteErr
+
+type CsvFieldPlan all:
+    quoted Bool
+    bytes Int
+
+def writer_validate(options CsvWriteOptions) -> Result[Bool, CsvWriteErr]:
+    if not csv_valid_delimiter(options.dialect.delimiter) or not csv_valid_delimiter(options.dialect.quote) or options.dialect.delimiter == options.dialect.quote:
+        return Err(CsvWriteErr.InvalidDialect)
+    if options.limits.field_bytes < 0 or options.limits.record_bytes < 0 or options.limits.columns < 0 or options.limits.total_bytes < 0 or options.limits.records < 0 or options.expected_columns < -1 or options.expected_columns == 0:
+        return Err(CsvWriteErr.InvalidLimits)
+    return true
+
+def formula_like(value Str) -> Bool:
+    offset := 0
+    size := csv_byte_length(value)
+    while offset < size:
+        point := csv_scalar(value, offset)
+        if point != 32:
+            return point == 61 or point == 43 or point == 45 or point == 64 or point == 9 or point == 13 or point == 10
+        offset += 1
+    return false
+
+def record_add(total Int, amount Int, row Int, field Int, options CsvWriteOptions) -> Result[Int, CsvWriteErr]:
+    if amount > options.limits.record_bytes - total:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.RecordBytes, row, field, options.limits.record_bytes))
+    return total + amount
+
+# Byte search and borrowed substring append avoid rebuilding untouched
+# runs scalar by scalar. Quoting and all budget decisions stay in Phos.
+def!rs find_point(value Str, offset Int, point Int) -> Int:
+    return rs(value, offset, point) -> Int {
+        let start = offset as usize;
+        value[start..].find(char::from_u32(point as u32).expect("CSV scalar"))
+            .map(|n| (start+n) as i64).unwrap_or(value.len() as i64)
+    }
+
+def!rs needs_quotes(value Str, delimiter Int) -> Bool:
+    return rs(value, delimiter) -> Bool {
+        value.contains([char::from_u32(delimiter as u32).expect("CSV delimiter"), '\n', '\r'])
+    }
+
+def field_plan(value Str, single Bool, row Int, field Int, options CsvWriteOptions) -> Result[CsvFieldPlan, CsvWriteErr]:
+    size := csv_byte_length(value)
+    if size > options.limits.field_bytes:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.FieldBytes, row, field, options.limits.field_bytes))
+    match options.spreadsheet:
+        RejectFormulaLike:
+            if formula_like(value):
+                return Err(CsvWriteErr.SpreadsheetField(row, field))
+        Preserve:
+            _preserve := true
+    quoted := single and size == 0
+    match options.quoting:
+        All:
+            quoted = true
+        Minimal:
+            _minimal := true
+    delimiter := csv_scalar_value(options.dialect.delimiter)
+    quote := csv_scalar_value(options.dialect.quote)
+    wire_bytes := record_add(0, size, row, field, options)?
+    offset := find_point(value, 0, quote)
+    quoted = quoted or offset < size or needs_quotes(value, delimiter)
+    while offset < size:
+        wire_bytes = record_add(wire_bytes, csv_width(quote), row, field, options)?
+        offset = find_point(value, offset + csv_width(quote), quote)
+    if quoted:
+        wire_bytes = record_add(wire_bytes, 2 * csv_width(quote), row, field, options)?
+    return CsvFieldPlan(quoted, wire_bytes)
+
+def row_size(fields Slice[Str], row Int, options CsvWriteOptions) -> Result[Int, CsvWriteErr]:
+    count := len(fields)
+    if count == 0:
+        return Err(CsvWriteErr.EmptyRecord(row))
+    if count > options.limits.columns:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.Columns, row, options.limits.columns, options.limits.columns))
+    if options.expected_columns > 0 and count != options.expected_columns:
+        return Err(CsvWriteErr.WrongColumnCount(options.expected_columns, count, row))
+    total := 0
+    delimiter := csv_scalar_value(options.dialect.delimiter)
+    for index in 0..count:
+        if index in 0..count:
+            if index > 0:
+                total = record_add(total, csv_width(delimiter), row, index, options)?
+            field := fields[index]!read
+            plan := field_plan(field, count == 1, row, index, options)?
+            total = record_add(total, plan.bytes, row, index, options)?
+    ending := match options.line_ending:
+        Lf: 1
+        CrLf: 2
+    return record_add(total, ending, row, count - 1, options)?
+
+def!rs reset_csv(output Str!mut, total Int) -> Result[None, CsvWriteErr]:
+    result := rs(output!mut, total) -> Result[None, CsvWriteErr] {
+        let amount = usize::try_from(total).map_err(|_| CsvWriteErr::Capacity)?;
+        output.try_reserve_exact(amount.saturating_sub(output.len())).map_err(|_| CsvWriteErr::Capacity)?;
+        output.clear();
+        Ok(())
+    }
+    return result?
+
+def!rs append_scalar(output Str!mut, point Int):
+    rs(output!mut, point) { output.push(char::from_u32(point as u32).expect("CSV scalar invariant")); }
+
+def!rs append_row(output Str!mut, fields Slice[Str], row Int, options CsvWriteOptions) -> Result[None, CsvWriteErr]:
+    delimiter := csv_scalar_value(options.dialect.delimiter)
+    quote := csv_scalar_value(options.dialect.quote)
+    for index in 0..len(fields):
+        if index in 0..len(fields):
+            if index > 0:
+                append_scalar(output!mut, delimiter)
+            field := fields[index]!read
+            plan := field_plan(field, len(fields) == 1, row, index, options)?
+            if plan.quoted:
+                append_scalar(output!mut, quote)
+                size := csv_byte_length(field)
+                offset := 0
+                while offset < size:
+                    stop := find_point(field, offset, quote)
+                    rs(output!mut, field, offset, stop) { output.push_str(&field[offset as usize..stop as usize]); }
+                    if stop < size:
+                        append_scalar(output!mut, quote)
+                        append_scalar(output!mut, quote)
+                        stop += csv_width(quote)
+                    offset = stop
+                append_scalar(output!mut, quote)
+            else:
+                rs(output!mut, field) { output.push_str(field); }
+    match options.line_ending:
+        Lf:
+            append_scalar(output!mut, 10)
+        CrLf:
+            append_scalar(output!mut, 13)
+            append_scalar(output!mut, 10)
+    return None
+
+def render_row(output Str!mut, fields Slice[Str], options CsvWriteOptions, row Int, written Int) -> Result[Int, CsvWriteErr]:
+    _ := writer_validate(options)?
+    if row < 0 or written < 0:
+        return Err(CsvWriteErr.InvalidLimits)
+    if row >= options.limits.records:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.Records, row, 0, options.limits.records))
+    total := row_size(fields, row, options)?
+    if total > options.limits.total_bytes - written:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.TotalBytes, row, 0, options.limits.total_bytes))
+    reset_csv(output!mut, total)?
+    append_row(output!mut, fields, row, options)?
+    return total
+
+def write_into(output Str!mut, fields Slice[Str], options CsvWriteOptions) -> Result[Int, CsvWriteErr]:
+    return render_row(output!mut, fields, options, 0, 0)?
+
+def write_record(fields Slice[Str], options CsvWriteOptions) -> Result[Str, CsvWriteErr]:
+    output := ""
+    _ := write_into(output!mut, fields, options)?
+    return output
+
+def write_all(rows Slice[List[Str]], options CsvWriteOptions) -> Result[Str, CsvWriteErr]:
+    _ := writer_validate(options)?
+    if len(rows) > options.limits.records:
+        return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.Records, options.limits.records, 0, options.limits.records))
+    total := 0
+    for index in 0..len(rows):
+        if index in 0..len(rows):
+            row := rows[index]!read
+            size := row_size(row, index, options)?
+            if size > options.limits.total_bytes - total:
+                return Err(CsvWriteErr.LimitExceeded(CsvLimitKind.TotalBytes, index, 0, options.limits.total_bytes))
+            total += size
+    output := ""
+    reset_csv(output!mut, total)?
+    for index in 0..len(rows):
+        if index in 0..len(rows):
+            row := rows[index]!read
+            append_row(output!mut, row, index, options)?
+    return output

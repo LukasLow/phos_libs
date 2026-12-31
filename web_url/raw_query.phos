@@ -1,0 +1,138 @@
+from .uri_types import UriErr
+from .path_segment import byte_length
+from .uri_parse import UriPart, uri_at, validate_component
+from .uri_build import append_uri_text, finish_uri
+
+# Raw query fields, not application/x-www-form-urlencoded values.
+type QueryPair all:
+    name Str
+    value Str?
+
+def query_byte_limit(max_bytes Int) -> Int:
+    if max_bytes > 1048576:
+        return 1048576
+    return max_bytes
+
+# Inputs already validated and bounded. Only these narrow native operations
+# reserve and copy owned text and list storage; field rules remain in Phos.
+def!rs query_span(input Str, begin Int, end Int) -> Result[Str, UriErr]:
+    result := rs(input, begin, end) -> Result[Str, UriErr] {
+        let start = usize::try_from(begin).map_err(|_| UriErr::InvalidCharacter(begin))?;
+        let finish = usize::try_from(end).map_err(|_| UriErr::InvalidCharacter(begin))?;
+        let text = input.get(start..finish).ok_or(UriErr::InvalidCharacter(begin))?;
+        let mut owned = String::new();
+        owned.try_reserve_exact(text.len()).map_err(|_| UriErr::Capacity)?;
+        owned.push_str(text);
+        Ok(owned)
+    }
+    return result?
+
+def!rs reserve_pairs(count Int) -> Result[List[QueryPair], UriErr]:
+    result := rs(count) -> Result[List[QueryPair], UriErr] {
+        let size = usize::try_from(count).map_err(|_| UriErr::Capacity)?;
+        let mut pairs = Vec::new();
+        pairs.try_reserve_exact(size).map_err(|_| UriErr::Capacity)?;
+        Ok(pairs)
+    }
+    return result?
+
+def!rs reserve_query_bytes(count Int) -> Result[List[U8], UriErr]:
+    result := rs(count) -> Result[List[U8], UriErr] {
+        let size = usize::try_from(count).map_err(|_| UriErr::Capacity)?;
+        let mut output = Vec::new();
+        output.try_reserve_exact(size).map_err(|_| UriErr::Capacity)?;
+        Ok(output)
+    }
+    return result?
+
+def query_pair(input Str, begin Int, end Int, equal Int) -> Result[QueryPair, UriErr]:
+    if equal >= 0:
+        name := query_span(input, begin, equal)?
+        value := query_span(input, equal + 1, end)?
+        return QueryPair(name!take, Some(value!take))
+    name := query_span(input, begin, end)?
+    return QueryPair(name!take, None)
+
+def query_split(query Str, max_bytes Int, max_pairs Int) -> Result[List[QueryPair], UriErr]:
+    size := byte_length(query)
+    if max_bytes < 0 or max_pairs < 0 or size > query_byte_limit(max_bytes):
+        return Err(UriErr.Capacity)
+    _valid := validate_component(query, 0, size, UriPart.QueryFragment)?
+    if size == 0:
+        return []
+    count := 1
+    for offset in 0..size:
+        if uri_at(query, offset) == 38:
+            count += 1
+    if count > max_pairs:
+        return Err(UriErr.Capacity)
+    pairs := reserve_pairs(count)?
+    begin := 0
+    equal := -1
+    for offset in 0..size:
+        item := uri_at(query, offset)
+        if item == 38:
+            pair := query_pair(query, begin, offset, equal)?
+            pairs.append(pair!take)
+            begin = offset + 1
+            equal = -1
+        elseif item == 61 and equal < 0:
+            equal = offset
+    pair := query_pair(query, begin, size, equal)?
+    pairs.append(pair!take)
+    return pairs!take
+
+# A raw field has the ordinary query alphabet, minus pair delimiters.
+def query_field(value Str, name Bool) -> Result[Bool, UriErr]:
+    size := byte_length(value)
+    _valid := validate_component(value, 0, size, UriPart.QueryFragment)?
+    for offset in 0..size:
+        item := uri_at(value, offset)
+        if item == 38 or (name and item == 61):
+            return Err(UriErr.InvalidStructure)
+    return true
+
+def query_add(used Int, amount Int, limit Int) -> Result[Int, UriErr]:
+    if amount > limit - used:
+        return Err(UriErr.Capacity)
+    return used + amount
+
+def query_join(pairs Slice[QueryPair], max_bytes Int, max_pairs Int) -> Result[Str, UriErr]:
+    limit := query_byte_limit(max_bytes)
+    count := len(pairs)
+    if max_bytes < 0 or max_pairs < 0 or count > max_pairs or count > limit + 1:
+        return Err(UriErr.Capacity)
+    # The canonical empty query is an empty list. A single empty field
+    # without '=' would render identically and cannot round-trip distinctly.
+    if count == 1 and 0 in 0..len(pairs):
+        if pairs[0].name == "" and pairs[0].value == None:
+            return Err(UriErr.InvalidStructure)
+    size := 0
+    index := 0
+    for pair in pairs:
+        if index > 0:
+            size = query_add(size, 1, limit)?
+        size = query_add(size, byte_length(pair.name), limit)?
+        _valid_name := query_field(pair.name, true)?
+        match pair.value:
+            Some(value):
+                size = query_add(size, 1, limit)?
+                size = query_add(size, byte_length(value), limit)?
+                _valid_value := query_field(value, false)?
+            None:
+                _absent := true
+        index += 1
+    output := reserve_query_bytes(size)?
+    index = 0
+    for pair in pairs:
+        if index > 0:
+            _separator := append_uri_text(output!mut, "&")?
+        _name := append_uri_text(output!mut, pair.name)?
+        match pair.value:
+            Some(value):
+                _equal := append_uri_text(output!mut, "=")?
+                _value := append_uri_text(output!mut, value)?
+            None:
+                _absent := true
+        index += 1
+    return finish_uri(output!take)?

@@ -1,0 +1,103 @@
+from .reader_types import CsvReadErr, CsvPosition, csv_reader
+from .reader_input import csv_settings
+from .scan import CsvReadOptions
+from .row import CsvRow, csv_buffer, take_fields
+from .reader import next_into
+from .header import CsvHeader, CsvHeaderErr, header_from_record
+
+type CsvColumn one:
+    Text
+    Integer
+    Number
+    Boolean
+
+type CsvValue one:
+    Text(value Str)
+    Integer(value Int)
+    Number(value Float)
+    Boolean(value Bool)
+
+type CsvTable all:
+    header CsvHeader
+    rows List[List[CsvValue]]
+
+type CsvTableErr one:
+    from CsvReadErr
+    from CsvHeaderErr
+    SchemaWidth(expected Int, actual Int)
+    Conversion(kind CsvColumn, position CsvPosition)
+    InvalidRow
+
+# Use the runtime's checked decimal and correctly rounded float parsers.
+# No trimming, inference, locale conversion or implicit nulls.
+def!rs convert_field(text Str, kind CsvColumn, position CsvPosition) -> Result[CsvValue, CsvTableErr]:
+    match kind:
+        Text:
+            return CsvValue.Text(text!copy)
+        Boolean:
+            flag := rs(text) -> Bool? { text.parse::<bool>().ok() }
+            match flag:
+                Some(enabled):
+                    return CsvValue.Boolean(enabled)
+                None:
+                    return Err(CsvTableErr.Conversion(kind!copy, position!copy))
+        Integer:
+            parsed := rs(text) -> Int? { text.parse::<i64>().ok() }
+            match parsed:
+                Some(integer):
+                    return CsvValue.Integer(integer)
+                None:
+                    return Err(CsvTableErr.Conversion(kind!copy, position!copy))
+        Number:
+            number := rs(text) -> Float? { text.parse::<f64>().ok() }
+            match number:
+                Some(value):
+                    if value - value == 0.0:
+                        return CsvValue.Number(value)
+                None:
+                    return Err(CsvTableErr.Conversion(kind!copy, position!copy))
+    return Err(CsvTableErr.Conversion(kind!copy, position!copy))
+
+def convert_row(row CsvRow, schema Slice[CsvColumn]) -> Result[List[CsvValue], CsvTableErr]:
+    if len(row.fields) != len(row.starts):
+        return Err(CsvTableErr.InvalidRow)
+    if len(schema) != 0 and len(schema) != len(row.fields):
+        return Err(CsvTableErr.SchemaWidth(len(schema), len(row.fields)))
+    values List[CsvValue] := []
+    for index in 0..len(row.fields):
+        if index in 0..len(row.fields):
+            field := row.fields[index]!read
+            if index in 0..len(schema):
+                kind := schema[index]!read
+                if index in 0..len(row.starts):
+                    position := row.starts[index]!read
+                    cell := convert_field(field, kind, position)?
+                    values.append(cell!take)
+            else:
+                values.append(CsvValue.Text(field!copy))
+    return values
+
+def read_delimited(source Str, options CsvReadOptions, has_header Bool, schema Slice[CsvColumn]) -> Result[CsvTable, CsvTableErr]:
+    _ := csv_settings(options.dialect, options.limits, options.expected_columns, options.comment)?
+    settings := options!copy
+    if len(schema) > 0:
+        if options.expected_columns > 0 and options.expected_columns != len(schema):
+            return Err(CsvTableErr.SchemaWidth(options.expected_columns, len(schema)))
+        settings.expected_columns = len(schema)
+    cursor := csv_reader()
+    buffer := csv_buffer()
+    header := CsvHeader([])
+    if has_header:
+        present := next_into(source, cursor!mut, settings, buffer!mut)?
+        if not present:
+            return Err(CsvHeaderErr.MissingHeader)
+        header = header_from_record(take_fields(buffer!mut))?
+        settings.expected_columns = len(header.names)
+    rows List[List[CsvValue]] := []
+    while true:
+        found := next_into(source, cursor!mut, settings, buffer!mut)?
+        if not found:
+            break
+        values := convert_row(buffer.row, schema)?
+        rows.append(values!take)
+    return CsvTable(header!take, rows!take)

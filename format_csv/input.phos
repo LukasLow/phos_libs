@@ -1,0 +1,130 @@
+from "io_stream" import IoErr, ReadOutcome
+from .reader_types import CsvReader, CsvPosition, CsvReadErr, CsvLimitKind, csv_reader
+from .reader_input import csv_read_position, csv_settings, csv_width
+from .row import CsvBuffer
+from .scan import CsvReadOptions, scan_begin, scan_step, scan_end, scan_runs
+
+type CsvInput all:
+    cursor CsvReader
+    data List[U8]
+    offset Int
+    end Int
+    eof Bool
+    stopped Bool
+
+def!rs csv_input() -> CsvInput:
+    data := rs() -> List[U8] { vec![0; 4096] }
+    return CsvInput(csv_reader(), data!take, 0, 0, false, false)
+
+type CsvInputErr one:
+    from CsvReadErr
+    InvalidUtf8(position CsvPosition)
+    IncompleteUtf8(position CsvPosition)
+    Io(cause IoErr, position CsvPosition)
+    NoProgress(position CsvPosition)
+    InvalidCount(position CsvPosition)
+    Stopped
+
+# Decode at most one scalar. -1 needs more input, -2 is a malformed prefix.
+def!rs input_scalar(data Slice[U8]) -> Int:
+    return rs(data) -> Int {
+        let n = match data.first() {
+            None => return -1,
+            Some(0..=127) => return i64::from(data[0]),
+            Some(194..=223) => 2,
+            Some(224..=239) => 3,
+            Some(240..=244) => 4,
+            _ => return -2,
+        };
+        if data.len() == 1 { return -1; }
+        match std::str::from_utf8(&data[..n.min(data.len())]) {
+            Ok(text) => text.chars().next().unwrap() as i64,
+            Err(error) if error.error_len().is_none() => -1,
+            Err(_) => -2,
+        }
+    }
+
+# Keep up to three bytes of an unfinished scalar across short reads.
+def!rs compact_input(state CsvInput!mut):
+    if state.offset > 0 and state.end > state.offset:
+        rs(state!mut) { state.data.copy_within(state.offset as usize..state.end as usize, 0); }
+    state.end -= state.offset
+    state.offset = 0
+
+def read_stream[Reader](source Reader!mut, state CsvInput!mut, options CsvReadOptions, buffer CsvBuffer!mut) -> Result[Bool, CsvInputErr]:
+    if state.stopped:
+        return Err(CsvInputErr.Stopped)
+    _ := csv_settings(options.dialect, options.limits, options.expected_columns, options.comment)?
+    if state.cursor.byte_offset < 0 or state.cursor.scalar_offset < 0 or state.cursor.scalar_offset > state.cursor.byte_offset or state.cursor.column < 1 or state.cursor.line < 1 or state.cursor.records < 0:
+        return Err(CsvReadErr.InvalidPosition(csv_read_position(state.cursor, 0)))
+    if state.offset < 0 or state.end < state.offset or state.end > len(state.data) or len(state.data) < 4:
+        return Err(CsvInputErr.InvalidCount(csv_read_position(state.cursor, 0)))
+    # An external reader cannot roll back. Only a complete record or EOF
+    # makes this input usable again. The last published row remains valid.
+    state.stopped = true
+    scan := scan_begin(state.cursor)
+    ascii := options.dialect.delimiter < 128 and options.dialect.quote < 128
+    # Tiny reads can spend more time on run setup than on decoding.
+    # Two maximum-width scalars leave room for a useful prefix.
+    min_run := 8
+    batch := ascii and state.end - state.offset >= min_run
+    while true:
+        if batch and not scan.cr and not scan.comment and (options.comment == 0 or scan.cursor.byte_offset != scan.begin):
+            before := scan.cursor.byte_offset
+            complete := scan_runs(scan!mut, buffer.pending!mut, state.data[state.offset..state.end], options)
+            state.offset += scan.cursor.byte_offset - before
+            if complete:
+                break
+            # A split quote pair can resume batching after scan_step.
+            # Otherwise replay a malformed span only once, until refill.
+            batch = scan.closed
+        point := -1
+        if state.offset != state.end:
+            point = input_scalar(state.data[state.offset..state.end])
+        remaining := options.limits.total_bytes - scan.cursor.byte_offset
+        required := state.end - state.offset
+        if point >= 0:
+            required = csv_width(point)
+        elseif point == -2:
+            required = 1
+        if required > remaining:
+            return Err(CsvReadErr.LimitExceeded(CsvLimitKind.TotalBytes, csv_read_position(scan.cursor, scan.field), options.limits.total_bytes))
+        if point == -2:
+            return Err(CsvInputErr.InvalidUtf8(csv_read_position(scan.cursor, scan.field)))
+        if point == -1:
+            if state.eof:
+                if state.offset != state.end:
+                    return Err(CsvInputErr.IncompleteUtf8(csv_read_position(scan.cursor, scan.field)))
+                break
+            compact_input(state!mut)
+            capacity := len(state.data)
+            # At the total limit one extra byte distinguishes EOF from excess.
+            if remaining < capacity:
+                capacity = remaining + 1
+            space Slice[U8] := state.data[state.end..capacity]!mut
+            result Result[ReadOutcome, IoErr] := source.read(space!mut)
+            match result!take:
+                Err(cause):
+                    return Err(CsvInputErr.Io(cause!take, csv_read_position(scan.cursor, scan.field)))
+                Ok(outcome):
+                    match outcome:
+                        ReadOutcome.Eof:
+                            state.eof = true
+                            if state.end == 0:
+                                break
+                        ReadOutcome.Data(count):
+                            if count == 0:
+                                return Err(CsvInputErr.NoProgress(csv_read_position(scan.cursor, scan.field)))
+                            if count < 0 or count > capacity - state.end:
+                                return Err(CsvInputErr.InvalidCount(csv_read_position(scan.cursor, scan.field)))
+                            state.end += count
+                            batch = ascii and count >= min_run
+        else:
+            complete := scan_step(scan!mut, buffer.pending!mut, point, options)?
+            state.offset += required
+            if complete:
+                break
+    found := scan_end(scan!mut, buffer!mut, options.expected_columns)?
+    state.cursor = scan.cursor!copy
+    state.stopped = false
+    return found

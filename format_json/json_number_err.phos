@@ -1,0 +1,7 @@
+type JsonNumberErr one:
+    InvalidLimit
+    LimitExceeded(limit Int)
+    InvalidNumber(byte_offset Int)
+    TrailingInput(byte_offset Int)
+    NotInteger
+    OutOfRange

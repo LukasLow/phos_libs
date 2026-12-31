@@ -1,5 +1,0 @@
-[package]
-name = "os"
-
-[deps]
-core = { path = "../core" }

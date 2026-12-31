@@ -1,0 +1,32 @@
+from .types import HeaderBlock, HeaderField
+
+type Headers all:
+    fields List[HeaderField]
+
+def headers() -> Headers:
+    return Headers([])
+
+# Move the parsed ordered fields; consumed remains available before taking block.
+def headers_from_block(block HeaderBlock!take) -> Headers:
+    return Headers(block.fields!take)
+
+type HeaderLimits all:
+    total_bytes Int
+    line_bytes Int
+    fields Int
+    name_bytes Int
+    value_bytes Int
+
+type HeaderLimitKind one:
+    TotalBytes
+    LineBytes
+    Fields
+    NameBytes
+    ValueBytes
+
+type HeaderCollectionErr one:
+    InvalidName(field Int, offset Int)
+    InvalidValue(field Int, offset Int)
+    InvalidLimits
+    LimitExceeded(kind HeaderLimitKind, field Int, limit Int)
+    AllocationFailed(size Int)

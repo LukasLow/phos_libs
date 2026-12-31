@@ -1,0 +1,41 @@
+from .reader_types import CsvReader, CsvDialect, CsvLimits, CsvReadErr, CsvReadOutcome, csv_reader
+from .reader_input import csv_validate, csv_byte_length, csv_scalar
+from .row import CsvBuffer, csv_buffer, take_fields
+from .scan import CsvReadOptions, scan_begin, scan_step, scan_end
+
+def next_into(source Str, state CsvReader!mut, options CsvReadOptions, buffer CsvBuffer!mut) -> Result[Bool, CsvReadErr]:
+    _ := csv_validate(source, state, options.dialect, options.limits, options.expected_columns, options.comment)?
+    scan := scan_begin(state)
+    byte_count := csv_byte_length(source)
+    while scan.cursor.byte_offset < byte_count:
+        point := csv_scalar(source, scan.cursor.byte_offset)
+        complete := scan_step(scan!mut, buffer.pending!mut, point, options)?
+        if complete:
+            break
+    found := scan_end(scan!mut, buffer!mut, options.expected_columns)?
+    state.byte_offset = scan.cursor.byte_offset
+    state.scalar_offset = scan.cursor.scalar_offset
+    state.line = scan.cursor.line
+    state.column = scan.cursor.column
+    state.records = scan.cursor.records
+    return found
+
+def next_record(source Str, state CsvReader!mut, dialect CsvDialect, limits CsvLimits, expected_columns Int) -> Result[CsvReadOutcome, CsvReadErr]:
+    options := CsvReadOptions(dialect!copy, limits!copy, expected_columns, 0)
+    buffer := csv_buffer()
+    found := next_into(source, state!mut, options, buffer!mut)?
+    if not found:
+        return CsvReadOutcome.EndOfInput
+    return CsvReadOutcome.Record(take_fields(buffer!mut))
+
+def read_all(source Str, dialect CsvDialect, limits CsvLimits, expected_columns Int) -> Result[List[List[Str]], CsvReadErr]:
+    state := csv_reader()
+    options := CsvReadOptions(dialect!copy, limits!copy, expected_columns, 0)
+    buffer := csv_buffer()
+    rows List[List[Str]] := []
+    while true:
+        found := next_into(source, state!mut, options, buffer!mut)?
+        if not found:
+            return rows
+        rows.append(take_fields(buffer!mut))
+    return rows

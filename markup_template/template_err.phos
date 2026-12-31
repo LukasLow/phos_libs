@@ -1,0 +1,7 @@
+# Alle Positionen sind Unicode-Skalarindizes ab null in der Vorlage.
+type TemplateErr one:
+    MissingName(offset Int)
+    InvalidName(offset Int)
+    UnclosedPlaceholder(offset Int)
+    UnexpectedClose(offset Int)
+    UnknownName(name Str, offset Int)

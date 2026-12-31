@@ -1,0 +1,5 @@
+[package]
+name = "algo_sort"
+
+[deps]
+data_list = { path = "../data_list" }

@@ -1,6 +1,0 @@
-[package]
-name = "context"
-
-[deps]
-deadline = { path = "../deadline" }
-time = { path = "../time" }

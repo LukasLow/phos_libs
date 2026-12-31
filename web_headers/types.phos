@@ -1,0 +1,16 @@
+# Wire field names preserve spelling; values preserve bytes except surrounding OWS.
+type HeaderField all:
+    name List[U8]
+    value List[U8]
+
+type HeaderBlock all:
+    fields List[HeaderField]
+    consumed Int
+
+type HeaderErr one:
+    InvalidLimit
+    LimitExceeded
+    Incomplete
+    InvalidName(offset Int)
+    InvalidValue(offset Int)
+    InvalidLineEnding(offset Int)

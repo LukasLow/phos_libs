@@ -1,0 +1,444 @@
+from .compression_err import CompressionErr
+from .deflate_err import DeflateErr
+from .raw_deflate_err import RawDeflateErr
+from .deflate_output import reverse_code
+
+# Cursor holds offsets only; the caller lends the input slice without copying.
+type DeflateBits all:
+    offset Int
+    bit Int
+    work Int
+    input_limit Int
+
+# Whole-byte consumption includes ignored padding in the final byte.
+type DeflatePrefix all:
+    output List[U8]
+    consumed Int
+
+def spend_work(state DeflateBits!mut, amount Int) -> Result[None, DeflateErr]:
+    if amount > state.work:
+        return Err(DeflateErr.WorkLimitExceeded)
+    state.work -= amount
+    return None
+
+# Huffman traversal asks for exactly one bit. Keep this path free of
+# the general little-endian accumulator, including at the final byte.
+def!rs read_bit(data Slice[U8], state DeflateBits!mut) -> Result[Int, DeflateErr]:
+    if state.offset >= len(data):
+        return Err(DeflateErr.CompressionErr(CompressionErr.Truncated))
+    if state.offset >= state.input_limit:
+        return Err(DeflateErr.InputLimitExceeded)
+    spend_work(state!mut, 1)?
+    if not (state.offset in 0..len(data)):
+        return Err(DeflateErr.CompressionErr(CompressionErr.Truncated))
+    item := data[state.offset]
+    shift := state.bit
+    state.bit += 1
+    if state.bit == 8:
+        state.bit = 0
+        state.offset += 1
+    return rs(item, shift) -> Int { i64::from((item >> shift) & 1) }
+
+def!rs read_bits(data Slice[U8], state DeflateBits!mut, width Int) -> Result[Int, DeflateErr]:
+    value := 0
+    used := 0
+    while used < width:
+        if not (state.offset in 0..len(data)):
+            return Err(DeflateErr.CompressionErr(CompressionErr.Truncated))
+        if state.offset >= state.input_limit:
+            return Err(DeflateErr.InputLimitExceeded)
+        shift := state.bit
+        count := width - used
+        if count > 8 - shift:
+            count = 8 - shift
+        # Exhaust the same work budget as individual bit reads on failure.
+        if count > state.work:
+            state.work = 0
+            return Err(DeflateErr.WorkLimitExceeded)
+        state.work -= count
+        item := data[state.offset]
+        part := rs(item, shift, count, used) -> Int { ((i64::from(item >> shift)) & ((1 << count) - 1)) << used }
+        value = value | part
+        used += count
+        state.bit += count
+        if state.bit == 8:
+            state.bit = 0
+            state.offset += 1
+    return value
+
+def align_bits(data Slice[U8], state DeflateBits!mut) -> Result[None, DeflateErr]:
+    if state.bit != 0:
+        width := 8 - state.bit
+        _padding := read_bits(data, state!mut, width)?
+    return None
+
+# Huffman codes appear most significant bit first, though data/extra bits
+# in DEFLATE are read least significant bit first.
+def fixed_symbol(data Slice[U8], state DeflateBits!mut) -> Result[Int, DeflateErr]:
+    # All fixed codes share a seven-bit minimum. Never fetch the next
+    # bit until the current prefix actually requires it.
+    prefix := read_bits(data, state!mut, 7)?
+    code := reverse_code(prefix, 7)
+    if code < 24:
+        return 256 + code
+    eighth := read_bit(data, state!mut)?
+    code = code * 2 + eighth
+    if code in 48..192:
+        return code - 48
+    if code in 192..200:
+        return 280 + code - 192
+    ninth := read_bit(data, state!mut)?
+    code = code * 2 + ninth
+    if code in 400..512:
+        return 144 + code - 400
+    return Err(DeflateErr.InvalidSymbol)
+
+def match_length(data Slice[U8], state DeflateBits!mut, symbol Int) -> Result[Int, DeflateErr]:
+    if symbol in 257..265:
+        return symbol - 254
+    if symbol in 265..285:
+        extra := (symbol - 265) // 4 + 1
+        base := (4 + (symbol - 265) % 4) * (1 << extra) + 3
+        value := read_bits(data, state!mut, extra)?
+        # Go and zlib accept code 284 + extra 31 as a 258-byte alias.
+        return base + value
+    if symbol == 285:
+        return 258
+    return Err(DeflateErr.InvalidSymbol)
+
+def match_distance(data Slice[U8], state DeflateBits!mut) -> Result[Int, DeflateErr]:
+    prefix := read_bits(data, state!mut, 5)?
+    code := reverse_code(prefix, 5)
+    return distance_value(data, state!mut, code)?
+
+def distance_value(data Slice[U8], state DeflateBits!mut, code Int) -> Result[Int, DeflateErr]:
+    if code < 4:
+        return code + 1
+    if code >= 30:
+        return Err(DeflateErr.InvalidDistance)
+    extra := code // 2 - 1
+    base := (2 + code % 2) * (1 << extra) + 1
+    value := read_bits(data, state!mut, extra)?
+    return base + value
+
+# Canonical tables store only sorted symbols and counts, not a 2^15 table.
+type Huffman all:
+    ends List[Int]
+    symbols List[Int]
+    maximum Int
+
+type DynamicTrees all:
+    literals Huffman
+    distances Huffman
+
+# The largest scratch table combines at most 286 literal/length and
+# 32 distance widths. Reserve storage only, never mark entries as valid.
+def!rs table_space(size Int) -> List[Int]:
+    return rs(size) -> List[Int] { Vec::with_capacity(size as usize) }
+
+# RFC 1951 canonical tree. Empty distance alphabet is permitted for a
+# literal-only block; incomplete non-empty trees are valid only when exactly
+# one symbol uses one bit in the literal/length or distance alphabet.
+def build_tree(lengths Slice[Int], state DeflateBits!mut, max_bits Int, allow_single Bool, allow_empty Bool) -> Result[Huffman, RawDeflateErr]:
+    spend_work(state!mut, max_bits + 1)?
+    counts := table_space(max_bits + 1)
+    for _index in 0..max_bits + 1:
+        counts.append(0)
+    maximum Int := 0
+    used Int := 0
+    spend_work(state!mut, len(lengths))?
+    for index in 0..len(lengths):
+        width := lengths[index]
+        if width < 0 or width > max_bits:
+            return Err(RawDeflateErr.InvalidTree)
+        if width > 0:
+            used += 1
+            if width > maximum:
+                maximum = width
+            if width in 0..len(counts):
+                counts[width] += 1
+            else:
+                return Err(RawDeflateErr.InvalidTree)
+    if used == 0:
+        if not allow_empty:
+            return Err(RawDeflateErr.InvalidTree)
+        return Huffman(counts!take, [], 0)
+    remaining Int := 1
+    spend_work(state!mut, max_bits)?
+    for width in 1..len(counts):
+        remaining = remaining * 2 - counts[width]
+        if remaining < 0:
+            return Err(RawDeflateErr.InvalidTree)
+    if remaining != 0 and not (allow_single and used == 1 and maximum == 1):
+        return Err(RawDeflateErr.InvalidTree)
+    # Canonical ordering by width, then alphabet order. Turn counts
+    # into starts in place; one stable pass then advances them to ends.
+    # This avoids both rescanning the alphabet and allocating offsets.
+    spend_work(state!mut, max_bits)?
+    offset Int := 0
+    for width in 1..len(counts):
+        count := counts[width]
+        counts[width] = offset
+        offset += count
+    spend_work(state!mut, used)?
+    symbols := table_space(used)
+    for _index in 0..used:
+        symbols.append(0)
+    spend_work(state!mut, len(lengths))?
+    for index in 0..len(lengths):
+        width := lengths[index]
+        if width > 0:
+            if width in 0..len(counts):
+                position := counts[width]
+                if position in 0..len(symbols):
+                    symbols[position] = index
+                    counts[width] += 1
+                else:
+                    return Err(RawDeflateErr.InvalidTree)
+            else:
+                return Err(RawDeflateErr.InvalidTree)
+    return Huffman(counts!take, symbols!take, maximum)
+
+def tree_symbol(tree Huffman, data Slice[U8], state DeflateBits!mut) -> Result[Int, RawDeflateErr]:
+    if tree.maximum == 0:
+        return Err(RawDeflateErr.InvalidTree)
+    if len(tree.ends) < 2:
+        return Err(RawDeflateErr.InvalidTree)
+    # A one-bit code in canonical order starts at zero. In a skewed
+    # block most lengths and distances finish at this first bit.
+    code := read_bit(data, state!mut)?
+    offset := tree.ends[1]
+    if code < offset:
+        if code in 0..len(tree.symbols):
+            return tree.symbols[code]
+        return Err(RawDeflateErr.InvalidTree)
+    first := offset * 2
+    for width in 2..tree.maximum + 1:
+        next := read_bit(data, state!mut)?
+        code = code * 2 + next
+        if width in 0..len(tree.ends):
+            count := tree.ends[width] - offset
+            if code >= first and code - first < count:
+                index := offset + code - first
+                if index in 0..len(tree.symbols):
+                    return tree.symbols[index]
+                return Err(RawDeflateErr.InvalidTree)
+            offset += count
+            first = (first + count) * 2
+        else:
+            return Err(RawDeflateErr.InvalidTree)
+    return Err(RawDeflateErr.InvalidTree)
+
+def read_dynamic_trees(data Slice[U8], state DeflateBits!mut) -> Result[DynamicTrees, RawDeflateErr]:
+    hlit := read_bits(data, state!mut, 5)?
+    hdist := read_bits(data, state!mut, 5)?
+    hclen := read_bits(data, state!mut, 4)?
+    literal_count := hlit + 257
+    distance_count := hdist + 1
+    if literal_count > 286:
+        return Err(RawDeflateErr.InvalidTree)
+    total := literal_count + distance_count
+    # Charge fixed construction work before allocating these 19 slots.
+    spend_work(state!mut, 38)?
+    order List[Int] := [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]
+    code_lengths := table_space(19)
+    for _index in 0..19:
+        code_lengths.append(0)
+    for index in 0..hclen + 4:
+        width := read_bits(data, state!mut, 3)?
+        if index in 0..len(order):
+            symbol := order[index]
+            if symbol in 0..len(code_lengths):
+                code_lengths[symbol] = width
+            else:
+                return Err(RawDeflateErr.InvalidTree)
+        else:
+            return Err(RawDeflateErr.InvalidTree)
+    codes := build_tree(code_lengths, state!mut, 7, false, false)?
+    lengths := table_space(total)
+    previous Int := 0
+    while len(lengths) < total:
+        symbol := tree_symbol(codes, data, state!mut)?
+        if symbol <= 15:
+            spend_work(state!mut, 1)?
+            lengths.append(symbol)
+            previous = symbol
+        else:
+            repeat Int := 0
+            value Int := 0
+            if symbol == 16:
+                if len(lengths) == 0:
+                    return Err(RawDeflateErr.InvalidTree)
+                extra := read_bits(data, state!mut, 2)?
+                repeat = extra + 3
+                value = previous
+            else:
+                if symbol == 17:
+                    extra := read_bits(data, state!mut, 3)?
+                    repeat = extra + 3
+                else:
+                    if symbol != 18:
+                        return Err(RawDeflateErr.InvalidTree)
+                    extra := read_bits(data, state!mut, 7)?
+                    repeat = extra + 11
+            if repeat > total - len(lengths):
+                return Err(RawDeflateErr.InvalidTree)
+            spend_work(state!mut, repeat)?
+            for _index in 0..repeat:
+                lengths.append(value)
+            previous = value
+    # EOB must occur in every literal/length alphabet.
+    eob := 256
+    if eob in 0..len(lengths):
+        if lengths[eob] == 0:
+            return Err(RawDeflateErr.InvalidTree)
+    else:
+        return Err(RawDeflateErr.InvalidTree)
+    literals := build_tree(lengths[0..literal_count], state!mut, 15, true, false)?
+    distances := build_tree(lengths[literal_count..total], state!mut, 15, true, true)?
+    return DynamicTrees(literals!take, distances!take)
+
+def!rs append_literal(output List[U8]!mut, state DeflateBits!mut, symbol Int, limit Int) -> Result[None, DeflateErr]:
+    if len(output) >= limit:
+        return Err(DeflateErr.CompressionErr(CompressionErr.OutputLimitExceeded))
+    spend_work(state!mut, 1)?
+    item := rs(symbol) -> U8 { symbol as u8 }
+    output.append(item)
+    return None
+
+# Phos slices do not yet expose bulk copies. The callers select and
+# budget each contiguous run. Only the buffer operations cross into std.
+def!rs append_run(output List[U8]!mut, source Slice[U8]):
+    rs(output, source) { output.extend_from_slice(source) }
+
+def!rs copy_run(target Slice[U8]!mut, source Slice[U8]):
+    rs(target, source) { target.copy_from_slice(source) }
+
+def!rs append_history(output List[U8]!mut, begin Int, end Int):
+    rs(output, begin, end) { output.extend_from_within(begin as usize..end as usize) }
+
+def append_match(output List[U8]!mut, state DeflateBits!mut, count Int, distance Int, limit Int) -> Result[None, DeflateErr]:
+    if distance > len(output) or distance > 32768:
+        return Err(DeflateErr.InvalidDistance)
+    if count > limit - len(output):
+        return Err(DeflateErr.CompressionErr(CompressionErr.OutputLimitExceeded))
+    spend_work(state!mut, count)?
+    # The source stays fixed as the available period doubles on overlap.
+    position := len(output) - distance
+    remaining := count
+    while remaining > 0:
+        run := len(output) - position
+        if run > remaining:
+            run = remaining
+        append_history(output!mut, position, position + run)
+        remaining -= run
+    return None
+
+def decode_stored_block(data Slice[U8], output List[U8]!mut, state DeflateBits!mut, limit Int) -> Result[None, DeflateErr]:
+    align_bits(data, state!mut)?
+    count := read_bits(data, state!mut, 16)?
+    complement := read_bits(data, state!mut, 16)?
+    if count + complement != 65535:
+        return Err(DeflateErr.CompressionErr(CompressionErr.InvalidLengthComplement))
+    if count > len(data) - state.offset:
+        return Err(DeflateErr.CompressionErr(CompressionErr.Truncated))
+    if count > state.input_limit - state.offset:
+        return Err(DeflateErr.InputLimitExceeded)
+    if count > limit - len(output):
+        return Err(DeflateErr.CompressionErr(CompressionErr.OutputLimitExceeded))
+    # Aligned payload. Preserve the eight input bits plus one output
+    # unit per byte, checking the complete run before growing the list.
+    spend_work(state!mut, count * 9)?
+    append_run(output!mut, data[state.offset..state.offset + count])
+    state.offset += count
+    return None
+
+def decode_fixed_block(data Slice[U8], output List[U8]!mut, state DeflateBits!mut, limit Int) -> Result[None, DeflateErr]:
+    while true:
+        symbol := fixed_symbol(data, state!mut)?
+        if symbol == 256:
+            return None
+        if symbol < 256:
+            append_literal(output!mut, state!mut, symbol, limit)?
+        else:
+            count := match_length(data, state!mut, symbol)?
+            distance := match_distance(data, state!mut)?
+            append_match(output!mut, state!mut, count, distance, limit)?
+    return None
+
+def decode_dynamic_block(data Slice[U8], output List[U8]!mut, state DeflateBits!mut, limit Int) -> Result[None, RawDeflateErr]:
+    trees := read_dynamic_trees(data, state!mut)?
+    while true:
+        symbol := tree_symbol(trees.literals, data, state!mut)?
+        if symbol == 256:
+            return None
+        if symbol < 256:
+            append_literal(output!mut, state!mut, symbol, limit)?
+        else:
+            count := match_length(data, state!mut, symbol)?
+            if trees.distances.maximum == 0:
+                return Err(RawDeflateErr.DeflateErr(DeflateErr.InvalidDistance))
+            code := tree_symbol(trees.distances, data, state!mut)?
+            distance := distance_value(data, state!mut, code)?
+            append_match(output!mut, state!mut, count, distance, limit)?
+    return None
+
+# Prior API: only Stored and Fixed, same errors and work accounting.
+def decode_stored_fixed(data Slice[U8], output_limit Int, input_limit Int, work_limit Int) -> Result[List[U8], DeflateErr]:
+    if output_limit < 0 or input_limit < 0 or work_limit < 0:
+        return Err(DeflateErr.CompressionErr(CompressionErr.InvalidLimit))
+    if len(data) > input_limit:
+        return Err(DeflateErr.InputLimitExceeded)
+    state := DeflateBits(0, 0, work_limit, input_limit)
+    output List[U8] := []
+    last := false
+    while not last:
+        last_bit := read_bit(data, state!mut)?
+        last = last_bit == 1
+        kind := read_bits(data, state!mut, 2)?
+        if kind == 0:
+            decode_stored_block(data, output!mut, state!mut, output_limit)?
+        else:
+            if kind != 1:
+                return Err(DeflateErr.CompressionErr(CompressionErr.UnsupportedBlockType))
+            decode_fixed_block(data, output!mut, state!mut, output_limit)?
+    align_bits(data, state!mut)?
+    if state.offset != len(data):
+        return Err(DeflateErr.CompressionErr(CompressionErr.TrailingData))
+    return output
+
+# Decode one complete raw stream at the beginning of a borrowed slice.
+# The byte budget bounds bytes touched, not the untouched suffix.
+# Additional work units account for bounded dynamic table construction.
+def decode_deflate_prefix(data Slice[U8], output_limit Int, input_limit Int, work_limit Int) -> Result[DeflatePrefix, RawDeflateErr]:
+    if output_limit < 0 or input_limit < 0 or work_limit < 0:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.InvalidLimit)))
+    state := DeflateBits(0, 0, work_limit, input_limit)
+    output List[U8] := []
+    last := false
+    while not last:
+        last_bit := read_bit(data, state!mut)?
+        last = last_bit == 1
+        kind := read_bits(data, state!mut, 2)?
+        if kind == 0:
+            decode_stored_block(data, output!mut, state!mut, output_limit)?
+        else:
+            if kind == 1:
+                decode_fixed_block(data, output!mut, state!mut, output_limit)?
+            else:
+                if kind != 2:
+                    return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.UnsupportedBlockType)))
+                decode_dynamic_block(data, output!mut, state!mut, output_limit)?
+    align_bits(data, state!mut)?
+    return DeflatePrefix(output!take, state.offset)
+
+# Strict single-stream API: preserve total supplied-input limit and no suffix.
+def decode_deflate(data Slice[U8], output_limit Int, input_limit Int, work_limit Int) -> Result[List[U8], RawDeflateErr]:
+    if output_limit < 0 or input_limit < 0 or work_limit < 0:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.InvalidLimit)))
+    if len(data) > input_limit:
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.InputLimitExceeded))
+    result := decode_deflate_prefix(data, output_limit, input_limit, work_limit)?
+    if result.consumed != len(data):
+        return Err(RawDeflateErr.DeflateErr(DeflateErr.CompressionErr(CompressionErr.TrailingData)))
+    return result.output!take

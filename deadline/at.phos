@@ -1,5 +1,0 @@
-import "time"
-from .deadline import Deadline
-
-def at(point time:Instant) -> Deadline:
-    return Deadline(time:Instant(point.nanoseconds, point.clock_id))

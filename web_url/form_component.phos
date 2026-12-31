@@ -1,0 +1,84 @@
+from .url_err import UrlErr
+from .path_segment import byte_length, byte_at, reserve_output, finish_utf8, unreserved, hex_digit, hex_value
+
+# WHATWG form serializer alphabet, distinct from RFC 3986 unreserved.
+def form_plain(item U8) -> Bool:
+    return (unreserved(item) and item != 126) or item == 42
+
+def form_limit(size Int, max_output_bytes Int) -> Result[Int, UrlErr]:
+    if size > 1048576 or max_output_bytes < 0:
+        return Err(UrlErr.Capacity)
+    if max_output_bytes > 1048576:
+        return 1048576
+    return max_output_bytes
+
+def form_component_encode(value Str, max_output_bytes Int) -> Result[Str, UrlErr]:
+    size := byte_length(value)
+    limit := form_limit(size, max_output_bytes)?
+    used := 0
+    for offset in 0..size:
+        item := byte_at(value, offset)?
+        cost := 1
+        if not form_plain(item) and item != 32:
+            cost = 3
+        if cost > limit - used:
+            return Err(UrlErr.Capacity)
+        used += cost
+    output := reserve_output(used)?
+    percent U8 := 37
+    plus U8 := 43
+    for offset in 0..size:
+        item := byte_at(value, offset)?
+        if item == 32:
+            output.append(plus)
+        elseif form_plain(item):
+            output.append(item)
+        else:
+            output.append(percent)
+            output.append(hex_digit(item >> 4))
+            output.append(hex_digit(item & 15))
+    return finish_utf8(output!take)?
+
+type FormUnit all:
+    value U8
+    width Int
+
+# Strict single-component input, including '~' from common alternative
+# form serializers. No field delimiters, raw whitespace or Unicode bytes.
+def form_unit(encoded Str, offset Int, size Int) -> Result[FormUnit, UrlErr]:
+    item := byte_at(encoded, offset)?
+    if item == 37:
+        if size - offset < 3:
+            return Err(UrlErr.TruncatedEscape(offset))
+        first := byte_at(encoded, offset + 1)?
+        second := byte_at(encoded, offset + 2)?
+        high := hex_value(first, offset)?
+        low := hex_value(second, offset)?
+        return FormUnit((high << 4) | low, 3)
+    if item == 43:
+        space U8 := 32
+        return FormUnit(space, 1)
+    if not form_plain(item) and item != 126:
+        return Err(UrlErr.InvalidCharacter(offset))
+    return FormUnit(item, 1)
+
+def form_component_decode(encoded Str, max_output_bytes Int) -> Result[Str, UrlErr]:
+    size := byte_length(encoded)
+    limit := form_limit(size, max_output_bytes)?
+    used := 0
+    offset := 0
+    # Validate raw syntax and measure exact decoded bytes before reserving.
+    while offset < size:
+        unit := form_unit(encoded, offset, size)?
+        if used == limit:
+            return Err(UrlErr.Capacity)
+        used += 1
+        offset += unit.width
+    output := reserve_output(used)?
+    offset = 0
+    while offset < size:
+        unit := form_unit(encoded, offset, size)?
+        output.append(unit.value)
+        offset += unit.width
+    # No second percent or plus interpretation; only UTF-8 conversion.
+    return finish_utf8(output!take)?

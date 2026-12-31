@@ -1,0 +1,5 @@
+[package]
+name = "net_ip"
+
+[deps]
+prim_core = { path = "../prim_core" }

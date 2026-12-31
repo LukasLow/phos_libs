@@ -1,0 +1,8 @@
+from .hash_map import ArrayHashMap
+
+def!rs capacity(table ArrayHashMap) -> Int:
+    slots := rs(table) -> Int { table.rows.capacity().min(table.index.links.capacity()) as i64 }
+    threshold := len(table.index.heads) * table.index.load // 100
+    if slots < threshold:
+        return slots
+    return threshold

@@ -1,0 +1,41 @@
+from .ip_addr import IpAddr
+from .ipv4_addr import Ipv4Addr
+from .ipv6_addr import Ipv6Addr
+
+# Positive membership in selected fixed ranges only. All false neither implies
+# routable/global nor means the address is safe or authorized.
+type AddressSpecialUse all:
+    documentation Bool
+    benchmarking Bool
+    shared Bool
+    limited_broadcast Bool
+    reserved_high_v4 Bool
+    deprecated_site_local Bool
+    six_to_four Bool
+    teredo Bool
+
+def special_ipv4(value Ipv4Addr) -> AddressSpecialUse:
+    docs := (value.first == 192 and value.second == 0 and value.third == 2) or (value.first == 198 and value.second == 51 and value.third == 100) or (value.first == 203 and value.second == 0 and value.third == 113)
+    benchmark := value.first == 198 and (value.second == 18 or value.second == 19)
+    shared := value.first == 100 and value.second >= 64 and value.second <= 127
+    broadcast := value.first == 255 and value.second == 255 and value.third == 255 and value.fourth == 255
+    return AddressSpecialUse(docs,benchmark,shared,broadcast,value.first >= 240,false,false,false)
+
+def special_ipv6(value Ipv6Addr) -> AddressSpecialUse:
+    docs := (value.first == 8193 and value.second == 3512) or (value.first == 16383 and (value.second & 61440) == 0)
+    benchmark := value.first == 8193 and value.second == 2 and value.third == 0
+    site := (value.first & 65472) == 65216
+    return AddressSpecialUse(docs,benchmark,false,false,false,site,value.first == 8194,value.first == 8193 and value.second == 0)
+
+def special_use(value IpAddr) -> AddressSpecialUse:
+    match value:
+        IpAddr.Ipv4(addr):
+            return special_ipv4(addr)
+        IpAddr.Ipv6(addr):
+            return special_ipv6(addr)
+
+# Raw 4-bit multicast scope, including reserved/unassigned values.
+def!rs ipv6_multicast_scope(value Ipv6Addr) -> U8?:
+    if (value.first & 65280) != 65280:
+        return None
+    return rs(value) -> U8? { Some((value.first & 15) as u8) }

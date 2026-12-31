@@ -1,0 +1,46 @@
+from .json_tokens import JsonTokenValue
+from .json_write_limits import JsonWriteLimits
+from .json_write_err import JsonWriteErr
+from .stringify import writer_string
+from .validate_number import number_bytes
+
+# Borrow the enum payload, apply the existing scalar writer grammar, and
+# return only one owned lexical token. No document or separator state.
+def!rs write_lexical_token(value JsonTokenValue, limits JsonWriteLimits) -> Result[Str, JsonWriteErr]:
+    result := rs(value, limits) -> Result[Str, JsonWriteErr] {
+        let copy = |text: &str| {
+            if text.len() as i64 > limits.max_output_bytes {
+                return Err(JsonWriteErr::OutputLimit(limits.max_output_bytes));
+            }
+            let mut output = String::new();
+            output.try_reserve_exact(text.len()).map_err(|_| JsonWriteErr::AllocationFailed)?;
+            output.push_str(text);
+            Ok(output)
+        };
+        match value {
+            JsonTokenValue::Null => copy("null"),
+            JsonTokenValue::Bool(yes) => copy(if *yes { "true" } else { "false" }),
+            JsonTokenValue::ArrayStart => copy("["),
+            JsonTokenValue::ArrayEnd => copy("]"),
+            JsonTokenValue::ObjectStart => copy("{"),
+            JsonTokenValue::ObjectEnd => copy("}"),
+            JsonTokenValue::Colon => copy(":"),
+            JsonTokenValue::Comma => copy(","),
+            JsonTokenValue::Number(source) => {
+                if source.len() as i64 > limits.max_number_bytes { return Err(JsonWriteErr::NumberByteLimit); }
+                if source.len() as i64 > limits.max_output_bytes { return Err(JsonWriteErr::OutputLimit(limits.max_output_bytes)); }
+                number_bytes(source.as_bytes(), limits.max_number_bytes).map_err(JsonWriteErr::InvalidNumber)?;
+                copy(source)
+            }
+            JsonTokenValue::String(source) => writer_string(source.as_bytes(), limits.max_output_bytes, limits),
+        }
+    }
+    return result?
+
+# Limits have the same decoded-string, exact-number and output-byte
+# meaning as stringify, without irrelevant document-only depth/options.
+def stringify_json_token_value(value JsonTokenValue, max_output_bytes Int, max_string_bytes Int, max_number_bytes Int) -> Result[Str, JsonWriteErr]:
+    if max_output_bytes < 0 or max_string_bytes < 0 or max_number_bytes < 0:
+        return Err(JsonWriteErr.InvalidLimit)
+    limits := JsonWriteLimits(max_output_bytes,0,1,0,max_string_bytes,max_number_bytes,0)
+    return write_lexical_token(value,limits)?

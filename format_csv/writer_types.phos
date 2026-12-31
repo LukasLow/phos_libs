@@ -1,0 +1,31 @@
+from .reader_types import CsvDialect, CsvLimits, CsvLimitKind
+
+type CsvQuoteMode one:
+    Minimal
+    All
+
+type CsvLineEnding one:
+    Lf
+    CrLf
+
+# Reject a deliberately narrow suspicious leading-scalar set, never mutate.
+type CsvSpreadsheetMode one:
+    Preserve
+    RejectFormulaLike
+
+type CsvWriteOptions all:
+    dialect CsvDialect
+    limits CsvLimits
+    quoting CsvQuoteMode
+    line_ending CsvLineEnding
+    spreadsheet CsvSpreadsheetMode
+    expected_columns Int
+
+type CsvWriteErr one:
+    InvalidDialect
+    InvalidLimits
+    EmptyRecord(record Int)
+    WrongColumnCount(expected Int, actual Int, record Int)
+    LimitExceeded(kind CsvLimitKind, record Int, field Int, limit Int)
+    SpreadsheetField(record Int, field Int)
+    Capacity

@@ -1,0 +1,33 @@
+from .ip_addr import IpAddr
+from .address_integer import ipv4_integer, ipv4_from_integer, ipv6_integer, ipv6_from_integer
+
+# The neighbor stays in its original family, even for mapped IPv6.
+def!rs next_address(value IpAddr) -> IpAddr?:
+    match value:
+        IpAddr.Ipv4(addr):
+            numeric := ipv4_integer(addr)
+            next := rs(numeric) -> U32? { numeric.checked_add(1) }
+            if next != None:
+                return IpAddr.Ipv4(ipv4_from_integer(next))
+            return None
+        IpAddr.Ipv6(addr):
+            numeric := ipv6_integer(addr)
+            next := rs(numeric) -> U128? { numeric.checked_add(1) }
+            if next != None:
+                return IpAddr.Ipv6(ipv6_from_integer(next))
+            return None
+
+def!rs previous_address(value IpAddr) -> IpAddr?:
+    match value:
+        IpAddr.Ipv4(addr):
+            numeric := ipv4_integer(addr)
+            previous := rs(numeric) -> U32? { numeric.checked_sub(1) }
+            if previous != None:
+                return IpAddr.Ipv4(ipv4_from_integer(previous))
+            return None
+        IpAddr.Ipv6(addr):
+            numeric := ipv6_integer(addr)
+            previous := rs(numeric) -> U128? { numeric.checked_sub(1) }
+            if previous != None:
+                return IpAddr.Ipv6(ipv6_from_integer(previous))
+            return None

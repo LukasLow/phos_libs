@@ -1,0 +1,94 @@
+from .file_name import byte_len, byte_at
+from .path_parts import PathFlavor
+from .lexical_parse import is_windows, is_separator
+from .lexical_normalize import dot_component
+
+type NameKind one:
+    Ordinary
+    Current
+    Parent
+    ReservedDevice
+    Invalid
+
+def ascii_upper_byte(value Int) -> Int:
+    if value >= 97 and value <= 122:
+        return value - 32
+    return value
+
+def equal_ascii_base(value Str, finish Int, expected Str) -> Bool:
+    if finish != byte_len(expected):
+        return false
+    for index in 0..finish:
+        if ascii_upper_byte(byte_at(value, index)) != byte_at(expected, index):
+            return false
+    return true
+
+# Win32 device base names may alias a device even with an extension.
+# Conservatively reject names regardless of target Windows version.
+def reserved_windows_base(value Str) -> Bool:
+    end := 0
+    size := byte_len(value)
+    while end < size and byte_at(value, end) != 46:
+        end += 1
+    while end > 0 and byte_at(value, end - 1) == 32:
+        end -= 1
+    if end < 3 or end > 7 or byte_at(value, 0) > 127:
+        return false
+    if end == 3:
+        return equal_ascii_base(value, end, "CON") or equal_ascii_base(value, end, "PRN") or equal_ascii_base(value, end, "AUX") or equal_ascii_base(value, end, "NUL")
+    if end == 6:
+        return equal_ascii_base(value, end, "CONIN$")
+    if end == 7:
+        return equal_ascii_base(value, end, "CONOUT$")
+    if end == 4 or end == 5:
+        first := ascii_upper_byte(byte_at(value, 0))
+        second := ascii_upper_byte(byte_at(value, 1))
+        third := ascii_upper_byte(byte_at(value, 2))
+        if (first == 67 and second == 79 and third == 77) or (first == 76 and second == 80 and third == 84):
+            digit := byte_at(value, 3)
+            if end == 4:
+                return digit >= 49 and digit <= 57
+            # UTF-8 superscript digits ¹, ² and ³.
+            tail := byte_at(value, 4)
+            return digit == 194 and (tail == 185 or tail == 178 or tail == 179)
+    return false
+
+# Input has already passed the separator, colon and NUL checks.
+def component_kind(value Str, windows Bool) -> NameKind:
+    kind := dot_component(value)
+    if kind == 1:
+        return NameKind.Current
+    if kind == 2:
+        return NameKind.Parent
+    if windows:
+        size := byte_len(value)
+        last := byte_at(value, size - 1)
+        if last == 32 or last == 46:
+            return NameKind.Invalid
+        for index in 0..size:
+            item := byte_at(value, index)
+            if item < 32 or item == 34 or item == 42 or item == 60 or item == 62 or item == 63 or item == 124:
+                return NameKind.Invalid
+        if reserved_windows_base(value):
+            return NameKind.ReservedDevice
+    return NameKind.Ordinary
+
+def lexical_classify_name(value Str, flavor PathFlavor) -> NameKind:
+    if byte_len(value) == 0:
+        return NameKind.Invalid
+    windows := is_windows(flavor)
+    for index in 0..byte_len(value):
+        item := byte_at(value, index)
+        if item == 0 or is_separator(item, windows) or (windows and item == 58):
+            return NameKind.Invalid
+    return component_kind(value, windows)
+
+def ordinary_name(kind NameKind) -> Bool:
+    match kind:
+        NameKind.Ordinary:
+            return true
+        _:
+            return false
+
+def lexical_valid_name(value Str, flavor PathFlavor) -> Bool:
+    return ordinary_name(lexical_classify_name(value, flavor))

@@ -1,0 +1,34 @@
+import "time_datetime" as datetime
+from "prim_core" import text_byte
+from .database import lookup
+
+type Period all:
+    since I64
+    east I64
+
+type Zone all:
+    name Str
+    periods List[Period]
+
+# Only applied to generated internal strings. One record has six digits
+# for seconds since 1799-12-31 UTC and three for the biased UTC offset.
+def decode(data Str, pos Int, width Int) -> I64:
+    value I64 := 0
+    for index in pos..pos + width:
+        digit I64 := text_byte(data, index) || 0
+        value = value * 57 + digit - 35
+    return value
+
+def load(name Str) -> Result[Zone, datetime:DateTimeErr]:
+    data := lookup(name)
+    if data == "":
+        return Err(datetime:DateTimeErr.UnknownZone)
+    periods List[Period] := []
+    pos := 0
+    size := len(data)
+    while pos < size:
+        since := decode(data, pos, 6) - 5364748800
+        east := decode(data, pos + 6, 3) - 86400
+        periods.append(Period(since, east))
+        pos += 9
+    return Zone(name!copy, periods!take)

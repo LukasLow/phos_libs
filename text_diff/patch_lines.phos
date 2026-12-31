@@ -1,0 +1,29 @@
+import "prim_core" as core
+import "text_string" as text
+from .search import DiffErr
+
+# Keep LF in the token: CRLF and an unterminated final line stay distinct.
+def patch_lines(value Str) -> Result[List[Str], DiffErr]:
+    size := text:byte_len(value)
+    if size > 8388608:
+        return Err(DiffErr.InputLimit)
+    lines List[Str] := []
+    begin := 0
+    for pos in 0..size:
+        byte := core:text_byte(value, pos) || -1
+        if byte == 10 or pos + 1 == size:
+            if len(lines) == 262144:
+                return Err(DiffErr.InputLimit)
+            line := text:slice_bytes(value, begin, pos + 1) || ""
+            lines.append(line!take)
+            begin = pos + 1
+    return lines
+
+def write_lines[Line](output text:Builder!mut, materialize def(Line) -> Str, prefix Str, lines Slice[Line], begin Int, end Int):
+    for pos in begin..end:
+        if pos in 0..len(lines):
+            text:builder_append(output!mut, prefix)
+            line := materialize(lines[pos]!read)
+            text:builder_append(output!mut, line)
+            if pos + 1 == len(lines) and not text:ends_with(line, "\n"):
+                text:builder_append(output!mut, "\n\\ No newline at end of file\n")

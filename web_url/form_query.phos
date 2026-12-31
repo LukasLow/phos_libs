@@ -1,0 +1,143 @@
+from .uri_types import UriErr
+from .url_err import UrlErr
+from .path_segment import byte_length
+from .raw_query import QueryPair, query_split, query_join, query_byte_limit, reserve_pairs
+from .form_component import form_component_decode, form_component_encode
+
+# The fields are decoded UTF-8 data, never raw query text.
+type FormPair all:
+    name Str
+    value Str?
+
+type FormQueryErr one:
+    Capacity
+    Raw(cause UriErr)
+    Component(pair_index Int, name Bool, cause UrlErr)
+
+def form_raw_error(cause UriErr!take) -> FormQueryErr:
+    if cause == UriErr.Capacity:
+        return FormQueryErr.Capacity
+    return FormQueryErr.Raw(cause!take)
+
+def form_component_error(cause UrlErr!take, pair_index Int, name Bool) -> FormQueryErr:
+    if cause == UrlErr.Capacity:
+        return FormQueryErr.Capacity
+    return FormQueryErr.Component(pair_index, name, cause!take)
+
+def form_pair_decode(value Str, remaining Int, pair_index Int, name Bool) -> Result[Str, FormQueryErr]:
+    result := form_component_decode(value, remaining)
+    match result!take:
+        Ok(decoded):
+            return decoded!take
+        Err(cause):
+            return Err(form_component_error(cause!take, pair_index, name))
+
+def form_pair_encode(value Str, remaining Int, pair_index Int, name Bool) -> Result[Str, FormQueryErr]:
+    result := form_component_encode(value, remaining)
+    match result!take:
+        Ok(encoded):
+            return encoded!take
+        Err(cause):
+            return Err(form_component_error(cause!take, pair_index, name))
+
+def form_raw_split(encoded Str, limit Int, max_pairs Int) -> Result[List[QueryPair], FormQueryErr]:
+    result := query_split(encoded, limit, max_pairs)
+    match result!take:
+        Ok(pairs):
+            return pairs!take
+        Err(cause):
+            return Err(form_raw_error(cause!take))
+
+def!rs reserve_form_pairs(count Int) -> Result[List[FormPair], FormQueryErr]:
+    result := rs(count) -> Result[List[FormPair], FormQueryErr] {
+        let size = usize::try_from(count).map_err(|_| FormQueryErr::Capacity)?;
+        let mut pairs = Vec::new();
+        pairs.try_reserve_exact(size).map_err(|_| FormQueryErr::Capacity)?;
+        Ok(pairs)
+    }
+    return result?
+
+def reserve_raw_form_pairs(count Int) -> Result[List[QueryPair], FormQueryErr]:
+    result := reserve_pairs(count)
+    match result!take:
+        Ok(pairs):
+            return pairs!take
+        Err(cause):
+            return Err(form_raw_error(cause!take))
+
+def form_query_decode(encoded Str, max_encoded_bytes Int, max_decoded_bytes Int, max_pairs Int) -> Result[List[FormPair], FormQueryErr]:
+    if max_encoded_bytes < 0 or max_decoded_bytes < 0 or max_pairs < 0:
+        return Err(FormQueryErr.Capacity)
+    # Split the raw field delimiters before decoding any field. The raw
+    # list is bounded by the encoded byte and pair budgets.
+    raw := form_raw_split(encoded, query_byte_limit(max_encoded_bytes), max_pairs)?
+    pairs := reserve_form_pairs(len(raw))?
+    remaining := query_byte_limit(max_decoded_bytes)
+    index := 0
+    for pair in raw:
+        name := form_pair_decode(pair.name, remaining, index, true)?
+        remaining -= byte_length(name)
+        value Str? := None
+        match pair.value:
+            Some(encoded_value):
+                decoded := form_pair_decode(encoded_value, remaining, index, false)?
+                remaining -= byte_length(decoded)
+                value = Some(decoded!take)
+            None:
+                _absent := true
+        pairs.append(FormPair(name!take, value!take))
+        index += 1
+    return pairs!take
+
+def form_count(used Int, amount Int, cap Int) -> Result[Int, FormQueryErr]:
+    if amount > cap - used:
+        return Err(FormQueryErr.Capacity)
+    return used + amount
+
+def form_query_encode(pairs Slice[FormPair], max_encoded_bytes Int, max_decoded_bytes Int, max_pairs Int) -> Result[Str, FormQueryErr]:
+    if max_encoded_bytes < 0 or max_decoded_bytes < 0 or max_pairs < 0:
+        return Err(FormQueryErr.Capacity)
+    encoded_limit := query_byte_limit(max_encoded_bytes)
+    decoded_limit := query_byte_limit(max_decoded_bytes)
+    count := len(pairs)
+    if count > max_pairs or count > encoded_limit + 1:
+        return Err(FormQueryErr.Capacity)
+    if count == 1 and 0 in 0..len(pairs):
+        if pairs[0].name == "" and pairs[0].value == None:
+            return Err(FormQueryErr.Raw(UriErr.InvalidStructure))
+    # Preflight decoded aggregate and syntax overhead before allocating
+    # encoded fields. Each component preflights its remaining budget.
+    decoded_size := 0
+    overhead := 0
+    if count > 0:
+        overhead = count - 1
+    for pair in pairs:
+        decoded_size = form_count(decoded_size, byte_length(pair.name), decoded_limit)?
+        match pair.value:
+            Some(value):
+                overhead = form_count(overhead, 1, encoded_limit)?
+                decoded_size = form_count(decoded_size, byte_length(value), decoded_limit)?
+            None:
+                _absent := true
+    raw := reserve_raw_form_pairs(count)?
+    remaining := encoded_limit - overhead
+    index := 0
+    for pair in pairs:
+        name := form_pair_encode(pair.name, remaining, index, true)?
+        remaining -= byte_length(name)
+        value Str? := None
+        match pair.value:
+            Some(decoded):
+                component := form_pair_encode(decoded, remaining, index, false)?
+                remaining -= byte_length(component)
+                value = Some(component!take)
+            None:
+                _absent := true
+        raw.append(QueryPair(name!take, value!take))
+        index += 1
+    result := query_join(raw, encoded_limit, max_pairs)
+    match result!take:
+        Ok(encoded):
+            return encoded!take
+        Err(cause):
+            return Err(form_raw_error(cause!take))

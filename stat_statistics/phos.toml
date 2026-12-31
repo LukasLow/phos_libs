@@ -1,0 +1,5 @@
+[package]
+name = "stat_statistics"
+
+[deps]
+math_numerics = { path = "../math_numerics" }

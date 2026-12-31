@@ -1,0 +1,39 @@
+type PathFlavor one:
+    Posix
+    Windows
+
+type PathRoot one:
+    Relative
+    PosixRoot
+    WindowsRooted
+    DriveRelative(letter Str)
+    DriveAbsolute(letter Str)
+    Unc(server Str, share Str)
+
+type PathParts all:
+    flavor PathFlavor
+    root PathRoot
+    components List[Str]
+    trailing_separator Bool
+
+def own_flavor(flavor PathFlavor) -> PathFlavor:
+    match flavor:
+        PathFlavor.Posix:
+            return PathFlavor.Posix
+        PathFlavor.Windows:
+            return PathFlavor.Windows
+
+def own_root(root PathRoot) -> PathRoot:
+    match root:
+        PathRoot.Relative:
+            return PathRoot.Relative
+        PathRoot.PosixRoot:
+            return PathRoot.PosixRoot
+        PathRoot.WindowsRooted:
+            return PathRoot.WindowsRooted
+        PathRoot.DriveRelative(letter):
+            return PathRoot.DriveRelative(letter!copy)
+        PathRoot.DriveAbsolute(letter):
+            return PathRoot.DriveAbsolute(letter!copy)
+        PathRoot.Unc(server, share):
+            return PathRoot.Unc(server!copy, share!copy)

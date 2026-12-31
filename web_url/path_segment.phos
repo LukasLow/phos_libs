@@ -1,0 +1,118 @@
+from .url_err import UrlErr
+
+def!rs byte_length(value Str) -> Int:
+    return rs(value) -> Int { value.len() as i64 }
+
+def!rs byte_at(value Str, offset Int) -> Result[U8, UrlErr]:
+    result := rs(value, offset) -> Result[U8, UrlErr] {
+        usize::try_from(offset).ok().and_then(|i| value.as_bytes().get(i)).copied()
+            .ok_or(UrlErr::InvalidCharacter(offset))
+    }
+    return result?
+
+def!rs reserve_output(capacity Int) -> Result[List[U8], UrlErr]:
+    result := rs(capacity) -> Result[List[U8], UrlErr] {
+        let size = usize::try_from(capacity).map_err(|_| UrlErr::Capacity)?;
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(|_| UrlErr::Capacity)?;
+        Ok(bytes)
+    }
+    return result?
+
+def!rs finish_utf8(data List[U8]!take) -> Result[Str, UrlErr]:
+    result := rs(data) -> Result[Str, UrlErr] {
+        String::from_utf8(data).map_err(|error| {
+            let utf8 = error.utf8_error();
+            let offset = utf8.valid_up_to() as i64;
+            match utf8.error_len() {
+                Some(_) => UrlErr::InvalidUtf8(offset),
+                None => UrlErr::IncompleteUtf8(offset),
+            }
+        })
+    }
+    return result?
+
+def unreserved(value U8) -> Bool:
+    letters := (value >= 65 and value <= 90) or (value >= 97 and value <= 122)
+    digits := value >= 48 and value <= 57
+    marks := value == 45 or value == 46 or value == 95 or value == 126
+    return letters or digits or marks
+
+# RFC 3986: unreserved / sub-delims / ":" / "@".
+def raw_segment_byte(value U8) -> Bool:
+    # ! $ & ' ( ) * + , ; =
+    subdelim := value == 33 or value == 36 or value == 38 or (value >= 39 and value <= 44) or value == 59 or value == 61
+    return unreserved(value) or subdelim or value == 58 or value == 64
+
+def hex_digit(value U8) -> U8:
+    if value < 10:
+        return value + 48
+    return value - 10 + 65
+
+def hex_value(value U8, escape_offset Int) -> Result[U8, UrlErr]:
+    if value >= 48 and value <= 57:
+        return value - 48
+    if value >= 65 and value <= 70:
+        return value - 65 + 10
+    if value >= 97 and value <= 102:
+        return value - 97 + 10
+    return Err(UrlErr.InvalidEscape(escape_offset))
+
+def path_segment_encode(value Str) -> Result[Str, UrlErr]:
+    size := byte_length(value)
+    escapes := 0
+    for offset in 0..size:
+        item := byte_at(value, offset)?
+        if not unreserved(item):
+            escapes += 1
+    if escapes > (9223372036854775807 - size) // 2:
+        return Err(UrlErr.Capacity)
+    reserved := reserve_output(size + escapes * 2)?
+    output := reserved!take
+    percent U8 := 37
+    for offset in 0..size:
+        item := byte_at(value, offset)?
+        if unreserved(item):
+            output.append(item)
+        else:
+            output.append(percent)
+            output.append(hex_digit(item >> 4))
+            output.append(hex_digit(item & 15))
+    return finish_utf8(output!take)?
+
+def path_segment_decode(encoded Str) -> Result[Str, UrlErr]:
+    size := byte_length(encoded)
+    reserved := reserve_output(size)?
+    output := reserved!take
+    offset := 0
+    while offset < size:
+        item := byte_at(encoded, offset)?
+        if item == 37:
+            if size - offset < 3:
+                return Err(UrlErr.TruncatedEscape(offset))
+            first_byte := byte_at(encoded, offset + 1)?
+            second_byte := byte_at(encoded, offset + 2)?
+            high := hex_value(first_byte, offset)?
+            low := hex_value(second_byte, offset)?
+            output.append((high << 4) | low)
+            offset += 3
+        else:
+            if not raw_segment_byte(item):
+                return Err(UrlErr.InvalidCharacter(offset))
+            output.append(item)
+            offset += 1
+    return finish_utf8(output!take)?
+
+test "Ein Segment statt eines ganzen Pfads":
+    encoded := path_segment_encode("a/b+c% ä") || "error"
+    assert encoded == "a%2Fb%2Bc%25%20%C3%A4"
+    decoded := path_segment_decode(encoded) || "error"
+    assert decoded == "a/b+c% ä"
+    plus := path_segment_decode("a+b") || "error"
+    assert plus == "a+b"
+    percent := path_segment_decode("%252F") || "error"
+    assert percent == "%2F"
+    truncated := path_segment_decode("a%2") || "error"
+    assert truncated == "error"
+    invalid := path_segment_decode("%FF") || "error"
+    assert invalid == "error"

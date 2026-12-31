@@ -1,0 +1,35 @@
+from .json_value import JsonValue
+from .json_write_limits import JsonWriteLimits
+from .json_write_options import JsonWriteOptions
+from .json_write_err import JsonWriteErr
+from .stringify import check_write_limits, stringify
+
+# The compact record is already owned and within its reserved body budget.
+# Move it into this narrow boundary; do not make a second record copy.
+def!rs append_json_line_lf(body Str!take) -> Result[Str, JsonWriteErr]:
+    result := rs(body) -> Result[Str, JsonWriteErr] {
+        let mut line = body;
+        line.try_reserve_exact(1).map_err(|_| JsonWriteErr::AllocationFailed)?;
+        line.push('\n');
+        Ok(line)
+    }
+    return result?
+
+def stringify_json_line(root JsonValue, limits JsonWriteLimits, options JsonWriteOptions) -> Result[Str, JsonWriteErr]:
+    check_write_limits(limits, options)?
+    if options.indent != 0:
+        return Err(JsonWriteErr.InvalidIndent)
+    if limits.max_output_bytes == 0:
+        return Err(JsonWriteErr.OutputLimit(0))
+    # The existing compact document serializer gets all budgets unchanged
+    # except the one byte reserved for the record terminator.
+    body_cap := limits.max_output_bytes - 1
+    body_limits := JsonWriteLimits(body_cap, limits.max_depth, limits.max_nodes, limits.max_members, limits.max_string_bytes, limits.max_number_bytes, limits.max_name_bytes)
+    encoded := stringify(root, body_limits, options)
+    match encoded!take:
+        Ok(body):
+            return append_json_line_lf(body!take)?
+        Err(cause):
+            if cause == JsonWriteErr.OutputLimit(body_cap):
+                return Err(JsonWriteErr.OutputLimit(limits.max_output_bytes))
+            return Err(cause!take)

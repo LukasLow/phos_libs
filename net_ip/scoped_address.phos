@@ -1,0 +1,126 @@
+from "prim_core" import reserved_bytes
+from .ipv4_addr import finish_text
+from .address_neighbor import next_address, previous_address
+from .ip_addr import IpAddr
+from .ip_parse_err import IpParseErr
+from .parse_ip import parse_ip_ascii
+from .host_port import zone_start, valid_zone, owned_ascii, append_ascii, host_length
+from .address_text import append_address_text, address_expanded_text
+from .compare_addresses import compare_addresses
+
+# Address-only scope, separate from the existing allocation-free numeric IpAddr.
+# Direct record construction is possible, so text formatting validates scope.
+type ScopedAddress all:
+    address IpAddr
+    zone Str
+
+type ScopedAddressErr one:
+    from IpParseErr
+    InvalidZone
+
+# Empty zone means no scope; a nonempty raw scope is IPv6-only.
+def scoped_address(address IpAddr!take, zone Str) -> Result[ScopedAddress, ScopedAddressErr]:
+    match address!take:
+        IpAddr.Ipv4(addr):
+            if zone != "":
+                return Err(ScopedAddressErr.InvalidZone)
+            return ScopedAddress(IpAddr.Ipv4(addr!take), "")
+        IpAddr.Ipv6(addr):
+            if zone != "" and not valid_zone(zone):
+                return Err(ScopedAddressErr.InvalidZone)
+            return ScopedAddress(IpAddr.Ipv6(addr!take), zone!copy)
+
+def with_zone(value ScopedAddress, zone Str) -> Result[ScopedAddress, ScopedAddressErr]:
+    return scoped_address(value.address!copy, zone)?
+
+def!rs parse_scoped_address(input Str) -> Result[ScopedAddress, ScopedAddressErr]:
+    result := rs(input) -> Result[ScopedAddress, ScopedAddressErr] { parse_scoped_address_ascii(input.as_bytes()) }
+    return result?
+
+def parse_scoped_address_ascii(input Slice[U8]) -> Result[ScopedAddress, ScopedAddressErr]:
+    # 45 numeric bytes + '%' + up to 64 raw ASCII zone bytes.
+    if len(input) > 110:
+        return Err(ScopedAddressErr.IpParseErr(IpParseErr.InvalidSyntax))
+    result := zone_start(input)
+    match result!take:
+        Err(_error):
+            return Err(ScopedAddressErr.InvalidZone)
+        Ok(end):
+            address := parse_ip_ascii(input[0..end])?
+            if end == len(input):
+                return ScopedAddress(address!take, "")
+            match address!take:
+                IpAddr.Ipv4(_addr):
+                    return Err(ScopedAddressErr.InvalidZone)
+                IpAddr.Ipv6(addr):
+                    zone := owned_ascii(input[end + 1..len(input)])
+                    return ScopedAddress(IpAddr.Ipv6(addr!take), zone!take)
+
+# Validate before touching the destination, including for direct construction.
+def append_scoped_address_text(buffer List[U8]!mut, value ScopedAddress) -> Result[Int, ScopedAddressErr]:
+    if not valid_scoped_zone(value):
+        return Err(ScopedAddressErr.InvalidZone)
+    begin := len(buffer)
+    append_address_text(buffer!mut, value.address)
+    if value.zone != "":
+        buffer.append(37)
+        append_ascii(buffer!mut, value.zone)
+    return len(buffer) - begin
+
+def scoped_address_text(value ScopedAddress) -> Result[Str, ScopedAddressErr]:
+    size := host_length(value.zone)
+    if size > 64:
+        return Err(ScopedAddressErr.InvalidZone)
+    buffer List[U8] := reserved_bytes(40 + size) || []
+    _count := append_scoped_address_text(buffer!mut, value)?
+    return finish_text(buffer!take)
+
+def scoped_address_expanded_text(value ScopedAddress) -> Result[Str, ScopedAddressErr]:
+    if not valid_scoped_zone(value):
+        return Err(ScopedAddressErr.InvalidZone)
+    numeric := address_expanded_text(value.address)
+    if value.zone == "":
+        return numeric
+    return f"{numeric}%{value.zone}"
+
+# Numeric ordering first, raw ASCII zone second. Validity is checked even when
+# comparing directly constructed invalid records. No OS identity inference.
+def valid_scoped_zone(value ScopedAddress) -> Bool:
+    if value.zone == "":
+        return true
+    match value.address:
+        IpAddr.Ipv4(_addr):
+            return false
+        IpAddr.Ipv6(_addr):
+            return valid_zone(value.zone)
+
+def!rs compare_scoped_addresses(left ScopedAddress, right ScopedAddress) -> Result[Int, ScopedAddressErr]:
+    if not valid_scoped_zone(left) or not valid_scoped_zone(right):
+        return Err(ScopedAddressErr.InvalidZone)
+    order := compare_addresses(left.address, right.address)
+    if order != 0:
+        return order
+    return rs(left, right) -> Int {
+        match left.zone.as_bytes().cmp(right.zone.as_bytes()) {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        }
+    }
+
+# Preserve the literal label across carries. No interface lookup or wrapping.
+def next_scoped_address(value ScopedAddress) -> Result[ScopedAddress?, ScopedAddressErr]:
+    if not valid_scoped_zone(value):
+        return Err(ScopedAddressErr.InvalidZone)
+    neighbor := next_address(value.address)
+    if neighbor != None:
+        return ScopedAddress(neighbor!take, value.zone!copy)
+    return None
+
+def previous_scoped_address(value ScopedAddress) -> Result[ScopedAddress?, ScopedAddressErr]:
+    if not valid_scoped_zone(value):
+        return Err(ScopedAddressErr.InvalidZone)
+    neighbor := previous_address(value.address)
+    if neighbor != None:
+        return ScopedAddress(neighbor!take, value.zone!copy)
+    return None

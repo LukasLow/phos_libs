@@ -1,0 +1,39 @@
+from .entries import Pair
+
+# Index by byte length. Equality must preserve the UTF-8 byte length.
+type StaticStringMap all:
+    groups Map[Int, List[Pair[Str, Int]]]
+    equal def(Str, Str) -> Bool
+
+def!rs static_string_map(rows List[Pair[Str, Int]]!take, equal def(Str, Str) -> Bool) -> Result[StaticStringMap, Str]:
+    groups Map[Int, List[Pair[Str, Int]]] := {}
+    for row in rows!take:
+        duplicate := rs(groups, row, equal) -> Bool {
+            let group = groups.entry(row.key.len() as i64).or_default();
+            if group.iter().any(|old| equal(&old.key, &row.key)) {
+                true
+            } else {
+                group.push(row);
+                false
+            }
+        }
+        if duplicate:
+            return Err("duplicate key")
+    return StaticStringMap(groups!take, equal)
+
+def!rs static_get(table StaticStringMap, key Str) -> Int?:
+    return rs(table, key) -> Int? {
+        table.groups.get(&(key.len() as i64))?.iter()
+            .find(|row| (table.equal)(&row.key, key)).map(|row| row.value)
+    }
+
+def!rs longest_prefix(table StaticStringMap, key Str) -> Pair[Str, Int]?:
+    return rs(table, key) -> Pair[Str, Int]? {
+        let mut buffer = String::new();
+        table.groups.range(..=key.len() as i64).rev().find_map(|(&size, group)| {
+            let prefix = key.get(..size as usize)?;
+            buffer.clear();
+            buffer.push_str(prefix);
+            group.iter().find(|row| (table.equal)(&row.key, &buffer)).cloned()
+        })
+    }

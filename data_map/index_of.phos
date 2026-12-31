@@ -1,0 +1,19 @@
+from .hash_map import ArrayHashMap, _bucket, _same
+
+def index_of(table ArrayHashMap, key Str) -> Int?:
+    if len(table.rows) == 0:
+        return None
+    return _find(table, key, _bucket(table.index, key))
+
+def _find(table ArrayHashMap, key Str, bucket Int) -> Int?:
+    if bucket in 0..len(table.index.heads):
+        position := table.index.heads[bucket]
+        while position >= 0:
+            if position in 0..len(table.rows):
+                if _same(table.index, table.rows[position].key, key):
+                    return position
+            if position in 0..len(table.index.links):
+                position = table.index.links[position]
+            else:
+                break
+    return None

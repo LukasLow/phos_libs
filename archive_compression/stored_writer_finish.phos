@@ -1,0 +1,28 @@
+from .stored_writer_state import StoredWriter, StoredWriterErr, StoredWriterStep, writer_valid
+from .stored_writer_update import stored_header_byte
+
+# A streaming writer cannot predict the last input block. Emit a distinct
+# final empty stored block, allowing even one-byte destinations to finish.
+def stored_writer_finish(state StoredWriter!mut, destination Slice[U8]!mut) -> StoredWriterStep:
+    if not writer_valid(state) or state.failed:
+        return StoredWriterStep.Failed(0, 0, StoredWriterErr.InvalidState)
+    if state.finished:
+        return StoredWriterStep.Finished(0)
+    if state.block_length != 0:
+        state.failed = true
+        return StoredWriterStep.Failed(0, 0, StoredWriterErr.IncompleteInput)
+    if not state.finishing:
+        if state.output_limit - state.total_output < 5:
+            state.failed = true
+            return StoredWriterStep.Failed(0, 0, StoredWriterErr.OutputLimitExceeded)
+        state.finishing = true
+    written := 0
+    while state.header_offset < 5 and written in 0..len(destination):
+        destination[written] = stored_header_byte(0, state.header_offset, true)
+        written += 1
+        state.header_offset += 1
+        state.total_output += 1
+    if state.header_offset == 5:
+        state.finished = true
+        return StoredWriterStep.Finished(written)
+    return StoredWriterStep.Progress(0, written)

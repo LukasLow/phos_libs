@@ -1,0 +1,67 @@
+from .reader_types import CsvReader, CsvPosition, CsvDialect, CsvLimits, CsvReadErr, CsvLimitKind
+
+def!rs csv_byte_length(source Str) -> Int:
+    return rs(source) -> Int { source.len() as i64 }
+
+def!rs csv_boundary(source Str, offset Int) -> Bool:
+    return rs(source, offset) -> Bool { usize::try_from(offset).is_ok_and(|index| source.is_char_boundary(index)) }
+
+def!rs csv_scalar(source Str, offset Int) -> Int:
+    return rs(source, offset) -> Int {
+        let tail = &source[offset as usize..];
+        tail.chars().next().expect("nonempty CSV scalar boundary") as i64
+    }
+
+def csv_width(point Int) -> Int:
+    if point >= 65536:
+        return 4
+    if point >= 2048:
+        return 3
+    if point >= 128:
+        return 2
+    return 1
+
+def!rs csv_scalar_value(point U32) -> Int:
+    return rs(point) -> Int { i64::from(point) }
+
+def csv_valid_delimiter(point U32) -> Bool:
+    return point != 0 and point != 10 and point != 13 and point <= 1114111 and not (point >= 55296 and point <= 57343)
+
+def csv_read_position(state CsvReader, field Int) -> CsvPosition:
+    return CsvPosition(state.byte_offset, state.scalar_offset, state.line, state.column, state.records, field)
+
+def csv_settings(dialect CsvDialect, limits CsvLimits, expected_columns Int, comment U32) -> Result[Bool, CsvReadErr]:
+    if not csv_valid_delimiter(dialect.delimiter) or not csv_valid_delimiter(dialect.quote) or dialect.delimiter == dialect.quote:
+        return Err(CsvReadErr.InvalidDialect)
+    if limits.field_bytes < 0 or limits.record_bytes < 0 or limits.columns < 0 or limits.total_bytes < 0 or limits.records < 0 or expected_columns < -1 or expected_columns == 0:
+        return Err(CsvReadErr.InvalidLimits)
+    if comment != 0 and (not csv_valid_delimiter(comment) or comment == dialect.quote or comment == dialect.delimiter):
+        return Err(CsvReadErr.InvalidDialect)
+    return true
+
+def csv_validate(source Str, state CsvReader, dialect CsvDialect, limits CsvLimits, expected_columns Int, comment U32) -> Result[Bool, CsvReadErr]:
+    _ := csv_settings(dialect, limits, expected_columns, comment)?
+    if not csv_boundary(source, state.byte_offset) or state.scalar_offset < 0 or state.scalar_offset > state.byte_offset or state.line < 1 or state.column < 1 or state.records < 0:
+        return Err(CsvReadErr.InvalidPosition(csv_read_position(state, 0)))
+    if csv_byte_length(source) > limits.total_bytes:
+        return Err(CsvReadErr.LimitExceeded(CsvLimitKind.TotalBytes, csv_read_position(state, 0), limits.total_bytes))
+    return true
+
+def csv_record_budget(state CsvReader, width Int, begin Int, field Int, limits CsvLimits) -> Result[Bool, CsvReadErr]:
+    if width > limits.record_bytes - (state.byte_offset - begin):
+        return Err(CsvReadErr.LimitExceeded(CsvLimitKind.RecordBytes, csv_read_position(state, field), limits.record_bytes))
+    return true
+
+def csv_consume(state CsvReader!mut, point Int, field Int) -> Result[Bool, CsvReadErr]:
+    width := csv_width(point)
+    maximum := 9223372036854775807
+    if state.byte_offset > maximum - width or state.scalar_offset == maximum or (point == 10 and state.line == maximum) or (point != 10 and state.column == maximum):
+        return Err(CsvReadErr.PositionOverflow(csv_read_position(state, field)))
+    state.byte_offset += width
+    state.scalar_offset += 1
+    if point == 10:
+        state.line += 1
+        state.column = 1
+    else:
+        state.column += 1
+    return true

@@ -1,0 +1,38 @@
+from "net_ip" import IpAddr, address_family, ipv4_integer, ipv4_from_integer, ipv6_integer, ipv6_from_integer
+
+type IpRangeErr one:
+    InvalidSyntax
+    InvalidAddress
+    InvalidLength
+    InvalidMask
+    FamilyMismatch
+    NonCanonical
+    ReversedRange
+
+# Canonical inclusive network start, not a host/interface address. Public
+# alpha record; all consumers validate direct constructions as well.
+type Prefix all:
+    network IpAddr
+    length Int
+
+# Inclusive bounds, same family and first <= last.
+type Range all:
+    first IpAddr
+    last IpAddr
+
+# 2^128 cannot fit a U128; represent the single full IPv6 space exactly.
+type AddressCount one:
+    Finite(value U128)
+    FullIpv6
+
+def same_family(left IpAddr, right IpAddr) -> Bool:
+    return address_family(left) == address_family(right)
+
+# Preserve numeric value across the stdlib ownership boundary without
+# requiring the compiler to prove imported record Copy traits.
+def own_address(value IpAddr) -> IpAddr:
+    match value:
+        IpAddr.Ipv4(addr):
+            return IpAddr.Ipv4(ipv4_from_integer(ipv4_integer(addr)))
+        IpAddr.Ipv6(addr):
+            return IpAddr.Ipv6(ipv6_from_integer(ipv6_integer(addr)))

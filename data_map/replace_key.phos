@@ -1,0 +1,12 @@
+from .hash_map import ArrayHashMap, reindex
+from .index_of import index_of
+
+def replace_key(table ArrayHashMap!mut, position Int, key Str!take) -> Bool:
+    if not (position in 0..len(table.rows)):
+        return false
+    existing := index_of(table, key) || -1
+    if existing >= 0 and existing != position:
+        return false
+    table.rows[position].key = key!take
+    reindex(table!mut)
+    return true

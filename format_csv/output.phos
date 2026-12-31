@@ -1,0 +1,55 @@
+from "io_stream" import IoErr
+from .writer_types import CsvWriteOptions, CsvWriteErr
+from .writer import render_row
+
+type CsvOutput all:
+    records Int
+    written Int
+    stopped Bool
+    text Str
+
+def csv_output() -> CsvOutput:
+    return CsvOutput(0, 0, false, "")
+
+type CsvOutputErr one:
+    from CsvWriteErr
+    Io(cause IoErr, record Int, written Int)
+    NoProgress(record Int, written Int)
+    InvalidCount(record Int, written Int)
+    Stopped
+
+# Move the allocation to a byte list for arbitrary (even mid-scalar)
+# writes. An empty byte list is valid UTF-8 and retains its capacity.
+def!rs wire_bytes(state CsvOutput!mut) -> List[U8]:
+    return rs(state!mut) -> List[U8] { std::mem::take(&mut state.text).into_bytes() }
+
+def!rs recycle(state CsvOutput!mut, data List[U8]!take):
+    rs(state!mut, data!take) {
+        data.clear();
+        state.text = String::from_utf8(data).expect("empty byte list");
+    }
+
+def write_stream[Writer](sink Writer!mut, state CsvOutput!mut, fields Slice[Str], options CsvWriteOptions) -> Result[Int, CsvOutputErr]:
+    if state.stopped:
+        return Err(CsvOutputErr.Stopped)
+    size := render_row(state.text!mut, fields, options, state.records, state.written)?
+    data := wire_bytes(state!mut)
+    state.stopped = true
+    offset := 0
+    while offset < size:
+        part Slice[U8] := data[offset..size]
+        result Result[Int, IoErr] := sink.write(part)
+        match result!take:
+            Err(cause):
+                return Err(CsvOutputErr.Io(cause!take, state.records, state.written))
+            Ok(count):
+                if count == 0:
+                    return Err(CsvOutputErr.NoProgress(state.records, state.written))
+                if count < 0 or count > size - offset:
+                    return Err(CsvOutputErr.InvalidCount(state.records, state.written))
+                state.written += count
+                offset += count
+    recycle(state!mut, data!take)
+    state.records += 1
+    state.stopped = false
+    return size

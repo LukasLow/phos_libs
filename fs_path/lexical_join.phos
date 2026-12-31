@@ -1,0 +1,34 @@
+from .path_parts import PathRoot, PathParts, PathFlavor
+from .path_err import PathErr
+from .lexical_parse import has_nt_prefix, lexical_parse
+
+def root_relative(root PathRoot) -> Bool:
+    match root:
+        PathRoot.Relative:
+            return true
+        _:
+            return false
+
+def append_components(target List[Str]!mut, source List[Str]!take, begin Int):
+    index := 0
+    for component in source!take:
+        if index >= begin:
+            target.append(component!take)
+        index += 1
+
+def extend_parts(first PathParts!take, second PathParts!take, begin Int) -> PathParts:
+    if len(second.components) > 0 or second.trailing_separator:
+        first.trailing_separator = second.trailing_separator
+    append_components(first.components!mut, second.components!take, begin)
+    return first!take
+
+# RHS must be ordinary relative text, never an implicit root/drive replacement.
+def lexical_join(left Str, right Str, flavor PathFlavor) -> Result[PathParts, PathErr]:
+    first := lexical_parse(left, flavor)?
+    second := lexical_parse(right, flavor)?
+    if not root_relative(second.root):
+        return Err(PathErr.RootedRight)
+    joined := extend_parts(first!take, second!take, 0)
+    if has_nt_prefix(joined.root, joined.components, joined.trailing_separator):
+        return Err(PathErr.UnsupportedNamespace)
+    return joined!take

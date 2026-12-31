@@ -1,0 +1,50 @@
+from .json_err import JsonErr
+from .decode_string import finish_utf8
+
+def hex_nibble(value U8) -> U8:
+    if value < 10:
+        return 48 + value
+    return 87 + value
+
+def escaped_control(output List[U8]!mut, byte U8):
+    output.append(92)
+    match byte:
+        8: output.append(98)
+        9: output.append(116)
+        10: output.append(110)
+        12: output.append(102)
+        13: output.append(114)
+        _:
+            output.append(117)
+            output.append(48)
+            output.append(48)
+            output.append(hex_nibble(byte // 16))
+            output.append(hex_nibble(byte % 16))
+
+# Shared escaping loop for ordinary string token encoding and the bounded
+# writer, which preflights exact encoded size before reserving its buffer.
+def append_escaped_content(output List[U8]!mut, source List[U8]):
+    for byte in source:
+        if byte == 34 or byte == 92:
+            output.append(92)
+            output.append(byte)
+        else:
+            if byte < 32:
+                escaped_control(output!mut, byte)
+            else:
+                output.append(byte)
+def encode_bytes(source List[U8]) -> Result[Str, JsonErr]:
+    output List[U8] := [34]
+    append_escaped_content(output!mut, source)
+    output.append(34)
+    return finish_utf8(output!take)?
+
+# Read-only List[U8] parameters lower to Rust &[u8]. Keep the UTF-8
+# borrow local to the call; no owned input list is made.
+def!rs encode_string(value Str) -> Result[Str, JsonErr]:
+    result := rs(value) -> Result[Str, JsonErr] { encode_bytes(value.as_bytes()) }
+    return result?
+
+test "Escapes und Unicode":
+    literal := encode_string("ä😀\n") || ""
+    assert literal == "\"ä😀\\n\""

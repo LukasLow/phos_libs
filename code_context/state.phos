@@ -1,0 +1,55 @@
+import "time_deadline" as deadline
+
+# A Signal owns exactly one reference. Its refined payload is read-only,
+# even through a mutable Context. Never expose a raw-ID adoption or release
+# helper: callers can import the state submodule.
+type Signal U64 where self > 0
+
+def!rs Signal.__before_free__(self!mut):
+    extern "./signals.rs"
+    identity := self.value
+    rs(identity) { signals::release(identity); }
+
+type Context all:
+    limit deadline:Deadline
+    signal Signal
+
+def!rs root(limit deadline:Deadline) -> Context:
+    extern "./signals.rs"
+    identity := rs() -> U64 { signals::create(0, None) }
+    if identity > 0:
+        return Context(deadline:at(limit.expires_at), Signal(identity))
+    return rs() -> Context { unreachable!("missing root signal") }
+
+def!rs new_signal(parent Context) -> Signal:
+    extern "./signals.rs"
+    identity := rs(parent) -> U64 { signals::create(parent.signal.value, None) }
+    if identity > 0:
+        return Signal(identity)
+    return rs() -> Signal { unreachable!("missing parent signal") }
+
+def!rs new_binding(parent Context, key Str, value Str) -> Signal:
+    extern "./signals.rs"
+    identity := rs(parent, key, value) -> U64 { signals::create(parent.signal.value, Some((key.clone(), value.clone()))) }
+    if identity > 0:
+        return Signal(identity)
+    return rs() -> Signal { unreachable!("missing parent signal") }
+
+def!rs cancel(active Context):
+    extern "./signals.rs"
+    rs(active) { signals::cancel(active.signal.value); }
+
+def!rs cancelled(active Context) -> Bool:
+    extern "./signals.rs"
+    return rs(active) -> Bool { signals::cancelled(active.signal.value) }
+
+def!rs value(active Context, key Str) -> Str?:
+    extern "./signals.rs"
+    return rs(active, key) -> Str? { signals::value(active.signal.value, key) }
+
+def!rs snapshot(active Context) -> Context:
+    extern "./signals.rs"
+    identity := rs(active) -> U64 { signals::retain(active.signal.value) }
+    if identity > 0:
+        return Context(deadline:at(active.limit.expires_at), Signal(identity))
+    return rs() -> Context { unreachable!("missing active signal") }

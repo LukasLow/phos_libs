@@ -1,0 +1,184 @@
+from .decode_stored_fixed import decode_deflate, append_run, copy_run
+from .deflate_output import BitOutput, EncodeErr, charge, put, pad
+from .deflate_matches import tokenize, choose_level
+from .deflate_codes import send_tokens
+
+type DeflateWriter all:
+    level Int
+    input_left Int
+    data List[U8]
+    begin Int
+    out BitOutput
+    offset Int
+    consumed Int
+    written Int
+    flushing Bool
+    finishing Bool
+    sealed Bool
+    done Bool
+    failed Bool
+
+def deflate_writer(level Int, input_limit Int, output_limit Int, work_limit Int, dictionary Slice[U8]) -> Result[DeflateWriter, EncodeErr]:
+    if level < 0 or level > 3:
+        return Err(EncodeErr.InvalidLevel)
+    if input_limit < 0 or output_limit < 0 or work_limit < 0:
+        return Err(EncodeErr.InvalidLimit)
+    out := BitOutput([], 0, 0, output_limit, work_limit)
+    history List[U8] := []
+    if level > 0:
+        first := 0
+        if len(dictionary) > 32768:
+            first = len(dictionary) - 32768
+        charge(out!mut, len(dictionary) - first)?
+        append_run(history!mut, dictionary[first..len(dictionary)])
+    size := len(history)
+    return DeflateWriter(level, input_limit, history!take, size, out!take, 0, 0, 0, false, false, false, false, false)
+
+# A nonfinal compressed block is followed by a byte-aligned sync marker.
+# Thus even a one-byte destination can drain complete flushes.
+def write_block(out BitOutput!mut, data Slice[U8], begin Int, requested Int, last Bool) -> Result[None, EncodeErr]:
+    level := requested
+    if level == 3:
+        level = choose_level(data, begin, out!mut)?
+    header := level * 2
+    if last:
+        header += 1
+    put(out!mut, header, 3)?
+    if level == 0:
+        pad(out!mut)?
+        size := len(data) - begin
+        put(out!mut, size, 16)?
+        put(out!mut, 65535 - size, 16)?
+        if size > out.available:
+            return Err(EncodeErr.OutputLimitExceeded)
+        charge(out!mut, size)?
+        out.available -= size
+        append_run(out.bytes!mut, data[begin..len(data)])
+    else:
+        tokens := tokenize(data, begin, out!mut)?
+        send_tokens(out!mut, tokens, level == 2)?
+        if not last:
+            put(out!mut, 0, 3)?
+            pad(out!mut)?
+            put(out!mut, 0, 16)?
+            put(out!mut, 65535, 16)?
+        pad(out!mut)?
+    return None
+
+def seal(state DeflateWriter!mut, last Bool) -> Result[None, EncodeErr]:
+    write_block(state.out!mut, state.data, state.begin, state.level, last)?
+    history List[U8] := []
+    if not last and state.level > 0:
+        first := 0
+        if len(state.data) > 32768:
+            first = len(state.data) - 32768
+        cost := len(state.data) - first
+        charge(state.out!mut, cost)?
+        append_run(history!mut, state.data[first..len(state.data)])
+    state.begin = len(history)
+    state.data = history!take
+    return None
+
+def drain_output(state DeflateWriter!mut, destination Slice[U8]!mut) -> Bool:
+    pos := state.written
+    first := state.offset
+    count := len(state.out.bytes) - first
+    if count > len(destination) - pos:
+        count = len(destination) - pos
+    copy_run(destination[pos..pos + count]!mut, state.out.bytes[first..first + count])
+    state.written += count
+    state.offset += count
+    if state.offset < len(state.out.bytes):
+        return false
+    state.out.bytes.clear()
+    state.offset = 0
+    return true
+
+def writer_update(state DeflateWriter!mut, data Slice[U8], destination Slice[U8]!mut) -> Result[None, EncodeErr]:
+    state.consumed = 0
+    state.written = 0
+    if state.failed or state.flushing or state.finishing:
+        return Err(EncodeErr.InvalidState)
+    state.failed = true
+    if len(data) > state.input_left:
+        return Err(EncodeErr.InputLimitExceeded)
+    while drain_output(state!mut, destination!mut) and state.consumed < len(data):
+        if len(state.data) - state.begin == 32768:
+            seal(state!mut, false)?
+        else:
+            count := 32768 - (len(state.data) - state.begin)
+            if count > len(data) - state.consumed:
+                count = len(data) - state.consumed
+            charge(state.out!mut, count)?
+            pos := state.consumed
+            append_run(state.data!mut, data[pos..pos + count])
+            state.input_left -= count
+            state.consumed += count
+    state.failed = false
+    return None
+
+def writer_flush(state DeflateWriter!mut, destination Slice[U8]!mut) -> Result[None, EncodeErr]:
+    state.consumed = 0
+    state.written = 0
+    if state.failed or state.finishing:
+        return Err(EncodeErr.InvalidState)
+    state.failed = true
+    # An automatic block waiting to drain already ends at a sync point.
+    if not state.flushing and len(state.out.bytes) == 0:
+        seal(state!mut, false)?
+    state.flushing = not drain_output(state!mut, destination!mut)
+    state.failed = false
+    return None
+
+def writer_finish(state DeflateWriter!mut, destination Slice[U8]!mut) -> Result[None, EncodeErr]:
+    state.consumed = 0
+    state.written = 0
+    if state.failed or state.flushing:
+        return Err(EncodeErr.InvalidState)
+    state.failed = true
+    state.finishing = true
+    if not state.sealed:
+        if not drain_output(state!mut, destination!mut):
+            state.failed = false
+            return None
+        seal(state!mut, true)?
+        state.sealed = true
+    state.done = drain_output(state!mut, destination!mut)
+    state.failed = false
+    return None
+
+def encode_deflate(data Slice[U8], level Int, output_limit Int, work_limit Int, dictionary Slice[U8]) -> Result[List[U8], EncodeErr]:
+    state := deflate_writer(level, len(data), output_limit, work_limit, dictionary)?
+    pos := 0
+    if state.begin == 0:
+        # The complete input already supplies history. Borrow the preceding
+        # window instead of copying it through the streaming state.
+        first := 0
+        while len(data) - pos > 32768:
+            write_block(state.out!mut, data[first..pos + 32768], pos - first, level, false)?
+            first = pos
+            pos += 32768
+        write_block(state.out!mut, data[first..len(data)], pos - first, level, true)?
+        return state.out.bytes!take
+    while len(data) - pos > 32768:
+        charge(state.out!mut, 32768)?
+        append_run(state.data!mut, data[pos..pos + 32768])
+        seal(state!mut, false)?
+        pos += 32768
+    charge(state.out!mut, len(data) - pos)?
+    append_run(state.data!mut, data[pos..len(data)])
+    seal(state!mut, true)?
+    return state.out.bytes!take
+
+test "Rundlauf für gespeicherte, feste und dynamische Blöcke":
+    data List[U8] := []
+    for _step in 0..400:
+        data.append(65)
+        data.append(66)
+        data.append(67)
+    dictionary List[U8] := []
+    for level in 0..4:
+        encoded := encode_deflate(data, level, 4096, 10000000, dictionary) || []
+        assert len(encoded) > 0
+        decoded := decode_deflate(encoded, len(data), len(encoded), 10000000) || []
+        assert decoded == data

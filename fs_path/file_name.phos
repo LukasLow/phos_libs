@@ -1,0 +1,52 @@
+import "text_helpers" as str
+from "prim_core" import text_byte, text_slice
+
+def byte_len(value Str) -> Int:
+    return str:len(value)
+
+def byte_at(value Str, offset Int) -> Int:
+    return text_byte(value, offset) || -1
+
+def byte_slice(value Str, begin Int, end Int) -> Str?:
+    result := text_slice(value, begin, end)
+    match result!take:
+        Ok(part):
+            return part!take
+        Err(_reason):
+            return None
+
+type NameRange all:
+    begin Int
+    end Int
+
+# Slash-separated UTF-8 paths, independent of the host operating system.
+def name_range(value Str) -> NameRange?:
+    end := byte_len(value)
+    while end > 0:
+        while end > 0 and byte_at(value, end - 1) == 47:
+            end -= 1
+        if end == 0:
+            return None
+        begin := end
+        while begin > 0 and byte_at(value, begin - 1) != 47:
+            begin -= 1
+        if end - begin == 1 and byte_at(value, begin) == 46:
+            # Like Rust's lexical components, a trailing "." is ignored.
+            end = begin
+        elseif end - begin == 2 and byte_at(value, begin) == 46 and byte_at(value, begin + 1) == 46:
+            return None
+        else:
+            return NameRange(begin, end)
+    return None
+
+def file_name(value Str) -> Str?:
+    bounds := name_range(value)
+    if bounds != None:
+        return byte_slice(value, bounds.begin, bounds.end)
+    return None
+
+test "Slash-separated component boundaries":
+    name := file_name("dir///archive.tar.gz/./") || "missing"
+    assert name == "archive.tar.gz"
+    assert file_name("/") == None
+    assert file_name("dir/..") == None

@@ -1,0 +1,78 @@
+from .csv_err import CsvErr
+
+# Liest genau einen CSV-Datensatz mit optionalem abschließendem LF/CRLF.
+def!rs parse_record(value Str) -> Result[List[Str], CsvErr]:
+    # UTF-8-Brücke: nur an bekannten Skalargrenzen lesen, keine Eingabekopie.
+    byte_count := rs(value) -> Int { value.len() as i64 }
+    fields List[Str] := []
+    field Str := ""
+    byte_index := 0
+    index := 0
+    quote_start := 0
+    quoted := false
+    closed := false
+    while byte_index < byte_count:
+        point := rs(value, byte_index) -> Int { value[byte_index as usize..].chars().next().expect("CSV scalar boundary") as i64 }
+        width := 1
+        if point >= 65536:
+            width = 4
+        elseif point >= 2048:
+            width = 3
+        elseif point >= 128:
+            width = 2
+        if quoted:
+            if point == 34:
+                next := rs(value, byte_index) -> Int { value.as_bytes().get(byte_index as usize + 1).map(|&byte| i64::from(byte)).unwrap_or(-1) }
+                if next == 34:
+                    rs(field!mut) { field.push('"') }
+                    byte_index += 1
+                    index += 1
+                else:
+                    quoted = false
+                    closed = true
+            else:
+                rs(field!mut, point) { field.push(char::from_u32(point as u32).expect("CSV scalar invariant")) }
+        elseif point == 44:
+            fields.append(rs(field!mut) -> Str { std::mem::take(&mut field) })
+            closed = false
+        elseif point == 10 or point == 13:
+            if point == 13:
+                next := rs(value, byte_index) -> Int { value.as_bytes().get(byte_index as usize + 1).map(|&byte| i64::from(byte)).unwrap_or(-1) }
+                if next != 10:
+                    return Err(CsvErr.BareCarriageReturn(index))
+                byte_index += 1
+                index += 1
+            if byte_index + 1 < byte_count:
+                return Err(CsvErr.TrailingData(index + 1))
+            break
+        elseif closed:
+            return Err(CsvErr.AfterQuote(index))
+        elseif point == 34:
+            if field != "":
+                return Err(CsvErr.UnexpectedQuote(index))
+            quote_start = index
+            quoted = true
+        else:
+            rs(field!mut, point) { field.push(char::from_u32(point as u32).expect("CSV scalar invariant")) }
+        byte_index += width
+        index += 1
+    if quoted:
+        return Err(CsvErr.UnclosedQuote(quote_start))
+    fields.append(rs(field!mut) -> Str { std::mem::take(&mut field) })
+    return fields
+
+test "CSV-Felder und ungültige Anführungszeichen":
+    match parse_record("a,\"b,c\",\r\n"):
+        Ok(fields):
+            assert fields == ["a", "b,c", ""]
+        Err(_error):
+            assert false
+    match parse_record("\"offen"):
+        Ok(_fields):
+            assert false
+        Err(error):
+            match error:
+                UnclosedQuote(offset):
+                    assert offset == 0
+                _:
+                    assert false

@@ -1,0 +1,47 @@
+# Independent error vocabulary keeps prior decoder exhaustive matches intact.
+type StoredWriterErr one:
+    InvalidLimit
+    InputLimitExceeded
+    OutputLimitExceeded
+    IncompleteInput
+    InvalidState
+
+# Progress reports irrevocably consumed and written bytes, also on failure.
+type StoredWriterStep one:
+    Progress(consumed Int, written Int)
+    Finished(written Int)
+    Failed(consumed Int, written Int, cause StoredWriterErr)
+
+# Public alpha record; callers must preserve state between operations.
+# The writer retains only scalar block/header progress, never input bytes.
+type StoredWriter all:
+    input_limit Int
+    output_limit Int
+    total_input Int
+    total_output Int
+    block_length Int
+    remaining Int
+    header_offset Int
+    finishing Bool
+    finished Bool
+    failed Bool
+
+def stored_writer(input_limit Int, output_limit Int) -> Result[StoredWriter, StoredWriterErr]:
+    if input_limit < 0 or output_limit < 0:
+        return Err(StoredWriterErr.InvalidLimit)
+    return StoredWriter(input_limit, output_limit, 0, 0, 0, 0, 0, false, false, false)
+
+def writer_valid(state StoredWriter) -> Bool:
+    if state.input_limit < 0 or state.output_limit < 0 or state.total_input < 0 or state.total_output < state.total_input or state.total_input > state.input_limit or state.total_output > state.output_limit:
+        return false
+    if state.block_length < 0 or state.block_length > 65535 or state.remaining < 0 or state.remaining > state.block_length or state.header_offset < 0 or state.header_offset > 5:
+        return false
+    if state.finishing:
+        return state.block_length == 0 and state.remaining == 0 and (state.finished == (state.header_offset == 5)) and 5 - state.header_offset <= state.output_limit - state.total_output
+    if state.finished:
+        return false
+    if state.block_length == 0:
+        return state.remaining == 0 and state.header_offset == 0
+    if state.remaining == 0 or (state.header_offset < 5 and state.remaining != state.block_length):
+        return false
+    return state.remaining <= state.input_limit - state.total_input and 10 - state.header_offset + state.remaining <= state.output_limit - state.total_output

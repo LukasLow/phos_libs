@@ -1,0 +1,2 @@
+def!rs keys[Key Clone, Value](items Map[Key, Value]) -> List[Key]:
+    return rs(items) -> List[Key] { items.keys().cloned().collect() }

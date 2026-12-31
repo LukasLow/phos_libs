@@ -1,0 +1,2 @@
+def!rs clear[Key, Value](items Map[Key, Value]!mut):
+    rs(items) { items.clear(); }

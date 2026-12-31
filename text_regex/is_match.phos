@@ -1,0 +1,7 @@
+from .regex_pattern import RegexPattern
+from .regex_err import RegexErr
+from .find import find
+
+def is_match(pattern RegexPattern, source Str, start_byte Int, max_text_bytes Int, max_work Int) -> Result[Bool, RegexErr]:
+    result := find(pattern,source,start_byte,max_text_bytes,max_work)?
+    return result != None

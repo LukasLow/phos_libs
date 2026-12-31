@@ -1,0 +1,60 @@
+from .sextet import buffer, sextet, left2, left4, right2, right4, right6
+
+# Addiere den ASCII-Versatz 32 im Sechs-Bit-Wert mit Übertrag.
+def symbol(value U8) -> U8:
+    high U8 := 0
+    if (value & 32) != 0:
+        high = 64
+    return (value ^ 32) | high
+
+def!rs encode_line(data Slice[U8]) -> Result[Str, Str]:
+    size := len(data)
+    if size > 45:
+        return Err("Line exceeds 45 bytes")
+    if size == 0:
+        return " \n"
+    end := 1 + 4 * ((size + 2) // 3)
+    capacity := end + 1
+    output := buffer(capacity)?
+    if len(output) == 0:
+        return Err("Missing output buffer")
+    if not (end in 0..len(output)):
+        return Err("Incomplete output buffer")
+    output[0] = symbol(sextet(size))
+    encode_bytes(data, output[1..end]!mut)
+    output[end] = 10
+    # Geprüfte UTF-8-Übernahme ohne Kopie des Puffers.
+    text := rs(output) -> Result[Str, Str] {
+        String::from_utf8(output).map_err(|err| err.to_string())
+    }
+    return text?
+
+# Pro Schritt höchstens drei Bytes, rechts mit Nullbits ergänzt.
+# Die Eingabegrenze erlaubt maximal 15 Gruppen.
+def encode_bytes(data Slice[U8], output Slice[U8]!mut):
+    if len(data) == 0:
+        return
+    first := data[0]
+    second U8 := 0
+    third U8 := 0
+    if len(data) >= 3:
+        second = data[1]
+        third = data[2]
+    elseif len(data) == 2:
+        second = data[1]
+    if len(output) < 4:
+        return
+    output[0] = symbol(right2(first))
+    output[1] = symbol(left4(first & 3) | right4(second))
+    output[2] = symbol(left2(second & 15) | right6(third))
+    output[3] = symbol(third & 63)
+    if len(data) > 3:
+        width := len(output)
+        encode_bytes(data[3..len(data)], output[4..width]!mut)
+
+test "Vollständige und unvollständige Dreiergruppen":
+    data List[U8] := [67, 97, 116]
+    line := encode_line(data[0..3]) || ""
+    assert line == "#0V%T\n"
+    short := encode_line(data[0..1]) || ""
+    assert short == "!0P  \n"

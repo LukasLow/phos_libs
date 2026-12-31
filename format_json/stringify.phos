@@ -1,0 +1,292 @@
+import "data_list" as list
+import "text_string" as text
+from .json_value import JsonValue
+from .json_write_limits import JsonWriteLimits
+from .json_write_options import JsonWriteOptions
+from .json_write_err import JsonWriteErr
+from .json_err import JsonErr
+from .json_number_err import JsonNumberErr
+from .encode_string import append_escaped_content
+from .decode_string import finish_utf8
+from .validate_number import number_bytes
+
+# Preflight the exact encoded size without creating an encoded string.
+# Count the same byte escapes as encode_bytes; use subtraction, never
+# sum potentially overflowing lengths. Raw data is already a valid Str.
+def check_escaped_size(data List[U8], remaining Int, max_string Int, output_limit Int) -> Result[Int, JsonWriteErr]:
+    if len(data) > max_string:
+        return Err(JsonWriteErr.StringByteLimit)
+    if remaining < 2:
+        return Err(JsonWriteErr.OutputLimit(output_limit))
+    left := remaining - 2
+    for byte in data:
+        cost := 1
+        if byte == 34 or byte == 92 or byte == 8 or byte == 9 or byte == 10 or byte == 12 or byte == 13:
+            cost = 2
+        else:
+            if byte < 32:
+                cost = 6
+        if cost > left:
+            return Err(JsonWriteErr.OutputLimit(output_limit))
+        left -= cost
+    return remaining - left
+
+def!rs encode_writer_bytes(data List[U8], size Int) -> Result[Str, JsonWriteErr]:
+    result := rs(data, size) -> Result[Str, JsonWriteErr] {
+        let capacity = usize::try_from(size).map_err(|_| JsonWriteErr::AllocationFailed)?;
+        let mut output = Vec::new();
+        output.try_reserve_exact(capacity).map_err(|_| JsonWriteErr::AllocationFailed)?;
+        output.push(34);
+        append_escaped_content(&mut output, data);
+        output.push(34);
+        finish_utf8(output).map_err(JsonWriteErr::InvalidString)
+    }
+    return result?
+
+def writer_string(data List[U8], remaining Int, limits JsonWriteLimits) -> Result[Str, JsonWriteErr]:
+    size := check_escaped_size(data, remaining, limits.max_string_bytes, limits.max_output_bytes)?
+    return encode_writer_bytes(data, size)?
+
+# Internal kind: 0 scalar, 1 array, 2 object. Returned metadata owns only
+# bounded token text or member order indices, never a cloned child tree.
+type WriterNode all:
+    kind Int
+    count Int
+    token Str
+    order List[Int]
+
+type WriterFrame all:
+    kind Int
+    count Int
+    next Int
+    order List[Int]
+
+# Narrow native navigation boundary: Phos cannot retain a stack of borrows
+# into nested owned sum types. Resolve a bounded index path for each visit,
+# never consume the source or move child values from it. Lexical validation
+# and escaping delegate to the existing Phos grammar.
+# BTreeMap<&str, i64> compares borrowed decoded names and yields sorted
+# indices (no value/name copies). No recursion.
+def!rs inspect_writer_node(root JsonValue, path List[Int], key_only Bool, limits JsonWriteLimits, options JsonWriteOptions, remaining Int, remaining_nodes Int) -> Result[WriterNode, JsonWriteErr]:
+    result := rs(root, path, key_only, limits, options, remaining, remaining_nodes) -> Result[WriterNode, JsonWriteErr] {
+        let mut current = root;
+        let mut name = None;
+        for &idx in path {
+            let idx = usize::try_from(idx).map_err(|_| JsonWriteErr::InvalidPath)?;
+            match current {
+                JsonValue::Array(items) => {
+                    current = items.get(idx).ok_or(JsonWriteErr::InvalidPath)?;
+                    name = None;
+                }
+                JsonValue::Object(members) => {
+                    let child = members.get(idx).ok_or(JsonWriteErr::InvalidPath)?;
+                    name = Some(child.name.as_str());
+                    current = &child.value;
+                }
+                _ => return Err(JsonWriteErr::InvalidPath),
+            }
+        }
+        let scalar = |token| WriterNode { kind: 0, count: 0, token, order: Vec::new() };
+        let constant = |s: &str| {
+            if s.len() as i64 > remaining {
+                Err(JsonWriteErr::OutputLimit(limits.max_output_bytes))
+            } else {
+                Ok(scalar(s.to_owned()))
+            }
+        };
+        if key_only {
+            return writer_string(name.ok_or(JsonWriteErr::InvalidPath)?.as_bytes(), remaining, limits).map(scalar);
+        }
+        let container = |kind: i64, count: i64, min_per_item: i64| {
+            if path.len() as i64 >= limits.max_depth {
+                return Err(JsonWriteErr::DepthLimit(path.len() as i64 + 1));
+            }
+            if count > limits.max_members { return Err(JsonWriteErr::MemberLimit); }
+            if count > remaining_nodes { return Err(JsonWriteErr::NodeLimit); }
+            // Minimum compact bytes: two delimiters; nonempty array
+            // values require >=1 plus comma, object requires >=4 plus comma.
+            if remaining < 2 || (count > 0 && count > (remaining - 1) / min_per_item) {
+                return Err(JsonWriteErr::OutputLimit(limits.max_output_bytes));
+            }
+            Ok(WriterNode { kind, count, token: String::new(), order: Vec::new() })
+        };
+        match current {
+            JsonValue::Null => constant("null"),
+            JsonValue::Bool(yes) => constant(if *yes { "true" } else { "false" }),
+            JsonValue::Number(source) => {
+                if source.len() as i64 > limits.max_number_bytes { return Err(JsonWriteErr::NumberByteLimit); }
+                if source.len() as i64 > remaining { return Err(JsonWriteErr::OutputLimit(limits.max_output_bytes)); }
+                number_bytes(source.as_bytes(), limits.max_number_bytes).map_err(JsonWriteErr::InvalidNumber)?;
+                Ok(scalar(source.clone()))
+            }
+            JsonValue::String(value) => writer_string(value.as_bytes(), remaining, limits).map(scalar),
+            JsonValue::Array(items) => container(1, items.len() as i64, 2),
+            JsonValue::Object(members) => {
+                let mut node = container(2, members.len() as i64, 5)?;
+                let mut left = limits.max_name_bytes;
+                let mut seen = std::collections::BTreeMap::new();
+                for (idx, child) in members.iter().enumerate() {
+                    let size = child.name.len() as i64;
+                    if size > limits.max_string_bytes { return Err(JsonWriteErr::StringByteLimit); }
+                    if size > left { return Err(JsonWriteErr::NameByteLimit(idx as i64)); }
+                    left -= size;
+                    if seen.insert(child.name.as_str(), idx as i64).is_some() {
+                        return Err(JsonWriteErr::DuplicateName(idx as i64));
+                    }
+                }
+                node.order = if options.sort_keys {
+                    seen.into_values().collect()
+                } else {
+                    (0..members.len() as i64).collect()
+                };
+                Ok(node)
+            }
+        }
+    }
+    return result?
+
+def!rs writer_frame(node WriterNode!take) -> WriterFrame:
+    return rs(node) -> WriterFrame {
+        WriterFrame { kind: node.kind, count: node.count, next: 0, order: node.order }
+    }
+
+def pop_writer_frame(stack List[WriterFrame]!mut) -> Result[WriterFrame, JsonWriteErr]:
+    last := list:pop(stack!mut)
+    match last!take:
+        Some(value): return value!take
+        None: return Err(JsonWriteErr.InvalidPath)
+
+def pop_writer_path(path List[Int]!mut) -> Result[None, JsonWriteErr]:
+    last := list:pop(path!mut)
+    match last!take:
+        Some(_value): return None
+        None: return Err(JsonWriteErr.InvalidPath)
+
+# Checked lookup in the borrowed metadata frame. The native test checker
+# cannot prove the nested field List bound for a reassigned index.
+def!rs writer_order_index(frame WriterFrame, index Int) -> Result[Int, JsonWriteErr]:
+    result := rs(frame, index) -> Result[Int, JsonWriteErr] {
+        usize::try_from(index).ok().and_then(|i| frame.order.get(i).copied()).ok_or(JsonWriteErr::InvalidPath)
+    }
+    return result?
+
+def remaining_output(output text:Builder, limits JsonWriteLimits) -> Int:
+    return limits.max_output_bytes - text:builder_byte_len(output)
+
+def append_token(output text:Builder!mut, value Str, limits JsonWriteLimits) -> Result[None, JsonWriteErr]:
+    if text:byte_len(value) > remaining_output(output, limits):
+        return Err(JsonWriteErr.OutputLimit(limits.max_output_bytes))
+    text:builder_append(output!mut, value)
+    return None
+
+def append_indent(output text:Builder!mut, depth Int, limits JsonWriteLimits, options JsonWriteOptions) -> Result[None, JsonWriteErr]:
+    if options.indent == 0:
+        return None
+    # indent <= 8 and path depth <= 128. No multiplication overflow.
+    amount := depth * options.indent
+    if remaining_output(output, limits) < amount + 1:
+        return Err(JsonWriteErr.OutputLimit(limits.max_output_bytes))
+    text:builder_append(output!mut, "\n")
+    for _index in 0..amount:
+        text:builder_append(output!mut, " ")
+    return None
+
+def prepare_writer_child(root JsonValue, path List[Int]!mut, frame WriterFrame!mut, output text:Builder!mut, limits JsonWriteLimits, options JsonWriteOptions, remaining_nodes Int) -> Result[None, JsonWriteErr]:
+    if remaining_nodes <= 0:
+        return Err(JsonWriteErr.NodeLimit)
+    if frame.next > 0:
+        append_token(output!mut, ",", limits)?
+    child := frame.next
+    if frame.kind == 2:
+        child = writer_order_index(frame, child)?
+    path.append(child)
+    frame.next += 1
+    append_indent(output!mut, len(path), limits, options)?
+    if frame.kind == 2:
+        key := inspect_writer_node(root, path, true, limits, options, remaining_output(output, limits), remaining_nodes)?
+        append_token(output!mut, key.token, limits)?
+        append_token(output!mut, ":", limits)?
+        if options.indent > 0:
+            append_token(output!mut, " ", limits)?
+    return None
+
+def check_write_limits(limits JsonWriteLimits, options JsonWriteOptions) -> Result[None, JsonWriteErr]:
+    if limits.max_output_bytes < 0 or limits.max_depth < 0 or limits.max_depth > 128 or limits.max_nodes < 0 or limits.max_members < 0 or limits.max_string_bytes < 0 or limits.max_number_bytes < 0 or limits.max_name_bytes < 0:
+        return Err(JsonWriteErr.InvalidLimit)
+    if options.indent < 0 or options.indent > 8:
+        return Err(JsonWriteErr.InvalidIndent)
+    return None
+
+# Borrow the raw tree. No recursive traversal/clone/Drop of the input;
+# an error drops only the bounded output, index/frame metadata.
+def stringify(root JsonValue, limits JsonWriteLimits, options JsonWriteOptions) -> Result[Str, JsonWriteErr]:
+    check_write_limits(limits, options)?
+    path List[Int] := []
+    stack List[WriterFrame] := []
+    output text:Builder := text:builder()
+    remaining_nodes := limits.max_nodes
+    while true:
+        if remaining_nodes == 0:
+            return Err(JsonWriteErr.NodeLimit)
+        remaining_nodes -= 1
+        node := inspect_writer_node(root, path, false, limits, options, remaining_output(output, limits), remaining_nodes)?
+        if node.kind == 0:
+            append_token(output!mut, node.token, limits)?
+        else:
+            kind := node.kind
+            count := node.count
+            if kind == 1:
+                append_token(output!mut, "[", limits)?
+            else:
+                append_token(output!mut, "{", limits)?
+            if count > 0:
+                frame := writer_frame(node!take)
+                prepare_writer_child(root, path!mut, frame!mut, output!mut, limits, options, remaining_nodes)?
+                stack.append(frame!take)
+                continue
+            if kind == 1:
+                append_token(output!mut, "]", limits)?
+            else:
+                append_token(output!mut, "}", limits)?
+        # Scalar or empty container done. Close finished ancestors until
+        # there is another child, or finish the entire root.
+        while true:
+            if len(stack) == 0:
+                return text:builder_finish(output!mut)
+            pop_writer_path(path!mut)?
+            frame := pop_writer_frame(stack!mut)?
+            if frame.next < frame.count:
+                prepare_writer_child(root, path!mut, frame!mut, output!mut, limits, options, remaining_nodes)?
+                stack.append(frame!take)
+                break
+            append_indent(output!mut, len(path), limits, options)?
+            if frame.kind == 1:
+                append_token(output!mut, "]", limits)?
+            else:
+                append_token(output!mut, "}", limits)?
+    return Err(JsonWriteErr.InvalidPath)
+
+test "bounded writer":
+    limits := JsonWriteLimits(16, 1, 2, 1, 8, 8, 8)
+    options := JsonWriteOptions(0, false)
+    members List[JsonValue] := [JsonValue.Number("-0e+1")]
+    root := JsonValue.Array(members!take)
+    match stringify(root, limits, options):
+        Ok(encoded): assert encoded == "[-0e+1]"
+        Err(_error): assert false
+    match stringify(root, JsonWriteLimits(6,1,2,1,8,8,8), options):
+        Ok(_value): assert false
+        Err(error):
+            match error:
+                JsonWriteErr.OutputLimit(limit): assert limit == 6
+                _: assert false
+
+test "empty writer stacks retain the path error":
+    frames List[WriterFrame] := []
+    path List[Int] := []
+    match pop_writer_frame(frames!mut):
+        Ok(_frame): assert false
+        Err(cause): assert cause == JsonWriteErr.InvalidPath
+    match pop_writer_path(path!mut):
+        Ok(_index): assert false
+        Err(cause): assert cause == JsonWriteErr.InvalidPath

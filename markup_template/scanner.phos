@@ -1,0 +1,72 @@
+from .template_err import TemplateErr
+from .bounded_template_err import BoundedTemplateErr
+
+type TemplateTokenKind one:
+    Literal
+    EscapedBrace
+    Placeholder
+
+type TemplateToken all:
+    kind TemplateTokenKind
+    begin Int
+    end Int
+    offset Int
+
+type TemplateCursor all:
+    byte_at Int
+    scalar Int
+
+def!rs template_byte_length(pattern Str) -> Int:
+    return rs(pattern) -> Int { pattern.len() as i64 }
+
+# Caller verifies cursor is before EOF and at a scalar boundary.
+# One output token: a literal scalar, doubled brace, or complete placeholder.
+def!rs next_template_token(pattern Str, cursor TemplateCursor!mut) -> Result[TemplateToken, TemplateErr]:
+    begin := cursor.byte_at
+    scalar := cursor.scalar
+    end := template_byte_length(pattern)
+    point := rs(pattern, begin) -> Int { pattern[begin as usize..].chars().next().expect("template boundary") as i64 }
+    width := rs(point) -> Int { char::from_u32(point as u32).expect("template scalar").len_utf8() as i64 }
+    next_byte := begin + width
+    next_scalar := scalar + 1
+    kind := TemplateTokenKind.Literal
+    if point == 123 or point == 125:
+        doubled := rs(pattern, next_byte, point) -> Bool { pattern.as_bytes().get(next_byte as usize).is_some_and(|&b| b as i64 == point) }
+        if doubled:
+            next_byte += 1
+            next_scalar += 1
+            kind = TemplateTokenKind.EscapedBrace
+        elseif point == 125:
+            return Err(TemplateErr.UnexpectedClose(scalar))
+        else:
+            name_start := next_byte
+            name_end := -1
+            while next_byte < end:
+                name_point := rs(pattern, next_byte) -> Int { pattern[next_byte as usize..].chars().next().expect("template boundary") as i64 }
+                if name_point == 125:
+                    name_end = next_byte
+                    break
+                letter := (name_point >= 65 and name_point <= 90) or (name_point >= 97 and name_point <= 122) or name_point == 95
+                digit := name_point >= 48 and name_point <= 57
+                if not letter and (not digit or next_byte == name_start):
+                    return Err(TemplateErr.InvalidName(next_scalar))
+                next_byte += 1
+                next_scalar += 1
+            if name_end < 0:
+                return Err(TemplateErr.UnclosedPlaceholder(scalar))
+            if name_end == name_start:
+                return Err(TemplateErr.MissingName(scalar))
+            next_byte += 1
+            next_scalar += 1
+            kind = TemplateTokenKind.Placeholder
+    cursor.byte_at = next_byte
+    cursor.scalar = next_scalar
+    return TemplateToken(kind!take, begin, next_byte, scalar)
+
+def bounded_template_token(pattern Str, cursor TemplateCursor!mut) -> Result[TemplateToken, BoundedTemplateErr]:
+    scanned := next_template_token(pattern, cursor!mut)
+    match scanned!take:
+        Ok(token):
+            return token!take
+        Err(error):
+            return Err(BoundedTemplateErr.Template(error!take))

@@ -1,0 +1,35 @@
+from .json_number_err import JsonNumberErr
+
+type JsonPathStep one:
+    Key(name Str)
+    Index(index Int)
+
+type JsonKind one:
+    Null
+    Bool
+    Number
+    String
+    Array
+    Object
+
+# Limits apply to one lookup. Member/name budgets are cumulative across
+# every visited object. Name bytes include the requested key and each
+# compared member name; value bytes bound the selected scalar text.
+type JsonAccessLimits all:
+    max_steps Int
+    max_members Int
+    max_name_bytes Int
+    max_value_bytes Int
+
+type JsonAccessErr one:
+    InvalidLimits
+    StepLimit(limit Int)
+    MemberLimit(step Int, limit Int)
+    NameByteLimit(step Int, limit Int)
+    ValueByteLimit(step Int, limit Int)
+    WrongKind(step Int, expected JsonKind, actual JsonKind)
+    MissingName(step Int)
+    DuplicateName(step Int)
+    IndexOutOfBounds(step Int, index Int)
+    InvalidNumber(step Int, cause JsonNumberErr)
+    AllocationFailed(step Int)

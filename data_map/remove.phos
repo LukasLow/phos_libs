@@ -1,0 +1,2 @@
+def!rs remove[Key Ord, Value](items Map[Key, Value]!mut, key Key) -> Value?:
+    return rs(items, key) -> Value? { items.remove(key) }

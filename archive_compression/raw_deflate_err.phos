@@ -1,0 +1,6 @@
+from .deflate_err import DeflateErr
+
+# Preserve exhaustive matches on the prior stored/fixed subset's error type.
+type RawDeflateErr one:
+    from DeflateErr
+    InvalidTree

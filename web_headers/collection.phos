@@ -1,0 +1,136 @@
+from .types import HeaderField
+from .collection_types import Headers, HeaderCollectionErr
+from .header_name_eq import header_name_eq
+
+from .parse_headers import name_byte
+
+type ValueBounds all:
+    begin Int
+    end Int
+
+def header_validate_name(name Slice[U8], field Int) -> Result[Bool, HeaderCollectionErr]:
+    if len(name) == 0:
+        return Err(HeaderCollectionErr.InvalidName(field, 0))
+    for index in 0..len(name):
+        if index in 0..len(name):
+            if not name_byte(name[index]):
+                return Err(HeaderCollectionErr.InvalidName(field, index))
+    return true
+
+# Validate every raw byte, then find the trimmed semantic value.
+def header_value_bounds(value Slice[U8], field Int) -> Result[ValueBounds, HeaderCollectionErr]:
+    begin := -1
+    end := -1
+    for index in 0..len(value):
+        if index in 0..len(value):
+            item := value[index]
+            if (item < 32 and item != 9) or item == 127:
+                return Err(HeaderCollectionErr.InvalidValue(field, index))
+            if item != 32 and item != 9:
+                if begin < 0:
+                    begin = index
+                end = index + 1
+    if begin < 0:
+        return ValueBounds(0, 0)
+    return ValueBounds(begin, end)
+
+def header_copy_bytes(value Slice[U8], begin Int, end Int) -> List[U8]:
+    output List[U8] := []
+    for index in begin..end:
+        if index in 0..len(value):
+            output.append(value[index])
+    return output
+
+def header_owned_field(name Slice[U8], value Slice[U8], bounds ValueBounds) -> HeaderField:
+    name_copy := header_copy_bytes(name, 0, len(name))
+    value_copy := header_copy_bytes(value, bounds.begin, bounds.end)
+    return HeaderField(name_copy!take, value_copy!take)
+
+
+# No field combination; all names retain supplied spelling.
+def header_append(state Headers!mut, name Slice[U8], value Slice[U8]) -> Result[Bool, HeaderCollectionErr]:
+    _ := header_validate_name(name, -1)?
+    bounds := header_value_bounds(value, -1)?
+    field := header_owned_field(name, value, bounds)
+    state.fields.append(field!take)
+    return true
+
+# Move the previous collection vector; no clone of unrelated field bytes.
+def!rs take_header_fields(state Headers!mut) -> List[HeaderField]:
+    return rs(state!mut) -> List[HeaderField] { std::mem::take(&mut state.fields) }
+
+# Replace all matches at the position of the first matching field, preserving
+# relative ordering of nonmatching fields. Append if absent.
+def header_set(state Headers!mut, name Slice[U8], value Slice[U8]) -> Result[Bool, HeaderCollectionErr]:
+    _ := header_validate_name(name, -1)?
+    bounds := header_value_bounds(value, -1)?
+    previous := take_header_fields(state!mut)
+    replacement List[HeaderField] := []
+    inserted := false
+    for field in previous!take:
+        if header_name_eq(field.name, name):
+            if not inserted:
+                fresh := header_owned_field(name, value, bounds)
+                replacement.append(fresh!take)
+                inserted = true
+        else:
+            replacement.append(field!take)
+    if not inserted:
+        fresh := header_owned_field(name, value, bounds)
+        replacement.append(fresh!take)
+    state.fields = replacement!take
+    return true
+
+def header_remove(state Headers!mut, name Slice[U8]) -> Result[Int, HeaderCollectionErr]:
+    _ := header_validate_name(name, -1)?
+    previous := take_header_fields(state!mut)
+    replacement List[HeaderField] := []
+    removed := 0
+    for field in previous!take:
+        if header_name_eq(field.name, name):
+            removed += 1
+        else:
+            replacement.append(field!take)
+    state.fields = replacement!take
+    return removed
+
+def header_lookup_valid(name Slice[U8]) -> Bool:
+    valid := header_validate_name(name, -1) || false
+    return valid
+
+def header_contains(state Headers, name Slice[U8]) -> Bool:
+    if not header_lookup_valid(name):
+        return false
+    for field in state.fields:
+        if header_name_eq(field.name, name):
+            return true
+    return false
+
+# Explicit independent owned copies, not borrowed lifetime views.
+def header_get(state Headers, name Slice[U8]) -> List[U8]?:
+    if not header_lookup_valid(name):
+        return None
+    for field in state.fields:
+        if header_name_eq(field.name, name):
+            return header_copy_bytes(field.value, 0, len(field.value))
+    return None
+
+def header_get_all(state Headers, name Slice[U8]) -> List[List[U8]]:
+    output List[List[U8]] := []
+    if not header_lookup_valid(name):
+        return output
+    for field in state.fields:
+        if header_name_eq(field.name, name):
+            copy := header_copy_bytes(field.value, 0, len(field.value))
+            output.append(copy!take)
+    return output
+
+def header_count(state Headers) -> Int:
+    return len(state.fields)
+
+# Indexed iteration in wire order, with an explicit independent copy.
+def header_at(state Headers, index Int) -> HeaderField?:
+    if index in 0..len(state.fields):
+        field := state.fields[index]!read
+        return header_owned_field(field.name, field.value, ValueBounds(0, len(field.value)))
+    return None

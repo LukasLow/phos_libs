@@ -1,0 +1,6 @@
+import "time_clock" as time
+
+# A fixed absolute coordinate in one process-local or controlled clock domain.
+# Like Instant, these public alpha fields are not an opaque/security boundary.
+type Deadline all:
+    expires_at time:Instant

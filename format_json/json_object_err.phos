@@ -1,0 +1,5 @@
+type JsonObjectErr one:
+    InvalidLimit
+    MemberLimit(limit Int)
+    NameByteLimit(member_index Int)
+    DuplicateName(member_index Int)

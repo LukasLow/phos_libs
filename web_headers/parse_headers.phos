@@ -1,0 +1,85 @@
+from .types import HeaderBlock, HeaderField, HeaderErr
+
+# RFC 9110 token (tchar), ASCII only.
+def name_byte(item U8) -> Bool:
+    return (item >= 48 and item <= 57) or (item >= 65 and item <= 90) or (item >= 97 and item <= 122) or item == 33 or (item >= 35 and item <= 39) or item == 42 or item == 43 or item == 45 or item == 46 or (item >= 94 and item <= 96) or item == 124 or item == 126
+
+# Parse the field section only (no request/status line); stop at the empty CRLF.
+def parse_headers(data Slice[U8], limit Int) -> Result[HeaderBlock, HeaderErr]:
+    if limit <= 0:
+        return Err(HeaderErr.InvalidLimit)
+    fields List[HeaderField] := []
+    name List[U8] := []
+    seen_colon := false
+    pending_cr := false
+    line_start := 0
+    value_begin := -1
+    value_end := -1
+    for index in 0..len(data):
+        if index >= limit:
+            return Err(HeaderErr.LimitExceeded)
+        if index in 0..len(data):
+            item := data[index]
+            if pending_cr:
+                if item != 10:
+                    return Err(HeaderErr.InvalidLineEnding(index))
+                if index == line_start + 1:
+                    return HeaderBlock(fields=fields!take, consumed=index + 1)
+                if not seen_colon:
+                    return Err(HeaderErr.InvalidName(index - 1))
+                value List[U8] := []
+                if value_begin >= 0:
+                    for position in value_begin..value_end:
+                        if position in 0..len(data):
+                            value.append(data[position])
+                fields.append(HeaderField(name=name!take, value=value!take))
+                name = []
+                seen_colon = false
+                pending_cr = false
+                line_start = index + 1
+                value_begin = -1
+                value_end = -1
+            elseif item == 13:
+                pending_cr = true
+            elseif item == 10:
+                return Err(HeaderErr.InvalidLineEnding(index))
+            elseif not seen_colon:
+                if item == 58:
+                    if len(name) == 0:
+                        return Err(HeaderErr.InvalidName(index))
+                    seen_colon = true
+                elseif not name_byte(item):
+                    return Err(HeaderErr.InvalidName(index))
+                else:
+                    name.append(item)
+            else:
+                if (item < 32 and item != 9) or item == 127:
+                    return Err(HeaderErr.InvalidValue(index))
+                if item != 32 and item != 9:
+                    if value_begin < 0:
+                        value_begin = index
+                    value_end = index + 1
+    if len(data) >= limit:
+        return Err(HeaderErr.LimitExceeded)
+    return Err(HeaderErr.Incomplete)
+
+
+test "Leerer Headerabschnitt und Größenlimit":
+    empty List[U8] := [13, 10]
+    result := parse_headers(empty, 2)
+    match result:
+        Ok(block):
+            assert block.consumed == 2
+            assert len(block.fields) == 0
+        Err(_):
+            assert false
+    too_small := parse_headers(empty, 1)
+    match too_small:
+        Ok(_):
+            assert false
+        Err(error):
+            match error:
+                LimitExceeded:
+                    assert true
+                _:
+                    assert false

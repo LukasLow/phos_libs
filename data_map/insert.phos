@@ -1,0 +1,2 @@
+def!rs insert[Key Ord, Value](items Map[Key, Value]!mut, key Key!take, value Value!take):
+    rs(items, key, value) { items.insert(key, value); }

@@ -1,0 +1,14 @@
+# Exact number lexeme, insertion-order object member list. Raw constructors
+# are data, not a validation boundary; a future bounded writer must reject
+# invalid lexemes and apply an explicit duplicate-key policy.
+type JsonValue one:
+    Null
+    Bool(value Bool)
+    Number(lexeme Str)
+    String(value Str)
+    Array(values List[JsonValue])
+    Object(values List[JsonMember])
+
+type JsonMember all:
+    name Str
+    value JsonValue

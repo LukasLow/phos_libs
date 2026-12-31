@@ -1,0 +1,100 @@
+from .json_limits import JsonLimits
+from .json_parse_err import JsonParseErr
+from .parse import ParseToken, check_limits, check_utf8, next_json_token, skip_json_space, take_token_text
+
+type JsonTokenLimits all:
+    max_input_bytes Int
+    max_tokens Int
+    max_token_bytes Int
+    max_string_bytes Int
+
+type JsonTokenValue one:
+    Null
+    Bool(value Bool)
+    Number(text Str)
+    String(value Str)
+    ArrayStart
+    ArrayEnd
+    ObjectStart
+    ObjectEnd
+    Colon
+    Comma
+
+type JsonToken all:
+    begin Int
+    end Int
+    value JsonTokenValue
+
+type JsonTokenCursor all:
+    data List[U8]
+    limits JsonTokenLimits
+    offset Int
+    tokens Int
+
+type JsonTokenErr one:
+    InvalidState
+    Parse(cause JsonParseErr)
+
+def lexical_limits(limits JsonTokenLimits) -> JsonLimits:
+    return JsonLimits(limits.max_input_bytes,0,limits.max_tokens,limits.max_token_bytes,limits.max_string_bytes,0)
+
+def open_json_tokens(data List[U8]!take, limits JsonTokenLimits!take) -> Result[JsonTokenCursor, JsonTokenErr]:
+    checked := lexical_limits(limits)
+    validation := check_limits(checked)
+    match validation!take:
+        Err(cause):
+            return Err(JsonTokenErr.Parse(cause!take))
+        Ok(_valid):
+            _accepted := true
+    if len(data) > limits.max_input_bytes:
+        return Err(JsonTokenErr.Parse(JsonParseErr.InputLimit(limits.max_input_bytes)))
+    utf8 := check_utf8(data)
+    match utf8!take:
+        Err(cause):
+            return Err(JsonTokenErr.Parse(cause!take))
+        Ok(_valid):
+            _accepted := true
+    return JsonTokenCursor(data!take, limits!take, 0, 0)
+
+def token_value(token ParseToken!mut, offset Int) -> Result[JsonTokenValue, JsonTokenErr]:
+    match token.kind:
+        0: return JsonTokenValue.Null
+        1: return JsonTokenValue.Bool(true)
+        2: return JsonTokenValue.Bool(false)
+        3:
+            text := take_token_text(token!mut)
+            return JsonTokenValue.Number(text!take)
+        4:
+            text := take_token_text(token!mut)
+            return JsonTokenValue.String(text!take)
+        5: return JsonTokenValue.ArrayStart
+        6: return JsonTokenValue.ArrayEnd
+        7: return JsonTokenValue.ObjectStart
+        8: return JsonTokenValue.ObjectEnd
+        9: return JsonTokenValue.Colon
+        10: return JsonTokenValue.Comma
+        _: return Err(JsonTokenErr.Parse(JsonParseErr.UnexpectedToken(offset)))
+
+# The lexer and its codecs are shared with the full document parser.
+# No container grammar or document validity is tracked here.
+def next_json_token_value(cursor JsonTokenCursor!mut) -> Result[JsonToken?, JsonTokenErr]:
+    size := len(cursor.data)
+    if cursor.limits.max_input_bytes < 0 or cursor.limits.max_tokens < 0 or cursor.limits.max_token_bytes < 0 or cursor.limits.max_string_bytes < 0 or size > cursor.limits.max_input_bytes or cursor.offset < 0 or cursor.offset > size or cursor.tokens < 0 or cursor.tokens > cursor.offset or cursor.tokens > cursor.limits.max_tokens:
+        return Err(JsonTokenErr.InvalidState)
+    begin := skip_json_space(cursor.data, cursor.offset)
+    if begin == size:
+        cursor.offset = size
+        return None
+    if cursor.tokens == cursor.limits.max_tokens:
+        return Err(JsonTokenErr.Parse(JsonParseErr.TokenCountLimit(begin)))
+    limits := lexical_limits(cursor.limits)
+    parsed := next_json_token(cursor.data, begin, limits)
+    match parsed!take:
+        Err(cause):
+            return Err(JsonTokenErr.Parse(cause!take))
+        Ok(token):
+            finish := token.next
+            value := token_value(token!mut, begin)?
+            cursor.offset = finish
+            cursor.tokens += 1
+            return Some(JsonToken(begin, finish, value!take))

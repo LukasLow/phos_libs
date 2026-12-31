@@ -1,0 +1,8 @@
+from .scalar import Kind
+
+# Ordered children. Only mapping entries carry keys. Preserve exact number text.
+type Node all:
+    key Str
+    kind Kind
+    value Str
+    children List[Node]

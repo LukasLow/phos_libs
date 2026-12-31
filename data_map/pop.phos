@@ -1,0 +1,7 @@
+from .hash_map import ArrayHashMap
+from .entries import Pair
+from .swap_remove import swap_remove
+
+def pop(table ArrayHashMap!mut) -> Pair[Str, Int]?:
+    last := len(table.rows) - 1
+    return swap_remove(table!mut, last)

@@ -1,0 +1,13 @@
+from .types import LogLevel
+
+def level_rank(level LogLevel) -> Int:
+    return match level:
+        Trace: 0
+        Debug: 1
+        Info: 2
+        Warn: 3
+        Error: 4
+
+# Call before constructing costly public messages, fields or context.
+def enabled(minimum LogLevel, level LogLevel) -> Bool:
+    return level_rank(level) >= level_rank(minimum)

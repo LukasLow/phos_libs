@@ -1,0 +1,63 @@
+from .compiled_template import CompiledTemplate, CompiledRenderErr, valid_compiled_token, token_scalar_width
+from .scanner import TemplateTokenKind, template_byte_length
+
+def!rs required_keys(compiled CompiledTemplate) -> Result[List[Str], CompiledRenderErr]:
+    keys List[Str] := []
+    small_limit := 8
+    needs_index := false
+    index := 0
+    byte_at := 0
+    scalar := 0
+    for token in compiled.tokens:
+        if not valid_compiled_token(compiled.pattern, token, byte_at, scalar):
+            return Err(CompiledRenderErr.InvalidCompiledToken(index))
+        byte_at = token.end
+        scalar += token_scalar_width(token)
+        index += 1
+        # Collect the first names directly. Once the set outgrows the
+        # linear search, finish validating before indexing borrowed spans.
+        if token.kind == TemplateTokenKind.Placeholder:
+            if len(keys) > small_limit:
+                needs_index = true
+                continue
+            begin := token.begin + 1
+            end := token.end - 1
+            fresh := rs(compiled, keys, begin, end) -> Str? {
+                let key = &compiled.pattern[begin as usize..end as usize];
+                (!keys.iter().any(|name| name == key)).then(|| key.to_owned())
+            }
+            match fresh!take:
+                Some(key):
+                    keys.append(key!take)
+                None:
+                    continue
+    if byte_at != template_byte_length(compiled.pattern):
+        return Err(CompiledRenderErr.InvalidCompiledToken(index))
+    if needs_index:
+        # Phos maps own their strings. Keep the borrowed set in one
+        # native scope so no reference outlives the validated source.
+        rs(compiled, keys!mut) {
+            let prefix = keys.len();
+            let packed = keys.iter().filter(|name| name.len() <= 8).count();
+            let mut short = std::collections::HashSet::with_capacity(packed);
+            let mut long = std::collections::HashSet::with_capacity(prefix - packed);
+            // No valid identifier contains NUL. Zero padding preserves
+            // identity, and zero can never match the first short key.
+            let mut previous = 0u64;
+            for token in &compiled.tokens {
+                if token.kind != TemplateTokenKind::Placeholder { continue; }
+                let key = &compiled.pattern[token.begin as usize + 1..token.end as usize - 1];
+                let fresh = if key.len() <= 8 {
+                    let word = key.bytes().fold(0u64, |word, b| (word << 8) | u64::from(b));
+                    if word == previous { continue; }
+                    previous = word;
+                    short.insert(word)
+                } else {
+                    long.insert(key)
+                };
+                if fresh && short.len() + long.len() > prefix {
+                    keys.push(key.to_owned());
+                }
+            }
+        }
+    return keys
