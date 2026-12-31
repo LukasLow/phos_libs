@@ -1,0 +1,118 @@
+name: CI
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, converted_to_draft]
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: '1.100.1'
+  PHOS: ${{ github.workspace }}/compiler/phos/target/debug/phos
+  PHOS_CI_PACKAGES: ${{ github.workspace }}/ci-package-selection.json
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  verify:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'schedule' && 90 || 45 }}
+    steps:
+      - name: Check out packages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: packages
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Test package selection
+        working-directory: packages
+        run: python -B .dev/test_package_selection.py
+      - id: plan
+        name: Select affected packages
+        working-directory: packages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: python -B .dev/package_selection.py
+      - name: Require a valid package plan
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          case "$MODE" in
+            all|changed|docs) ;;
+            *) echo "CI did not produce a valid package plan."; exit 1 ;;
+          esac
+      - name: Check out the tested Phos revision
+        if: steps.plan.outputs.mode != 'docs'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: LukasLow/phos
+          ref: 79bf103c3610b7bb2a1830a1a2d7814b3207ef23
+          path: compiler
+          persist-credentials: false
+      - name: Build the pinned compiler
+        if: steps.plan.outputs.mode != 'docs'
+        working-directory: compiler/phos
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+          cargo build --locked --bin phos
+      - name: Check packages and consumer imports in Dev and Prod
+        if: steps.plan.outputs.mode != 'docs'
+        working-directory: packages
+        run: python -B .dev/check.py
+      - name: Package regressions
+        if: github.event_name != 'schedule' && steps.plan.outputs.mode != 'docs'
+        working-directory: packages
+        run: python -B .dev/regression.py
+      - name: Full package regressions with Unicode 17 data
+        if: github.event_name == 'schedule'
+        working-directory: packages
+        env:
+          UNICODE_TEST_DIR: ${{ runner.temp }}/unicode-17
+        run: |
+          mkdir -p "$UNICODE_TEST_DIR/auxiliary"
+          ucd=https://www.unicode.org/Public/17.0.0/ucd
+          curl -fsSL --retry 3 "$ucd/NormalizationTest.txt" -o "$UNICODE_TEST_DIR/NormalizationTest.txt"
+          curl -fsSL --retry 3 "$ucd/auxiliary/GraphemeBreakTest.txt" -o "$UNICODE_TEST_DIR/auxiliary/GraphemeBreakTest.txt"
+          (
+            cd "$UNICODE_TEST_DIR"
+            sha256sum --check <<'CHECKSUMS'
+          5019ffd530751a741900c849c0e010332f142a3612234639bd200b82138a87db  NormalizationTest.txt
+          e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec  auxiliary/GraphemeBreakTest.txt
+          CHECKSUMS
+          )
+          python -B .dev/regression.py --include-ignored
+
+  gate:
+    name: Gate
+    needs: verify
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require verification of the current ready revision
+        env:
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          if [[ "$DRAFT" == true ]]; then
+            echo "Draft pull request. Mark it Ready for review to run verification."
+            exit 1
+          fi
+          test "$VERIFY_RESULT" = success
