@@ -56,7 +56,7 @@ Der Unterstrich gehört zum Paketnamen. Es gibt kein separates Paket `web`.
 | [fs_path](fs_path/__init__.phos) | Dateipfade verarbeiten |
 | [hash_crc](hash_crc/__init__.phos) | CRC32 und inkrementelle Prüfsummen |
 | [io_buffered](io_buffered/__init__.phos) | Zeilen mit begrenzter Länge lesen |
-| [io_file_stream](io_file_stream/__init__.phos) | Begrenztes gepuffertes Lesen regulärer Dateien |
+| [io_file_stream](io_file_stream/__init__.phos) | Begrenztes gepuffertes Lesen und Schreiben regulärer Dateien |
 | [io_stream](io_stream/__init__.phos) | Fehler und Ergebnisse von Leseoperationen |
 | [markup_template](markup_template/__init__.phos) | Vorlagen mit Platzhaltern |
 | [math_big_numbers](math_big_numbers/__init__.phos) | Große Zahlen und Dezimalwerte |

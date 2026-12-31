@@ -1,6 +1,6 @@
 api module:
     docs:
-        summary "Begrenztes gepuffertes Lesen regulärer Dateien"
+        summary "Begrenztes gepuffertes Lesen und Schreiben regulärer Dateien"
         description """
             open_file öffnet eine reguläre Datei nur zum Lesen und
             legt einen festen Lesepuffer (1 bis 1048576 Bytes) an.
@@ -22,7 +22,27 @@ api module:
             file_position liefert die logische Position ohne vorgelesene
             Bytes; seek_file erwartet einen absoluten nichtnegativen Offset.
             Ein fehlgeschlagenes Positionieren verwirft keine Pufferdaten.
-            Keine Schreib-, Flush-, Pipe- oder Transferfunktion.
+            open_writer öffnet separat ein schreibbares FileWriter-Handle
+            mit Update, CreateNew, Truncate oder Append und festem Puffer
+            (1 bis 1048576 Bytes). Read ergibt WrongMode. write übernimmt
+            höchstens den verfügbaren Platz; die zurückgelieferte
+            Byteanzahl bezeichnet gepufferte, noch nicht notwendigerweise
+            geschriebene Bytes. flush schreibt den ausstehenden Inhalt,
+            behält nach einem Fehler nur den nicht geschriebenen Rest
+            und erlaubt einen erneuten Versuch. Eine fehlgeschlagene
+            Leerung bei write übernimmt keine weiteren Bytes.
+            Unterbrechungen werden erneut versucht; keine Zeitgrenze.
+            sync_writer leert und synchronisiert. writer_position zählt
+            den noch ausstehenden Inhalt zur physischen Position hinzu.
+            seek_writer leert zuerst den Puffer und positioniert dann;
+            Append erlaubt weder logische Position noch seek_writer.
+            close_writer verbraucht den Besitzer, leert und schließt
+            mit Synchronisation. Bei einem Fehler bleibt der Besitzer
+            verbraucht; wer erneut versuchen möchte, ruft zuvor flush
+            oder sync_writer auf. Automatisches Freigeben schließt nur
+            das Handle und verwirft ungeflushten Inhalt. Keine
+            automatische Leerung beim Freigeben. Kein gemeinsamer
+            Lese-/Schreib-Stream, keine Pipe- oder Transferfunktion.
             Nur für vertrauenswürdige lokale Pfade und reguläre Dateien,
             keine sichere Pfadauflösung oder Garantie bei konkurrierender
             Änderung. Pufferfelder repräsentieren internen Zustand und
@@ -32,3 +52,4 @@ api module:
 from .state import FileStream, open_file, close_file
 from .cursor import file_position, seek_file
 from .read import StreamErr, read_into, peek, read_line
+from .writer import FileWriter, open_writer, write, flush, writer_position, seek_writer, sync_writer, close_writer
