@@ -19,6 +19,7 @@ permissions:
 env:
   RUST_TOOLCHAIN: '1.100.1'
   PHOS: ${{ github.workspace }}/compiler/phos/target/debug/phos
+  PHOS_CI_PACKAGES: ${{ github.workspace }}/ci-package-selection.json
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -35,27 +36,48 @@ jobs:
         with:
           path: packages
           persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Test package selection
+        working-directory: packages
+        run: python -B .dev/test_package_selection.py
+      - id: plan
+        name: Select affected packages
+        working-directory: packages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: python -B .dev/package_selection.py
+      - name: Require a valid package plan
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          case "$MODE" in
+            all|changed|docs) ;;
+            *) echo "CI did not produce a valid package plan."; exit 1 ;;
+          esac
       - name: Check out the tested Phos revision
+        if: steps.plan.outputs.mode != 'docs'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: LukasLow/phos
           ref: 79bf103c3610b7bb2a1830a1a2d7814b3207ef23
           path: compiler
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.13'
       - name: Build the pinned compiler
+        if: steps.plan.outputs.mode != 'docs'
         working-directory: compiler/phos
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
           cargo build --locked --bin phos
       - name: Check packages and consumer imports in Dev and Prod
+        if: steps.plan.outputs.mode != 'docs'
         working-directory: packages
         run: python -B .dev/check.py
       - name: Package regressions
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && steps.plan.outputs.mode != 'docs'
         working-directory: packages
         run: python -B .dev/regression.py
       - name: Full package regressions with Unicode 17 data

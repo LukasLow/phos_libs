@@ -113,9 +113,12 @@ prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
 Dafür sind Python ab 3.11 und der Phos-Compiler im PATH erforderlich.
 Alternativ wählt `PHOS` eine bestimmte Compilerdatei.
 
-Die [CI](.github/workflows/ci.yml) baut einen festgelegten Phos-Commit und prüft
-die Pakete in Dev und Prod sowie die regulären Regressionstests. Der geplante
-Lauf prüft zusätzlich die aufwendigen Fälle mit Unicode 17.
+Die [CI](.github/workflows/ci.yml) verwendet einen festgelegten Phos-Commit.
+Sie prüft geänderte Pakete und ihre abhängigen Pakete in Dev und Prod und führt
+deren reguläre Regressionstests aus. Bei gemeinsamen Änderungen, etwa an
+der Paketliste, an Testhilfen oder an der CI selbst, prüft sie alle Pakete.
+Der geplante Lauf prüft alle Pakete einschließlich der aufwendigen Fälle mit
+Unicode 17.
 
 ### Regressionstests und Messungen
 
