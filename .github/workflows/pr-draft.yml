@@ -1,0 +1,38 @@
+name: Start pull requests as drafts
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  draft:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Convert newly opened pull request to a draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Respect a draft that was already marked ready while this job was queued.
+          should_convert=$(gh api graphql -f id="$PR_ID" -f query='
+            query($id: ID!) {
+              node(id: $id) {
+                ... on PullRequest {
+                  state
+                  isDraft
+                  timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], first: 1) {
+                    totalCount
+                  }
+                }
+              }
+            }' --jq '.data.node | .state == "OPEN" and .isDraft == false and .timelineItems.totalCount == 0')
+
+          if [[ "$should_convert" == true ]]; then
+            gh pr ready "$PR_NUMBER" --undo --repo "$GITHUB_REPOSITORY"
+          fi
