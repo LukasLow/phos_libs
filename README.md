@@ -95,6 +95,10 @@ Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
 
+Die [Bibliotheks-Roadmap](ROADMAP.md) sammelt mögliche nächste Pakete und
+offene Architekturentscheidungen. Die tatsächliche Stdlib-Aufnahme bleibt
+Teil der separaten Queue.
+
 Im jeweiligen Ordner prüfen `phos test . -p dev` und `phos test . -p prod`
 die eingebetteten Tests. Mit `python3 .dev/check.py` aus dem Repo-Stamm
 prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
