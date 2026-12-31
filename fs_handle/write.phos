@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs write(file File!mut, data Slice[U8]) -> Result[Int, FileErr]:
+    count := rs(file, data) -> Result[Int, FileErr] { file.write_bytes(data) }
+    return count?

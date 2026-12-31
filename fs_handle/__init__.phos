@@ -1,0 +1,32 @@
+api module:
+    docs:
+        summary "Besitzgebundene Datei-Handles"
+        description """
+            Öffnet reguläre Dateien im angegebenen Modus. Read und Update
+            erwarten eine vorhandene Datei. CreateNew erstellt exklusiv,
+            Truncate leert eine vorhandene Datei, Append schreibt nur am Ende.
+            Dateien werden über einen nicht kopierbaren File-Wert verwaltet.
+
+            read und write können weniger Bytes als angefragt verarbeiten.
+            Bei einem nichtleeren Lesepuffer bedeutet null gelesene Bytes EOF;
+            write_all versucht alle Bytes zu schreiben und meldet fehlenden
+            Fortschritt. seek setzt einen absoluten, nichtnegativen Offset;
+            Append erlaubt weder read noch seek. sync verlangt Schreibzugriff.
+            close verbraucht das Handle und versucht bei schreibbaren Dateien
+            eine vollständige Synchronisation. Automatisches Freigeben ersetzt
+            nicht die prüfbare Synchronisation durch close.
+
+            Nur vertrauenswürdige lokale Pfade und stabile Verzeichnisse.
+            Ein beobachteter finaler Symlink wird abgelehnt; diese Prüfung
+            schützt nicht gegen konkurrierenden böswilligen Dateisystemtausch.
+            Kein sicherheitskritischer Dateisystem-Sandbox-Mechanismus.
+            Keine Dateisperren, Verzeichnis-Cursor oder atomare Ersetzung.
+        """
+
+from .handle import File, FileErr, Mode, open, close
+from .read import read
+from .write import write
+from .write_all import write_all
+from .seek import seek
+from .position import position
+from .sync import sync

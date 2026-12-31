@@ -1,0 +1,143 @@
+use super::cli_project::Project;
+
+#[test]
+fn owned_file_handle_io() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def valid_label(value Str) -> Bool:
+    return len(value) > 0
+
+def exercise() -> Result[None, FileErr]:
+    handle := files:open("sample", Mode.CreateNew)?
+    label := f"{handle.value}"
+    if valid_label(label):
+        imitation := File(label)
+        print(files:write(imitation!mut, [99]))
+        print(files:close(imitation!take))
+    owner := handle!take
+    files:write_all(owner!mut, [7, 8, 9])?
+    print(files:position(owner)?)
+    print(files:seek(owner!mut, 0)?)
+    buffer List[U8] := [99, 99]
+    print(files:read(owner!mut, buffer!mut)?)
+    print(buffer)
+    print(files:read(owner!mut, buffer!mut)?)
+    print(buffer)
+    print(files:read(owner!mut, buffer!mut)?)
+    print(files:seek(owner!mut, -1))
+    print(files:position(owner)?)
+    files:sync(owner, true)?
+    files:close(owner!take)?
+    reader := files:open("sample", Mode.Read)?
+    print(files:write(reader!mut, [1]))
+    files:close(reader!take)?
+    tail := files:open("sample", Mode.Append)?
+    print(files:seek(tail!mut, 0))
+    print(files:read(tail!mut, buffer!mut))
+    files:write_all(tail!mut, [10])?
+    files:close(tail!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = concat!(
+        "Err(Closed)\nErr(Closed)\n3\n0\n2\n[7, 8]\n1\n[9, 8]\n0\n",
+        "Err(InvalidOffset)\n3\nErr(WrongMode)\nErr(WrongMode)\nErr(WrongMode)\nOk(())\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-io");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), [7, 8, 9, 10]);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn close_and_scope_exit_release_descriptors() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import FileErr, Mode
+
+def!rs descriptor_count() -> Int:
+    return rs() -> Int { std::fs::read_dir("/proc/self/fd").map(|items| items.count() as i64).unwrap_or(-1) }
+
+def implicit_close() -> Result[None, FileErr]:
+    local := files:open("sample", Mode.Read)?
+    print(files:position(local)?)
+    return None
+
+def error_close() -> Result[None, FileErr]:
+    local := files:open("sample", Mode.Read)?
+    _ := files:seek(local!mut, -1)?
+    return None
+
+def exercise() -> Result[None, FileErr]:
+    before := descriptor_count()
+    print(before > 0)
+    owner := files:open("sample", Mode.Read)?
+    print(descriptor_count() == before + 1)
+    files:close(owner!take)?
+    print(descriptor_count() == before)
+    implicit_close()?
+    print(descriptor_count() == before)
+    print(error_close())
+    print(descriptor_count() == before)
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "true\ntrue\ntrue\n0\ntrue\nErr(InvalidOffset)\ntrue\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-drop");
+        project.write("sample", "fixture");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[test]
+fn file_handle_cannot_be_copied_or_closed_twice() {
+    let cases = [
+        r#"import "fs_handle" as files
+from "fs_handle" import File
+
+def reject_copy(handle File!take):
+    other := handle!copy
+    print(files:position(other))
+
+def main():
+    reject_copy(File("label"))
+"#,
+        r#"import "fs_handle" as files
+from "fs_handle" import File
+
+def reject_reuse(handle File!take):
+    print(files:close(handle!take))
+    print(files:close(handle!take))
+
+def main():
+    reject_reuse(File("label"))
+"#,
+    ];
+    for (index, source) in cases.into_iter().enumerate() {
+        let project = Project::new("file-handle-ownership");
+        project.write("main.phos", source);
+        for profile in ["dev", "prod"] {
+            let result = project.invoke("check", &["main.phos", "-p", profile]);
+            assert!(!result.status.success(), "{profile}, case {index}: unexpected ownership violation accepted");
+            let text = String::from_utf8_lossy(&result.stderr);
+            if index == 0 {
+                assert!(text.contains("__before_free__") || text.contains("!copy"), "{profile}: {result:?}");
+            } else {
+                assert!(text.contains("!take") || text.contains("verbraucht") || text.contains("verschoben"), "{profile}: {result:?}");
+            }
+        }
+    }
+}

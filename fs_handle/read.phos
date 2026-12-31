@@ -1,0 +1,6 @@
+from .handle import File, FileErr
+
+# A short read is successful. Zero signals EOF for nonempty buffers.
+def!rs read(file File!mut, buffer Slice[U8]!mut) -> Result[Int, FileErr]:
+    count := rs(file, buffer) -> Result[Int, FileErr] { file.read_bytes(buffer) }
+    return count?

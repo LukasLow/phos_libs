@@ -52,6 +52,7 @@ Der Unterstrich gehört zum Paketnamen. Es gibt kein separates Paket `web`.
 | [format_toml](format_toml/__init__.phos) | TOML-Einträge mit Zeichenkettenwerten |
 | [format_yaml](format_yaml/__init__.phos) | YAML verarbeiten |
 | [fs_file](fs_file/__init__.phos) | Dateien lesen und Text schreiben |
+| [fs_handle](fs_handle/__init__.phos) | Reguläre Dateien öffnen und besitzgebunden lesen oder schreiben |
 | [fs_path](fs_path/__init__.phos) | Dateipfade verarbeiten |
 | [hash_crc](hash_crc/__init__.phos) | CRC32 und inkrementelle Prüfsummen |
 | [io_buffered](io_buffered/__init__.phos) | Zeilen mit begrenzter Länge lesen |
