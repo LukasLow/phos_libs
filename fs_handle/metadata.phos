@@ -1,0 +1,41 @@
+from .handle import File, FileErr
+
+type Identity all:
+    device U64
+    inode U64
+
+type Metadata all:
+    size U64
+    readonly Bool
+    modified_ns I128?
+    accessed_ns I128?
+    created_ns I128?
+    identity Identity?
+    links U64?
+    mode U32?
+    block_size U64?
+
+type EntryKind one:
+    Regular
+    Directory
+    Symlink
+    Other
+
+type EntryMetadata all:
+    kind EntryKind
+    info Metadata
+
+# Query the open file itself, not the original path.
+def!rs metadata(file File) -> Result[Metadata, FileErr]:
+    extern "./metadata_value.rs"
+    result := rs(file) -> Result[Metadata, FileErr] { file.query_metadata().map(Into::into) }
+    return result?
+
+# Query the entry itself, including a dangling symbolic link.
+def!rs entry_metadata(path Str) -> Result[EntryMetadata, FileErr]:
+    if path == "":
+        return Err(FileErr.InvalidPath)
+    result := rs(path) -> Result[EntryMetadata, FileErr] {
+        Ok(std::fs::symlink_metadata(path)?.into())
+    }
+    return result?

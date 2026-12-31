@@ -127,6 +127,10 @@ impl File {
         Ok((&h.file).stream_position()?)
     }
 
+    pub fn query_metadata(&self) -> Result<std::fs::Metadata, FileErr> {
+        Ok(self.handle()?.file.metadata()?)
+    }
+
     pub fn sync_bytes(&self, data_only: bool) -> Result<(), FileErr> {
         let h = self.handle()?;
         if !h.writable { return Err(FileErr::WrongMode); }

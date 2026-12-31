@@ -23,6 +23,18 @@ api module:
             eine vollständige Synchronisation. Automatisches Freigeben ersetzt
             nicht die prüfbare Synchronisation durch close.
 
+            metadata liest Größe, Schreibschutz und verfügbare Zeitstempel
+            eines offenen Handles. entry_metadata fragt den letzten
+            Pfadeintrag ab, ohne einen finalen Symlink zu verfolgen.
+            Zeitstempel sind vorzeichenbehaftete Nanosekunden seit der
+            Unix-Epoche; nicht gemeldete Werte sind None. Auf Unix werden
+            zusätzlich Geräte-/Inode-Identität, Linkzahl, Modus und
+            Blockgröße abgefragt, andernfalls sind diese Felder None.
+            same_file vergleicht Geräte-/Inode-Identitäten offener Handles
+            und meldet Unsupported, wenn die Identität nicht verfügbar ist.
+            Die Abfragen ändern keine Metadaten und bestätigen weder
+            unveränderte Dateiinhalte noch sichere Pfadauflösung.
+
             Nur vertrauenswürdige lokale Pfade und stabile Verzeichnisse.
             Ein beobachteter finaler Symlink wird abgelehnt; diese Prüfung
             schützt nicht gegen konkurrierenden böswilligen Dateisystemtausch.
@@ -40,3 +52,5 @@ from .sync import sync
 from .read_at import read_at
 from .write_at import write_at
 from .truncate import truncate
+from .metadata import Identity, Metadata, EntryKind, EntryMetadata, metadata, entry_metadata
+from .same_file import same_file

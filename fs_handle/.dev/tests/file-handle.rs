@@ -240,3 +240,97 @@ def main():
         assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), [1, 2, 0, 0, 0, 0]);
     }
 }
+
+#[test]
+fn metadata_reports_open_file_and_entry_size_and_errors() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def exercise() -> Result[None, FileErr]:
+    reader := files:open("sample", Mode.Read)?
+    info := files:metadata(reader)?
+    print(info.size)
+    entry := files:entry_metadata("sample")?
+    print(entry.kind)
+    print(entry.info.size)
+    folder := files:entry_metadata("folder")?
+    print(folder.kind)
+    print(files:entry_metadata(""))
+    print(files:entry_metadata("missing"))
+    fake := File("fake")
+    print(files:metadata(fake))
+    print(files:same_file(reader, fake))
+    files:close(reader!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "4\nRegular\n4\nDirectory\nErr(InvalidPath)\nErr(NotFound)\nErr(Closed)\nErr(Closed)\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-metadata");
+        project.write("sample", "data");
+        std::fs::create_dir(project.0.join("folder")).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn metadata_identity_and_symlink_entry() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import FileErr, Mode
+
+def!rs replace_path() -> Bool:
+    return rs() -> Bool {
+        std::fs::rename("sample", "moved").is_ok() && std::fs::write("sample", b"new file").is_ok()
+    }
+
+def exercise() -> Result[None, FileErr]:
+    original := files:open("sample", Mode.Read)?
+    hardlink := files:open("hardlink", Mode.Read)?
+    other := files:open("other", Mode.Read)?
+    print(files:same_file(original, hardlink)?)
+    print(files:same_file(original, other)?)
+    info := files:metadata(original)?
+    print(info.links)
+    link := files:entry_metadata("link")?
+    print(link.kind)
+    print(link.info.size)
+    dangling := files:entry_metadata("dangling")?
+    print(dangling.kind)
+    print(replace_path())
+    after := files:metadata(original)?
+    print(after.size)
+    current := files:open("sample", Mode.Read)?
+    current_info := files:metadata(current)?
+    print(current_info.size)
+    print(files:same_file(original, current)?)
+    print(files:same_file(original, hardlink)?)
+    print(files:position(original)?)
+    files:close(current!take)?
+    files:close(original!take)?
+    files:close(hardlink!take)?
+    files:close(other!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "true\nfalse\nSome(2)\nSymlink\n6\nSymlink\ntrue\n4\n8\nfalse\ntrue\n0\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-identity");
+        project.write("sample", "data");
+        project.write("other", "data");
+        std::fs::hard_link(project.0.join("sample"), project.0.join("hardlink")).unwrap();
+        std::os::unix::fs::symlink("sample", project.0.join("link")).unwrap();
+        std::os::unix::fs::symlink("missing", project.0.join("dangling")).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}

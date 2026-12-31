@@ -1,0 +1,15 @@
+from .handle import File, FileErr
+from .metadata import metadata
+
+def same_file(left File, right File) -> Result[Bool, FileErr]:
+    first := metadata(left)?
+    second := metadata(right)?
+    match first.identity:
+        Some(lhs):
+            match second.identity:
+                Some(rhs):
+                    return lhs.device == rhs.device and lhs.inode == rhs.inode
+                None:
+                    return Err(FileErr.Unsupported)
+        None:
+            return Err(FileErr.Unsupported)
