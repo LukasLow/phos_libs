@@ -62,6 +62,7 @@ Der Unterstrich gehört zum Paketnamen. Es gibt kein separates Paket `web`.
 | [math_numerics](math_numerics/__init__.phos) | Mathematik, Rundung und Trigonometrie |
 | [math_random](math_random/__init__.phos) | Reproduzierbare Zufallsfolgen für Simulationen |
 | [math_rational](math_rational/__init__.phos) | Bruchrechnung |
+| [media_image](media_image/__init__.phos) | Begrenzte RGB8-Rasterbilder und PPM-Ausgabe |
 | [net_ip](net_ip/__init__.phos) | IPv4- und IPv6-Adressen |
 | [net_iprange](net_iprange/__init__.phos) | Netzpräfixe und IP-Bereiche |
 | [os_env](os_env/__init__.phos) | Prozessumgebung und Systempfade |

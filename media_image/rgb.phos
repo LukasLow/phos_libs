@@ -1,0 +1,105 @@
+type Rgb all:
+    red U8
+    green U8
+    blue U8
+
+type RgbImage all:
+    width Int
+    height Int
+    data List[U8]
+
+def byte_count(width Int, height Int) -> Result[Int, Str]:
+    if width < 1 or height < 1 or width > 4096 or height > 4096:
+        return Err("Ungültige Bildabmessungen")
+    if width * height > 1048576:
+        return Err("Zu viele Bildpixel")
+    return width * height * 3
+
+def validate(image RgbImage) -> Result[None, Str]:
+    size := byte_count(image.width, image.height)?
+    if len(image.data) != size:
+        return Err("Ungültige RGB8-Datengröße")
+    return None
+
+def new_image(width Int, height Int, background Rgb) -> Result[RgbImage, Str]:
+    size := byte_count(width, height)?
+    data List[U8] := []
+    for _index in 0..size // 3:
+        data.append(background.red)
+        data.append(background.green)
+        data.append(background.blue)
+    return RgbImage(width, height, data!take)
+
+def from_rgb_bytes(width Int, height Int, data List[U8]!take) -> Result[RgbImage, Str]:
+    size := byte_count(width, height)?
+    if len(data) != size:
+        return Err("Ungültige RGB8-Datengröße")
+    return RgbImage(width, height, data!take)
+
+def pixel_offset(image RgbImage, column Int, row Int) -> Result[Int, Str]:
+    validate(image)?
+    if column < 0 or row < 0 or column >= image.width or row >= image.height:
+        return Err("Pixel außerhalb des Bildes")
+    return (row * image.width + column) * 3
+
+def pixel(image RgbImage, column Int, row Int) -> Result[Rgb, Str]:
+    offset := pixel_offset(image, column, row)?
+    green_index := offset + 1
+    blue_index := offset + 2
+    if offset in 0..len(image.data):
+        if green_index in 0..len(image.data):
+            if blue_index in 0..len(image.data):
+                return Rgb(image.data[offset], image.data[green_index], image.data[blue_index])
+    return Err("Ungültiger Pixeloffset")
+
+def set_pixel(image RgbImage!mut, column Int, row Int, color Rgb) -> Result[None, Str]:
+    offset := pixel_offset(image, column, row)?
+    green_index := offset + 1
+    blue_index := offset + 2
+    if offset in 0..len(image.data):
+        if green_index in 0..len(image.data):
+            if blue_index in 0..len(image.data):
+                image.data[offset] = color.red
+                image.data[green_index] = color.green
+                image.data[blue_index] = color.blue
+                return None
+    return Err("Ungültiger Pixeloffset")
+
+def exercise_rgb() -> Result[Bool, Str]:
+    image := new_image(2, 2, Rgb(0, 1, 2))?
+    set_pixel(image!mut, 1, 0, Rgb(255, 128, 0))?
+    value := pixel(image, 1, 0)?
+    bad := pixel(image, 2, 0) || Rgb(3, 4, 5)
+    bad_size := byte_count(0, 1) || -1
+    too_many := byte_count(4096, 4096) || -1
+    max_bytes := byte_count(4096, 256) || -1
+    set_pixel(image!mut, 1, 1, Rgb(7, 8, 9))?
+    corner := pixel(image, 1, 1)?
+    expected List[U8] := [0, 1, 2, 255, 128, 0, 0, 1, 2, 7, 8, 9]
+    return value.red == 255 and value.green == 128 and value.blue == 0 and image.data == expected and bad.red == 3 and bad_size == -1 and too_many == -1 and max_bytes == 3145728 and corner.blue == 9
+
+test "RGB8 Zeilenreihenfolge und Bereichsgrenzen":
+    passed := exercise_rgb() || false
+    assert passed
+
+def exercise_owned_bytes() -> Result[Bool, Str]:
+    good List[U8] := [17, 18, 19]
+    image := from_rgb_bytes(1, 1, good!take)?
+    value := pixel(image, 0, 0)?
+    # Failed writes must leave the existing pixel intact.
+    failure := set_pixel(image!mut, -1, 0, Rgb(0, 0, 0))
+    after := pixel(image, 0, 0)?
+    bad List[U8] := [1, 2]
+    fallback List[U8] := []
+    rejected := from_rgb_bytes(1, 1, bad!take) || RgbImage(0, 0, fallback!take)
+    changed := false
+    match failure!take:
+        Ok(_):
+            changed = true
+        Err(_):
+            changed = false
+    return not changed and value.red == 17 and after.red == 17 and rejected.width == 0
+
+test "Eigene RGB-Bytes, ungültige Länge und unveränderte Pixel":
+    passed := exercise_owned_bytes() || false
+    assert passed
