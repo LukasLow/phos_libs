@@ -32,6 +32,18 @@ api module:
             Blockgröße abgefragt, andernfalls sind diese Felder None.
             same_file vergleicht Geräte-/Inode-Identitäten offener Handles
             und meldet Unsupported, wenn die Identität nicht verfügbar ist.
+            set_permissions setzt die gewöhnlichen Unix-rwx-Bits
+            (0 bis 511), ohne Sonderbits zu setzen. Außerhalb von Unix
+            wird Unsupported gemeldet. Keine API für Eigentümer oder ACLs.
+            set_times setzt Zugriffs- und/oder Änderungszeit als
+            vorzeichenbehaftete Nanosekunden seit der Unix-Epoche. None
+            lässt das jeweilige Feld unverändert; zwei None oder nicht
+            darstellbare Zeitwerte liefern InvalidInput. Beide Zeitwerte
+            werden vor dem Betriebssystemaufruf geprüft.
+            Beide Operationen verlangen ein schreibbares, geöffnetes
+            Handle. Das Betriebssystem entscheidet über Berechtigung und
+            Unterstützung; die Zeitauflösung kann vom Dateisystem
+            abhängen. Keine Zusage atomarer Metadatenänderungen.
             Die Abfragen ändern keine Metadaten und bestätigen weder
             unveränderte Dateiinhalte noch sichere Pfadauflösung.
 
@@ -70,3 +82,5 @@ from .metadata import Identity, Metadata, EntryKind, EntryMetadata, metadata, en
 from .same_file import same_file
 from .directory import DirectoryCursor, DirectoryEntry, open_directory, close_directory, next_entry
 from .read_directory import read_directory
+from .set_permissions import set_permissions
+from .set_times import set_times

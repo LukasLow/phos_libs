@@ -566,3 +566,114 @@ def main():
             "1\n2\nErr(PermissionDenied)\nErr(PermissionDenied)\nOk(())\n", "{profile}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn handle_permissions_only_change_ordinary_mode_bits() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def exercise() -> Result[None, FileErr]:
+    owner := files:open("sample", Mode.Update)?
+    files:set_permissions(owner!mut, 256)?
+    readonly := files:metadata(owner)?
+    print(readonly.readonly)
+    print(files:set_permissions(owner!mut, -1))
+    print(files:set_permissions(owner!mut, 512))
+    after := files:metadata(owner)?
+    print(after.mode == readonly.mode)
+    print(after.readonly)
+    files:set_permissions(owner!mut, 384)?
+    writable := files:metadata(owner)?
+    print(writable.readonly)
+    files:close(owner!take)?
+    reader := files:open("sample", Mode.Read)?
+    print(files:set_permissions(reader!mut, 0))
+    files:close(reader!take)?
+    fake := File("fake")
+    print(files:set_permissions(fake!mut, 384))
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "true\nErr(InvalidInput)\nErr(InvalidInput)\ntrue\ntrue\nfalse\nErr(WrongMode)\nErr(Closed)\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-permissions");
+        project.write("sample", "fixture");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        let mode = std::fs::metadata(project.0.join("sample")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn handle_times_preserve_omitted_fields_and_reject_invalid_values() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+
+def exercise() -> Result[None, FileErr]:
+    owner := files:open("sample", Mode.Update)?
+    epoch I128 := 0
+    before I128 := -1500000000
+    precise I128 := 1600000000123456789
+    files:set_times(owner!mut, Some(before), Some(epoch))?
+    first := files:metadata(owner)?
+    print(first.accessed_ns)
+    print(first.modified_ns)
+    files:set_times(owner!mut, None, Some(precise))?
+    second := files:metadata(owner)?
+    print(second.accessed_ns)
+    print(second.modified_ns)
+    files:set_times(owner!mut, Some(epoch), None)?
+    print(files:set_times(owner!mut, None, None))
+    large I128 := 9223372036854775807
+    huge := large * large
+    print(files:set_times(owner!mut, Some(before), Some(huge)))
+    print(files:set_times(owner!mut, Some(-huge), Some(epoch)))
+    after := files:metadata(owner)?
+    print(after.accessed_ns)
+    print(after.modified_ns)
+    files:close(owner!take)?
+    reader := files:open("sample", Mode.Read)?
+    print(files:set_times(reader!mut, None, Some(epoch)))
+    files:close(reader!take)?
+    fake := File("fake")
+    print(files:set_times(fake!mut, None, Some(epoch)))
+    return None
+
+def main():
+    print(exercise())
+"#;
+    for profile in ["dev", "prod"] {
+        let project = Project::new("file-handle-times");
+        project.write("sample", "fixture");
+        project.write("main.phos", source);
+        // Compare precision against a direct request on the same filesystem.
+        let reference = std::fs::File::create_new(project.0.join("reference")).unwrap();
+        reference.set_times(std::fs::FileTimes::new()
+            .set_accessed(UNIX_EPOCH - Duration::from_millis(1500))
+            .set_modified(UNIX_EPOCH + Duration::new(1_600_000_000, 123_456_789))).unwrap();
+        let info = reference.metadata().unwrap();
+        let before = UNIX_EPOCH.duration_since(info.accessed().unwrap()).unwrap().as_nanos();
+        let precise = info.modified().unwrap().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let expected = format!(
+            "Some(-{before})\nSome(0)\nSome(-{before})\nSome({precise})\nErr(InvalidInput)\nErr(InvalidInput)\nErr(InvalidInput)\nSome(0)\nSome({precise})\nErr(WrongMode)\nErr(Closed)\nOk(())\n"
+        );
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+        let actual = std::fs::metadata(project.0.join("sample")).unwrap();
+        assert_eq!(actual.accessed().unwrap(), UNIX_EPOCH);
+        assert_eq!(actual.modified().unwrap(), info.modified().unwrap());
+        assert_eq!(std::fs::read(project.0.join("sample")).unwrap(), b"fixture");
+    }
+}

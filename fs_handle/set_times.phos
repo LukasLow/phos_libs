@@ -1,0 +1,8 @@
+from .handle import File, FileErr
+
+# Signed nanoseconds since the Unix epoch; None leaves a field untouched.
+def!rs set_times(file File!mut, accessed_ns I128?, modified_ns I128?) -> Result[None, FileErr]:
+    result := rs(file, accessed_ns, modified_ns) -> Result[None, FileErr] {
+        file.set_timestamp_values(accessed_ns, modified_ns)
+    }
+    return result?

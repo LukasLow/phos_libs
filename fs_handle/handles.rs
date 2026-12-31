@@ -131,6 +131,42 @@ impl File {
         Ok(self.handle()?.file.metadata()?)
     }
 
+    pub fn set_permission_bits(&self, bits: i64) -> Result<(), FileErr> {
+        if !(0..=0o777).contains(&bits) { return Err(FileErr::InvalidInput); }
+        let h = self.handle()?;
+        if !h.writable { return Err(FileErr::WrongMode); }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            Ok(h.file.set_permissions(std::fs::Permissions::from_mode(bits as u32))?)
+        }
+        #[cfg(not(unix))]
+        { Err(FileErr::Unsupported) }
+    }
+
+    pub fn set_timestamp_values(
+        &self,
+        accessed_ns: Option<i128>,
+        modified_ns: Option<i128>,
+    ) -> Result<(), FileErr> {
+        use std::fs::FileTimes;
+
+        if accessed_ns.is_none() && modified_ns.is_none() {
+            return Err(FileErr::InvalidInput);
+        }
+        let h = self.handle()?;
+        if !h.writable { return Err(FileErr::WrongMode); }
+        // Convert every supplied timestamp before attempting an OS mutation.
+        let mut times = FileTimes::new();
+        if let Some(ns) = accessed_ns {
+            times = times.set_accessed(timestamp(ns)?);
+        }
+        if let Some(ns) = modified_ns {
+            times = times.set_modified(timestamp(ns)?);
+        }
+        Ok(h.file.set_times(times)?)
+    }
+
     pub fn sync_bytes(&self, data_only: bool) -> Result<(), FileErr> {
         let h = self.handle()?;
         if !h.writable { return Err(FileErr::WrongMode); }
@@ -143,6 +179,17 @@ impl File {
         if h.writable { h.file.sync_all()?; }
         Ok(())
     }
+}
+
+fn timestamp(ns: i128) -> Result<std::time::SystemTime, FileErr> {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let magnitude = ns.unsigned_abs();
+    let seconds = u64::try_from(magnitude / 1_000_000_000)
+        .map_err(|_| FileErr::InvalidInput)?;
+    let delta = Duration::new(seconds, (magnitude % 1_000_000_000) as u32);
+    if ns < 0 { UNIX_EPOCH.checked_sub(delta) } else { UNIX_EPOCH.checked_add(delta) }
+        .ok_or(FileErr::InvalidInput)
 }
 
 pub(crate) fn release_label(label: &str) {
