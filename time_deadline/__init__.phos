@@ -1,3 +1,118 @@
+api module:
+    docs:
+        summary "Absolute Fristen auf einer monotonen Uhr prüfen und kombinieren"
+        description """
+            `import "time_deadline" as deadline` stellt eine feste Frist im Koordinatensystem von
+            `time:Instant` bereit. Eine Frist wird einmal gebildet und für alle
+            Teiloperationen wiederverwendet. Das Budget läuft dabei weiter.
+
+            ```phos
+            import "time_clock" as time
+            import "time_duration" as duration
+            import "time_deadline" as deadline
+            from "time_deadline" import Limit
+
+            def main() -> Result[None, deadline:DeadlineErr]:
+                beginning := time:Instant(100, 7)
+                parent := deadline:after_at(beginning, duration:Duration(10))?
+                child := deadline:at(time:Instant(120, 7))
+                outer := deadline:Limit.Finite(parent!take)
+                inner := deadline:Limit.Finite(child!take)
+                limit deadline:Limit := deadline:min(outer, inner)?
+                ms := duration:Unit.Millisecond
+                match limit:
+                    Limit.Finite(bound):
+                        for ticks in [105, 109, 110]:
+                            sample := time:Instant(ticks, 7)
+                            rest := deadline:remaining_at(bound, sample)?
+                            plan := deadline:wait_at(limit, sample, ms, deadline:Event.Pending)?
+                            print(rest.nanoseconds, plan)
+                        print(deadline:check_at(bound, time:Instant(110, 8)))
+                    Limit.Unlimited: print("unlimited")
+                return Ok(None)
+            ```
+
+            Die Elternfrist 110 begrenzt die Kindfrist 120. Die Warteentscheidung
+            verwendet bei jedem Schritt die kombinierte Frist. Die Ausgabe ist
+
+            ```text
+            5 ForUnits(1)
+            1 ForUnits(1)
+            0 Timeout
+            Err(DifferentClock)
+            ```
+
+            ## Endliche Fristen
+
+            - `at(point) -> Deadline` übernimmt eine absolute Koordinate derselben
+              monotonen Uhr. Auch mathematische negative Koordinaten sind erlaubt.
+            - `after_at(sample, timeout) -> Result[Deadline, DeadlineErr]` addiert
+              eine nichtnegative signierte Duration in Nanosekunden geprüft zur
+              gelieferten Koordinate. NegativeTimeout bei negativem Timeout,
+              Overflow bei nicht darstellbarer I64-Summe. Null ist sofort abgelaufen.
+            - `expired_at(limit, sample)` überprüft zuerst die Uhrdomäne. Bei
+              gleicher Domäne gilt Gleichheit bereits als abgelaufen.
+            - `remaining_at(limit, sample)` liefert bei abgelaufener Frist exakt
+              Duration(0), vor Ablauf die geprüfte Differenz. Ist der positive Rest
+              größer als I64.MAX, folgt Overflow statt Wraparound/Saturation.
+            - `check_at(limit, sample)` meldet Expired bei Ablauf, andernfalls
+              Erfolg. Diese reine Vergleichsprüfung benötigt keine darstellbare
+              Restspanne. Ein positiver Rest kann also Overflow liefern, obwohl
+              die Frist noch nicht abgelaufen ist.
+
+            Alle Funktionen lesen **keine Uhr**. Der Aufrufer kann explizit
+            `time:monotonic()` aus der bestehenden Zeitbibliothek für den Start
+            und für spätere Stichproben aufrufen und deren separate Fehler behandeln.
+            Für kontrollierte Uhren nutze `time:manual_instant` mit einem nichtnull
+            Label. Uhrlabel 0 bleibt der Live-Uhr des aktuellen Prozesses vorbehalten.
+            DifferentClock bei ungleichen Labels vor Vergleich oder Restberechnung.
+            Der Aufrufer muss echte monoton nichtabnehmende Stichproben derselben
+            Uhr liefern. Diese zustandslose Bibliothek speichert keine vorherigen
+            Stichproben und erkennt keine Rückwärtsfolge. Öffentliche Alpha-Felder
+            sind keine fälschungsresistente Uhridentität, keine Unix-Zeit und nicht
+            prozessübergreifend oder zur Autorisierung verwendbar.
+
+            Eine erfolgreiche Prüfung verspricht **nicht**, dass ein nachfolgender
+            blockierender Aufruf rechtzeitig endet. Es gibt hier weder Sleep,
+            Timer, Abbruch, Thread-/Task-Scheduler, I/O-Provider noch
+            automatische Durchsetzung. Die spätere blockierende Operation muss
+            selbst die Frist respektieren, selbst eine aktuelle Stichprobe lesen und
+            Restzeiten/Fehler weiterreichen.
+
+            ## Grenzen kombinieren
+
+            `deadline:Limit.Finite(frist)` enthält eine endliche Deadline.
+            `deadline:Limit.Unlimited` hat keine Uhrdomäne. Alle Koordinaten
+            einschließlich I64.MAX bleiben endlich. `deadline:min(parent, child)`
+            liefert die frühere endliche Grenze, bei Gleichheit die Elternfrist.
+            Eine einzelne endliche Grenze bleibt erhalten, zwei unbegrenzte ergeben
+            unbegrenzt. Zwei verschiedene endliche Uhrdomänen führen zu
+            `Err(DifferentClock)`. Die Eingaben bleiben wiederverwendbar.
+
+            ## Vor jedem blockierenden Schritt
+
+            `deadline:wait_at(limit, sample, unit, event)` liefert
+            `Result[deadline:Wait, deadline:DeadlineErr]`. Der Adapter behält
+            Fortschritt und Puffer selbst. Die absolute Frist wird einmal festgelegt.
+
+            1. Vollständigen Erfolg direkt melden. Bereits beobachtete Ereignisse
+               `deadline:Event.Cancelled` und `deadline:Event.Eof` bleiben als
+               `Cancelled` und `Eof` erhalten, auch bei gleichzeitigem Fristablauf.
+               Diese Endzustände benötigen keine Auswertung der Stichprobe.
+            2. Bei offener Arbeit vor jedem Warten eine neue monotone Stichprobe
+               mit `deadline:Event.Pending` übergeben. Nur `Unlimited` erlaubt
+               unbegrenztes Warten. Bei `Timeout` sofort beenden. Ungleiche Uhren
+               oder ein zu großer Rest liefern den jeweiligen Fehler.
+            3. `ForUnits(n)` ist positiv und auf die angegebene Einheit aufgerundet.
+               1 ns bei Millisekundenauflösung ergibt 1 ms. Ein kürzeres Zahlenformat
+               im Zielsystem erfordert geprüfte Umrechnung oder kürzere endliche
+               Teilintervalle. Kein Abschneiden auf 0 oder einen Sonderwert.
+            4. Nach Teilerfolg, frühem Aufwachen oder Ende eines Teilintervalls vor
+               erneutem Warten zu Schritt 2 zurückkehren. Die Rundung kann über die
+               Zielzeit hinausreichen. Ausschlaggebend bleibt die absolute Frist.
+               Wanduhränderungen gehen in keinen Schritt ein.
+        """
+
 from .deadline import Deadline
 from .deadline_err import DeadlineErr
 from .at import at

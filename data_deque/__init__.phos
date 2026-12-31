@@ -1,2 +1,63 @@
+api module:
+    docs:
+        summary "Doppelseitige Warteschlangen mit optionaler Obergrenze, Rotation und zusammenhängender Ansicht"
+        description """
+            Ein Arbeitsvorrat hat zwei Plätze. Eine dringende Aufgabe kommt nach vorn.
+            Ist die Warteschlange voll, erhält der Aufrufer die neue Aufgabe zurück.
+
+            ```phos
+            import "data_deque" as deque
+
+            def main():
+                jobs deque:Deque[Str] := deque:bounded(2)
+                jobs.push_back("Bericht")
+                jobs.push_front("Alarm")
+                rejected := jobs.push_back("Archiv") || ""
+                print(rejected)
+                deque:rotate(jobs!mut, 1)
+                view := jobs.make_contiguous()
+                for index in 0..len(view):
+                    if index in 0..len(view):
+                        print(view[index])
+                last := jobs.pop_back() || "leer"
+                first := jobs.pop_front() || "leer"
+                empty := jobs.pop_front() || "leer"
+                print(last)
+                print(first)
+                print(empty)
+            ```
+
+            Die Ausgabe lautet zeilenweise `Archiv`, `Bericht`, `Alarm`, `Alarm`, `Bericht`, `leer`.
+
+            - `deque:new()` wächst nach Bedarf. `deque:bounded(limit)` begrenzt die
+              Elementzahl ohne Vorabreservierung. Bei `limit <= 0` bleibt die Deque leer.
+            - `push_front(value!take)` und `push_back(value!take)` liefern bei Erfolg
+              `None`, sonst den abgewiesenen Wert als `Some(value)`. Bei einer vollen
+              Deque bleibt die Reihenfolge erhalten. Wer den Rückgabewert ignoriert,
+              gibt einen abgewiesenen Wert frei.
+            - `pop_front()` und `pop_back()` übertragen den Besitz oder liefern bei
+              leerer Deque `None`. `size()` gibt die aktuelle Elementzahl zurück.
+            - `deque:rotate(jobs!mut, steps)` dreht positive Schritte nach rechts,
+              negative nach links. Ganze Umläufe, leere Deques und Einzelwerte
+              bleiben unverändert.
+            - `make_contiguous()` ordnet die Elemente bei Bedarf in linearer Zeit
+              und liefert eine geliehene `Slice[Item]!read` von vorn nach hinten.
+              Erst nach der letzten Nutzung der Ansicht darf die Deque wieder
+              verändert werden. Die Elemente brauchen kein `Clone`.
+
+            Nutze die Konstruktoren und Methoden. Ringpuffer und Obergrenze gehören
+            zur internen Darstellung. Mit `!take` übergibst du eine Deque unabhängig
+            von der Kopierbarkeit ihrer Elemente. `!copy` erzeugt einen unabhängigen
+            Puffer mit gleichem Inhalt und gleicher Obergrenze, sofern das Element
+            rekursiv kopierbar ist. Generische Funktionen können dafür `[Item Clone]`
+            verwenden. Eine Deque mit Ressourcen, die `__before_free__` besitzen,
+            kann nicht kopiert werden.
+
+            Die Endoperationen kosten amortisiert O(1). Bei aufeinanderfolgenden
+            Front-Pushes mit jeweils einer Ansicht nutzt die Deque freie Plätze vor
+            dem ersten Element. Ein voller Ring kann nach einer Entnahme hinten und
+            einem Push vorn für die nächste Ansicht weiterhin lineare Arbeit erfordern.
+        """
+
 from .deque import Deque, new, bounded
 from .rotate import rotate

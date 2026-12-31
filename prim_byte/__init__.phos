@@ -1,3 +1,62 @@
+api module:
+    docs:
+        summary "Bytepuffer, Bitströme und Binärkodierungen"
+        description """
+            `import "prim_byte" as byte`
+
+            Für `List[U8]` zählen Offsets ab null. `find` und `rfind` liefern `Int?`.
+            Ein leeres Muster trifft vorne bzw. hinten. `count`, `split` und `replace`
+            verarbeiten Treffer ohne Überlappung und lehnen leere Muster ab.
+            `compare` liefert −1, 0 oder 1 nach lexikografischer Ordnung.
+            `common_prefix_len` und `common_suffix_len` zählen gemeinsame Bytes.
+            `copy_range(data, begin, end)` kopiert einen geprüften Bereich.
+
+            ## Binärformate
+
+            `byte:read_u16_be(data, offset)` liest zwei Bytes in Big Endian.
+            `byte:write_u16_le(data, offset, value)` schreibt in Little Endian in
+            eine Kopie. Beide liefern ein `Result` und verlangen Platz für das ganze
+            Feld. Die Endungen `_be` und `_le` gibt es für `u16`, `u32`, `u64`,
+            `u128`, `i16`, `i32`, `i64`, `i128`, `f32` und `f64`.
+
+            `encode_varuint(value)` kodiert ein `U64` als kanonisches LEB128.
+            `read_varuint(data, offset)` liefert `VarUInt` mit `value` und `size`
+            oder einen Fehler bei Abbruch, Überlänge oder Überlauf.
+
+            ## Puffer, Sichten und Cursor
+
+            Die Operationen stehen als freie Funktionen in einzelnen Modulen.
+            Der Name beginnt mit dem Konstruktor und einem Unterstrich. Übergib
+            den Zustand als erstes Argument, bei Änderungen mit `!mut`. Verwende
+            die Konstruktoren, da die Felder in Phos öffentlich sind.
+
+            - `text:builder()` unterstützt `builder_byte_len`, `builder_append`,
+              `builder_append_code_point`, `builder_reserve`, `builder_clear` und
+              `builder_finish`. Ungültige Skalarwerte bleiben draußen.
+            - `byte:buffer()` unterstützt `buffer_size`, `buffer_append`, `buffer_extend`,
+              `buffer_reserve`, `buffer_truncate`, `buffer_clear` und `buffer_freeze`.
+              Reserviert wird die Gesamtkapazität. Finish und Freeze leeren den Puffer.
+            - `text:view(value)` und `byte:view(data)` besitzen eine Kopie.
+              `view_size`, `view_get` und `view_slice` arbeiten in relativen Byteoffsets.
+              Eine Teilsicht kopiert den Bereich. Erst `text:view_to_text` prüft UTF-8.
+              `byte:view_copy_bytes` liefert eine eigenständige Liste.
+            - `cursor := byte:reader(data)` kopiert die Eingabe.
+              `byte:reader_read_exact(cursor!mut, 4)` liest vier Bytes oder lässt
+              die Position unverändert. Auch `reader_skip` und `reader_read_until`
+              verändern sie nur bei Erfolg. Das Trennbyte wird verbraucht und fehlt im
+              Ergebnis. `reader_position`, `reader_remaining` und `reader_peek` lesen
+              den Zustand.
+            - `bit_reader(data, msb_first)` und `bit_writer(msb_first)` arbeiten mit
+              Breiten von 0 bis 64 Bit. Bei `true` kommt das höchstwertige Bit zuerst.
+              `bit_reader_limit` verkürzt die verbleibende Länge. `bit_reader_read`
+              und `bit_writer_write` prüfen vor der Änderung. `bit_reader_position`,
+              `bit_writer_position` und `bit_reader_remaining` zählen Bits.
+              `bit_writer_finish` füllt das letzte Byte mit Nullbits und setzt zurück.
+        """
+        example:
+            data List[U8] := [1, 2]
+            print(byte:read_u16_be(data, 0))
+
 from .copy_bytes import copy_bytes
 from .matches_at import matches_at
 from .starts_with import starts_with

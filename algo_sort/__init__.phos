@@ -1,3 +1,84 @@
+api module:
+    docs:
+        summary "Stabile und instabile Sortierung, Ordnungsprüfung und reproduzierbares Mischen"
+        description """
+            Die ersten Ziffern dieser Auftragsnummern geben die Priorität an. Bei
+            gleicher Priorität soll die Eingabereihenfolge erhalten bleiben. Die
+            Projektion `priority` liefert den Schlüssel für `sort_by_key`.
+
+            ```phos
+            import "algo_sort" as sort
+
+            def priority(number Int!read) -> Int:
+                return number // 10
+
+            def higher(left Int!read, right Int!read) -> Bool:
+                return left > right
+
+            def main():
+                jobs := [23, 12, 21, 10]
+                sort:sort_by_key(jobs!mut, priority)
+                print(jobs)
+                sort:sort_by(jobs!mut, higher)
+                print(jobs, sort:is_sorted_by(jobs, higher))
+                empty List[Int] := []
+                print(sort:is_sorted(empty))
+                state := sort:shuffle(jobs!mut, 0) || -1
+                print(state, jobs)
+            ```
+
+            Ausgabe
+
+            ```text
+            [12, 10, 23, 21]
+            [23, 21, 12, 10] true
+            true
+            -1 [23, 21, 12, 10]
+            ```
+
+            Alle Sortierfunktionen ändern die übergebene Liste. Sie verschieben
+            Elemente, auch solche mit Freigabe-Hook. Ein Vergleicher leiht beide Werte
+            und gibt genau dann `true` zurück, wenn der erste vor dem zweiten stehen
+            soll. Er muss eine strikte schwache Ordnung bilden. Verwende etwa `<`
+            statt `<=`. Widersprüchliche Vergleiche werden nicht geprüft.
+
+            | Ordnung | Stabil | Ohne Garantie bei Gleichstand |
+            | --- | --- | --- |
+            | Natürlich (`Ord`) | `stable_sort`, `merge_sort` | `sort`, `quick_sort`, `heap_sort` |
+            | Vergleicher | `stable_sort_by` | `sort_by` |
+            | Projektion auf einen Schlüssel mit `Ord` | `sort_by_key` | `sort_unstable_by_key` |
+
+            `sort` ordnet die Elemente direkt im Listenpuffer ohne zusätzlichen Heap.
+            Bei gleichen Werten kann sich ihre relative Reihenfolge ändern. Wenn sie
+            erhalten bleiben soll, verwendet `stable_sort` die bestehende Funktion
+            `list:sort` aus `data_list`. Diese kann einen Hilfspuffer anlegen.
+            `quick_sort`, `heap_sort` und `merge_sort` wählen das jeweilige Verfahren
+            ausdrücklich aus.
+
+            Die Schlüsselvarianten rufen die Projektion in Eingabereihenfolge genau
+            einmal pro Element auf und speichern Schlüssel und ursprüngliche Position.
+            Bei höchstens zwei verschiedenen Schlüsseln ordnet `sort_by_key` die
+            Liste in linearer Zeit bei konstanten Projektions- und Vergleichskosten.
+            Bei weiteren wiederholten Schlüsseln kann die Funktion gleiche Einträge
+            über ihre Positionen verketten. Dafür reserviert sie bis zu √n zusätzliche
+            Positionen für n Elemente. Ist die Gruppentabelle voll, bleiben die
+            bereits gebildeten Gruppen erhalten. Die Funktion sortiert den übrigen
+            Anfang der Liste und führt ihn mit den Gruppen zusammen. Gleiche
+            Prioritäten behalten dabei ihre ursprüngliche Reihenfolge.
+
+            `is_sorted` und `is_sorted_by` lesen auch Teilansichten und brechen beim
+            ersten verkehrt stehenden Nachbarpaar ab. Leere Listen und einzelne
+            Elemente sind immer sortiert.
+
+            `sort:shuffle(items!mut, seed)` mischt reproduzierbar nach Fisher-Yates mit
+            MINSTD (Multiplikator 48271). Das Ergebnis ist ein `Result[Int, Str]`.
+            Der neue Zustand dient als Startwert für den nächsten Aufruf. Bei weniger
+            als zwei Elementen bleibt der gültige Zustand gleich. Startwerte außerhalb
+            von `1..=2147483646` und mehr als 2147483646 Elemente liefern vor jeder
+            Änderung einen Fehler. Im Beispiel ersetzt `|| -1` den Fehler durch -1.
+            Der Generator eignet sich für reproduzierbare Beispiele, nicht für Geheimnisse.
+        """
+
 from .sort import sort
 from .sort_by import sort_by
 from .heap_sort import heap_sort

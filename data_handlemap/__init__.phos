@@ -1,3 +1,92 @@
+api module:
+    docs:
+        summary "Generationengeprüfte Schlüssel mit 16, 32 oder 64 Bit für feste und wachsende Tabellen"
+        description """
+            Ein Schlüssel bleibt gültig, solange sein Eintrag in derselben Tabelle lebt.
+            So kann etwa eine Warteschlange auf Aufträge verweisen, während andere
+            Aufträge hinzukommen oder wegfallen.
+
+            ```phos
+            import "data_handlemap" as handlemap
+
+            def main():
+                jobs handlemap:HandleMap[Str, U16] := handlemap:dynamic16()
+                zero U16 := 0
+                invalid := handlemap:Key(zero)
+                old := handlemap:insert(jobs!mut, "Post") || invalid
+                sent := handlemap:remove(jobs!mut, old) || "fehlt"
+                fresh := handlemap:insert(jobs!mut, "Paket") || invalid
+                print(sent, handlemap:valid(jobs, old))
+                missing := handlemap:get(jobs, old) || "fehlt"
+                current := handlemap:get(jobs, fresh) || "fehlt"
+                print(missing, current, handlemap:size(jobs))
+            ```
+
+            Die Ausgabe ist `Post false` und `fehlt Paket 1`. Der zweite Auftrag nutzt
+            denselben Platz mit einer neuen Generation. Das Beispiel verwendet bei
+            Einfügefehlern einen ungültigen Schlüssel. Wer den Wert behalten möchte,
+            nimmt ihn im Fehlerzweig zurück.
+
+            ```phos
+            import "data_handlemap" as handlemap
+
+            def main():
+                result handlemap:HandleMap[Int, U32]? := handlemap:fixed32(1)
+                match result!take:
+                    Some(table):
+                        _first := handlemap:insert(table!mut, 10)
+                        second := handlemap:insert(table!mut, 20)
+                        match second!take:
+                            Err(value):
+                                print("voll", value, handlemap:remaining(table))
+                            Ok(key):
+                                print(key.bits)
+                        for key in handlemap:keys(table):
+                            item := handlemap:get(table, key) || -1
+                            print(item)
+                    None:
+                        print("Reservierung fehlgeschlagen")
+            ```
+
+            Bei erfolgreicher Reservierung erscheinen `voll 20 0` und `10`.
+
+            - Für `HandleMap[Item, U16]`, `HandleMap[Item, U32]` und
+              `HandleMap[Item, U64]` gibt es jeweils `dynamic16/32/64()` zum Wachsen
+              und `fixed16/32/64(n)` für genau n vorab reservierte Plätze im Heap.
+              Negative oder zu große Grenzen und fehlgeschlagene Reservierungen
+              liefern `None`. Null ist erlaubt. Eine feste Tabelle initialisiert
+              sofort alle n Plätze, auch wenn sie zunächst leer bleibt. Wähle n
+              passend zum verfügbaren Speicher.
+            - `insert(table!mut, value!take)` liefert `Result[Key[Word], Item]`.
+              Bei Platzmangel erhält der Aufrufer den Wert unverändert zurück.
+              `get(table, key)` kopiert einen Treffer (erfordert `Clone`).
+              `remove(table!mut, key)` überträgt den Besitz. Beide liefern `None`
+              für ungültige Schlüssel. `valid(table, key)` prüft ohne Kopie.
+            - `other := table!copy` kopiert die Tabelle samt Schlüsseln, Generationen
+              und freien Plätzen. Bestehende Schlüssel gelten zunächst in beiden
+              Tabellen. Änderungen an der einen lassen die andere unberührt.
+              Eine feste Kopie hat einen eigenen Puffer für alle n Plätze. Das gilt
+              auch für eine Tabelle, die `get` aus einer anderen Tabelle kopiert.
+              Bei dynamischen Kopien kann die ungenutzte Pufferreserve entfallen.
+              `!take` und die Entnahme per `remove` übertragen den vorhandenen Puffer.
+              Kopien, die Werte selbst und Schlüssellisten können Speicher anfordern.
+            - `keys(table)` liefert eine unabhängige Liste der lebenden Schlüssel.
+              `visit(table, callback)` leiht jedes Paar in aufsteigender Slotreihenfolge
+              ohne Zwischenliste. Der Callback hat etwa die Signatur
+              `def show(key handlemap:Key[U32]!read, value Int!read):`.
+            - `size` zählt Einträge, `capacity` zählt nutzbare Plätze einschließlich
+              belegter Plätze ohne weiteres Wachstum. `remaining` zählt mögliche
+              zusätzliche Einträge einschließlich Wachstum, solange genug Speicher
+              zur Verfügung steht.
+            - Die untere Worthälfte ist der Slot ab null, die obere seine Generation
+              ab eins. Mit 16 Bit gibt es 256 Plätze mit je 255 Generationen,
+              mit 32 Bit 65 536 mit je 65 535 und mit 64 Bit 2³² mit je 2³² − 1.
+              Nach der letzten Entfernung entfällt dieser Platz dauerhaft.
+            - Schlüssel gelten nur innerhalb einer Tabelle. Gleich breite Schlüssel
+              verschiedener Tabellen können dieselben Bits tragen. Die Tabellenfelder
+              sind Implementierungsdetails und dürfen nicht verändert werden.
+        """
+
 from .table import HandleMap, Key
 from .dynamic16 import dynamic16
 from .dynamic32 import dynamic32

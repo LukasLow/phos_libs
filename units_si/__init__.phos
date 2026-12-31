@@ -1,3 +1,18 @@
+api module:
+    docs:
+        summary "Physikalische Größen in SI-Einheiten ausdrücken und umrechnen."
+        description """
+            `from "units_si" import Length, Time, Speed`
+
+            Length, Time und Mass verwenden Meter, Sekunden und Kilogramm als
+            Basis. Aus den Größen ergeben sich unter anderem Speed, Accel, Area,
+            Force, Energy und Power. Wähle die Einheit für die Ausgabe mit `to`.
+            Eine Strecke von 100 Kilometern in zwei Stunden ergibt 50 km/h.
+        """
+        example:
+            speed := 100 Length.Km / 2 Time.Hr
+            print(speed.to(Speed.Kph))
+
 type Length unit F64:
     base M "m"
     Km := 1000 M "km"

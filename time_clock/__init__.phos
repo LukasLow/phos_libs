@@ -1,3 +1,65 @@
+api module:
+    docs:
+        summary "Monotone Zeitpunkte messen und Differenzen berechnen"
+        description """
+            `import "time_clock" as time` stellt prozesslokale monotone Zeitpunkte bereit.
+            Zeitspannen sind `duration:Duration` aus `time_duration` mit signierten
+            I64-Nanosekunden. Zeitpunkte sind **keine Unix-Zeit**.
+
+            ```phos
+            import "time_clock" as time
+            import "time_duration" as duration
+
+            def main() -> Result[None, time:InstantErr]:
+                earlier := time:manual_instant(7, 100)?
+                later := time:checked_add(earlier, duration:Duration(25))?
+                span := time:elapsed_at(earlier, later)?
+                print(span.nanoseconds)
+                print(time:elapsed_at(later, earlier))
+                live := time:monotonic()?
+                measured := time:elapsed(live)?
+                print(measured.nanoseconds >= 0)
+                return Ok(None)
+            ```
+
+            Die Ausgabe ist `25`, `Err(Reversed)`, `true` (je eine Zeile).
+            Die Live-Prüfung setzt keinen positiven Mindestabstand voraus.
+
+            - `monotonic() -> Result[Instant, InstantErr]`: liest Rusts
+              monotone Uhr relativ zu einem einmaligen lokalen Prozessursprung.
+              Nanosekunden sind die Darstellungseinheit; die tatsächliche
+              Auflösung, Genauigkeit und Behandlung von System-Suspend sind
+              nicht festgelegt. Kein Anspruch auf gleiche Taktlänge oder
+              garantierte wachsende Werte bei Plattformfehlern.
+            - `manual_instant(clock_id U64, nanoseconds I64)`: kontrollierte
+              Fixtures mit eigenem, nichtnull Uhrlabel; 0 bleibt der Live-Uhr
+              vorbehalten.
+            - `checked_add(point, span)`, `checked_sub(point, span)`: geprüftes
+              Verschieben eines Punkts, gleiches Label, auch negative Spannen.
+              Mathematische Koordinaten vor dem Ursprung sind darstellbar.
+            - `difference(later, earlier)`: signierte Differenz als Duration.
+            - `elapsed_at(earlier, later)`: nichtnegative Differenz, bei
+              umgekehrter Reihenfolge Reversed, bei Gleichheit exakt 0.
+            - `elapsed(earlier)`: liest die Live-Uhr, verlangt Label 0 und
+              verwendet die gleiche nichtnegative Differenz.
+
+            `InstantErr`: `DifferentClock` bei verschiedenen Uhrlabels
+            oder reserviertem Label in der Fixture-Funktion; `Reversed`
+            bei rückwärts liegender Messung; `Overflow` bei nicht
+            darstellbarer I64-Koordinate oder Differenz. Keine Saturation.
+
+            Alpha-Grenze: `Instant` hat öffentliche Felder `nanoseconds`
+            (I64) und `clock_id` (U64), keine opake oder fälschungsresistente
+            Identität. Verwende nur Punkte derselben Uhr im selben Prozess
+            und dieselbe kontrollierte Fixture-Domäne. Labels nicht
+            wiederverwenden, Live-Werte nicht direkt konstruieren, nicht
+            serialisieren und nicht zwischen Prozessen übertragen.
+            Absolute Wandzeit, UTC, Kalender, Zeitzonen, Sleep und Fristen
+            gehören nicht zu dieser API. Live-Uhr unter Linux und macOS geprüft.
+            Siehe `phos api docs '"time_datetime"'` für die Wanduhr und `phos api docs '"time_zone"'`
+            für IANA-Ortszeit.
+        """
+
 from .instant import Instant
 from .instant_err import InstantErr
 from .monotonic import monotonic

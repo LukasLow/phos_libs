@@ -1,3 +1,344 @@
+api module:
+    docs:
+        summary "Raw-DEFLATE schreiben und mit Ausgabelimit entpacken"
+        description """
+            ## Strikt gespeicherte Blöcke lesen
+
+            ```phos
+            import "archive_compression" as compression
+
+            def main():
+                data List[U8] := [1, 3, 0, 252, 255, 65, 66, 67]
+                print(compression:decode_stored(data, 3))
+                print(compression:decode_stored(data, 2))
+            ```
+
+            Die erste Ausgabe ist `Ok([65, 66, 67])`; die zweite meldet ein
+            überschrittenes Ausgabelimit (`Err(OutputLimitExceeded)`).
+
+            `decode_stored(data, limit)` liest genau einen rohen DEFLATE-Strom (kein
+            zlib-, gzip- oder ZIP-Container) aus einer geliehenen `Slice[U8]` (eine Liste oder ein Ausschnitt ohne Kopie). Nur
+            unkomprimierte Blöcke (`BTYPE=00`) werden unterstützt. Die fünf ungenutzten
+            Bits im Blockkopf werden ignoriert. Andere Blocktypen, fehlende letzte
+            Blöcke, ungültige Längenkomplemente, abgeschnittene Daten, negative Limits
+            und weitere Bytes nach dem letzten Block ergeben einen typisierten
+            `CompressionErr`. Die Varianten sind `UnsupportedBlockType`, `Truncated`,
+            `InvalidLengthComplement`, `InvalidLimit`, `OutputLimitExceeded` und
+            `TrailingData`. Ein leerer
+            letzter Block ist zulässig, auch bei Limit null.
+
+            Das Limit ist die maximale Länge der gesamten dekodierten Byteliste,
+            nicht pro Block. Bei Fehlern gibt es keine Teilausgabe. Zeitaufwand und
+            Ausgabespeicher sind linear zur verarbeiteten Eingabe bzw. Ausgabe; die
+            Eingabe wird nicht kopiert und muss bereits im Speicher liegen. Das Limit
+            begrenzt die logische Ausgabelänge, nicht den gesamten Prozessspeicher oder
+            die Eingabelänge. Vollständige In-Memory-Dekodierung ist als separate
+            API verfügbar. Der Reader am Ende dieses Kapitels liefert die Ausgabe in Abschnitten.
+
+            ## Begrenztes Stored- und Fixed-Huffman-Subset
+
+            ```phos
+            from "archive_compression" import decode_stored_fixed
+
+            def main():
+                data List[U8] := [203, 72, 205, 201, 201, 87, 200, 64, 144, 138, 0]
+                print(decode_stored_fixed(data, 18, 11, 106))
+                print(decode_stored_fixed(data, 17, 11, 106))
+            ```
+
+            Der erste Aufruf dekodiert die 18 Bytes von `hello hello hello!`, der
+            zweite meldet `Err(CompressionErr(OutputLimitExceeded))`.
+            `decode_stored_fixed(data, output_limit, input_limit, work_limit)`
+            ist ein zusätzlicher, absichtlich noch nicht vollständiger Raw-DEFLATE-
+            Einstieg. Stored und Fixed-Huffman können gemischt sein; dynamische
+            Huffman-Bäume werden weiterhin ausdrücklich abgelehnt. Alle Limits
+            sind nichtnegative `Int`:
+
+            - Gesamte Eingabelänge muss vor Beginn in das Eingabelimit passen.
+            - Die gesamte logische Ausgabelänge wird vor jedem Literal, Stored-Block
+              und Rückverweis geprüft. Der geliehene Eingang wird nicht kopiert.
+            - Ein Arbeitsschritt je gelesenem Bit (einschließlich verworfener
+              Ausrichtungsbits) und je ausgegebenem Byte. Rückverweise sind auf
+              den letzten 32.768 Bytes begrenzt, auch bei überlappender Kopie.
+              Das ist ein deterministisches logisches Budget, keine Zeitmessung und
+              kein Speicherlimit für den Prozess. Der vollständige Ausgabevektor
+              verbleibt im Speicher.
+
+            Bei Erfolg muss exakt ein Strom vorliegen; die restlichen Bits des
+            letzten Bytes werden ignoriert, zusätzliche Bytes abgelehnt. Fehler
+            liefern keine Teilausgabe. `DeflateErr` enthält `CompressionErr` für
+            vorhandene Fehler sowie `InputLimitExceeded`, `WorkLimitExceeded`,
+            `InvalidSymbol` und `InvalidDistance`. Der bestehende Typ
+            `CompressionErr` und `decode_stored` bleiben unverändert. Aus
+            Interoperabilitätsgründen akzeptiert der neue Decoder wie Go flate
+            und zlib auch den 258-Byte-Alias des Längencodes 284 mit Zusatzwert 31.
+            Dynamic-Huffman bleibt außerhalb dieser Subset-API explizit abgelehnt.
+            Die vollständige
+            Raw-API unten ergänzt eine separate Präfixdekodierung mit Verbrauchsangabe.
+            Kein allgemeines Backend für gzip/ZIP.
+
+            ## Vollständiger begrenzter Raw-DEFLATE-Strom
+
+            ```phos
+            from "archive_compression" import decode_deflate
+
+            def main():
+                empty List[U8] := [3,0]
+                print(decode_deflate(empty, 0, 2, 16))
+                print(decode_deflate(empty, 0, 2, 15))
+            ```
+
+            Der erste Aufruf liefert `Ok([])`, der zweite
+            `Err(DeflateErr(WorkLimitExceeded))`.
+            `decode_deflate(data, output_limit, input_limit, work_limit)` akzeptiert
+            Stored, feste und dynamische Huffman-Blöcke auch im Wechsel. Eingabe-
+            und Ausgabebudget sowie die strikte Einzelstrom-Endprüfung entsprechen
+            dem Subset. Dazu kommt Arbeit für dynamische Tabellen:
+            Codebreitenfelder initialisieren und zählen, kanonische Endoffsets
+            ermitteln, Symboltabelle anlegen und stabil befüllen, wiederholte
+            Breiten ausgeben. Das Budget zählt diese expliziten Operationen
+            zusätzlich zu gelesenen Bits und ausgegebenen Bytes. Es ist kein
+            Zeit- oder Prozessspeicherlimit.
+
+            Der neue `RawDeflateErr` enthält `DeflateErr` und `InvalidTree`.
+            Übersubskribierte oder unvollständige Bäume (mit RFC-Ausnahmen für
+            zulässige Ein-Symbol-Bäume), fehlendes Ende-256-Symbol, unzulässige
+            Längenwiederholung sowie ungültige Baumcodes ergeben `InvalidTree`.
+            Eine leere Distanzalphabet-Tabelle ist bei reinen Literalen zulässig;
+            ein tatsächlich benötigter, nicht verfügbarer Rückverweis oder
+            reservierter Distanzcode liefert einen typisierten Fehler. Kein
+            Teilergebnis bei Fehler. Die dynamischen Tabellen halten die
+            Alphabetgröße und Codebreiten bis höchstens 15 Bits ein, verwenden
+            keine exponentiell große Lookup-Tabelle und werden pro Block freigegeben.
+
+            Das RFC-1951-HDIST-Feld erlaubt bis zu 32 Codebreiten; reservierte
+            Distanzsymbole 30 und 31 dürfen nicht als Rückverweis auftreten.
+            Ein Header mit unbenutzten reservierten Breiten kann daher akzeptiert
+            werden, obwohl Go flate und zlib bereits mehr als 30 Breiten ablehnen.
+
+            ## Raw-DEFLATE-Präfix mit verbrauchten Bytes
+
+            ```phos
+            from "archive_compression" import decode_deflate_prefix, RawDeflateErr
+
+            def main() -> Result[None, RawDeflateErr]:
+                data List[U8] := [3,252,222,173]
+                decoded := decode_deflate_prefix(data, 0, 2, 16)?
+                print(decoded.output)
+                print(decoded.consumed)
+                print(data[decoded.consumed..len(data)])
+                return None
+            ```
+
+            Die Ausgabe ist `[]`, `2`, `[222, 173]`. Die Funktion liefert
+            `DeflatePrefix(output List[U8], consumed Int)` erst nach einem
+            vollständigen letzten Block. `consumed` ist der nächste Byteoffset
+            in der gelieferten Slice (nicht ein absoluter Offset in einer
+            übergeordneten Datei). Nicht genutzte Bits im letzten Byte werden
+            ignoriert und wie bisher dem Arbeitsbudget zugerechnet. Das Byte
+            zählt vollständig zu `consumed`; nachfolgende Bytes bleiben unberührt.
+            Der Aufrufer kann die geliehene Rest-Slice
+            `data[decoded.consumed..len(data)]` ohne Kopie verwenden.
+
+            Im Gegensatz zur strikten API begrenzt `input_limit` hier ausschließlich
+            die Bytes, die der Decoder vom Präfix lesen darf, nicht die gesamte
+            geliehene Slice einschließlich Restdaten. Ein benötigtes Byte außerhalb
+            des Budgets liefert `InputLimitExceeded`; ein tatsächlich fehlendes
+            Byte `Truncated`. Bei einem Stored-Block wird vor dem Kopieren auch
+            dessen gesamte angegebene Länge gegen beide Grenzen geprüft. Ausgabebudget
+            und Arbeitsbudget behalten ihre Bedeutung. Bei Fehlern gibt es weder
+            Teilausgabe noch einen erfolgreichen Verbrauchswert. Die strikte API
+            `decode_deflate` prüft weiterhin die gesamte Eingabelänge vor dem
+            Dekodieren und lehnt zusätzliche Bytes danach als `TrailingData` ab;
+            `decode_stored` und `decode_stored_fixed` bleiben Subset-APIs.
+
+            Die gesamte Ausgabe bleibt im Speicher. Der inkrementelle Reader führt stattdessen
+            ein begrenztes Fenster. Alle Funktionen erwarten rohe Daten ohne zlib-,
+            gzip- oder ZIP-Rahmen.
+
+            ## Inkrementeller Raw-DEFLATE-Stored-Writer
+
+            ```phos
+            import "archive_compression" as compression
+
+            def main() -> Result[None, compression:StoredWriterErr]:
+                writer := compression:stored_writer(3, 13)?
+                data List[U8] := [65, 66, 67]
+                buffer List[U8] := [0, 0, 0, 0, 0, 0, 0, 0]
+                print(compression:stored_writer_update(writer!mut, data, buffer!mut))
+                print(buffer)
+                print(compression:stored_writer_finish(writer!mut, buffer!mut))
+                print(buffer[0..5])
+                return None
+            ```
+
+            Ausgabe: `Progress(3, 8)`, `[0, 3, 0, 252, 255, 65, 66, 67]`,
+            `Finished(5)`, `[1, 0, 0, 255, 255]`. Der Aufrufer fügt nur die jeweils
+            als geschrieben gemeldeten Bytes zusammen. Die Ausgabe ist ein
+            Raw-DEFLATE-Strom ohne zlib-/gzip-/ZIP-Rahmen. Stored ist **kein
+            Kompressionsgewinn**; es verwendet BTYPE 00 und maximal 65.535 Bytes je
+            Datenblock. Datenblöcke sind nichtfinal; `finish` erzeugt einen separaten
+            leeren finalen Block. Die Blockaufteilung hängt von den angebotenen
+            Eingabeabschnitten ab, nicht von der Größe des Ausgabepuffers.
+
+            - `stored_writer(input_limit, output_limit)` erstellt den skalaren Zustand
+              `StoredWriter`. Beide Gesamtlimits zählen Bytes und sind nichtnegativ.
+              Jedes neu deklarierte Datenblockpaket prüft vor seinem ersten Kopfbyte
+              die gesamte Blocklänge (maximal 65.535) gegen das noch freie Eingabelimit
+              und die Ausgabelänge einschließlich fünf Bytes Blockkopf plus fünf
+              reservierten Bytes für den finalen leeren Block. Ein leeres Ergebnis
+              benötigt fünf Ausgabebytes. Das ist ein Byte-/Arbeitsgrößenlimit, kein
+              Laufzeit- oder OS-Speicherlimit.
+            - `stored_writer_update(writer!mut, data Slice[U8], destination
+              Slice[U8]!mut)` kopiert nur tatsächlich konsumierte Eingabebytes und
+              hält keine geliehene Slice nach dem Aufruf. Der Aufrufer behält **alle
+              nicht konsumierten Bytes** und bietet sie erneut an. Kopfbytes können
+              schon geschrieben sein, obwohl noch keine Eingabebytes konsumiert sind.
+              Nur `written` Bytes des Ausgabepuffers sind neu; Restbytes bleiben
+              unberührt. `Progress(consumed,written)` darf bei leerem Ziel oder ohne
+              weitere Daten null/null sein. Bei nichtleerem Ziel und angebotener
+              Eingabe ist entweder Fortschritt oder ein Fehler zu erwarten.
+            - `stored_writer_finish(writer!mut,destination)` setzt den Abschluss
+              endgültig in Gang, auch bei leerem Ziel. Wiederholen bis
+              `Finished(written)`; danach ist weiteres `finish` idempotent mit
+              `Finished(0)`. Während/nach Abschluss sind Updates ungültig. Ein
+              vorzeitig begonnener Abschluss mit einem noch deklarierten Datenblock
+              ergibt `IncompleteInput` und beendet diesen Zustand mit Fehler.
+            - `Failed(consumed,written,cause)` zählt auch den in diesem Aufruf bereits
+              verbrauchten/geschriebenen Präfix. Dieser Präfix ist **kein gültiges
+              fertiges Ergebnis**. Bei Budgetüberschreitung wird kein Header des
+              abgelehnten Blocks geschrieben; ein früherer Block im selben Aufruf
+              kann bereits ausgegeben sein. Budgetfehler und vorzeitiges Finish
+              machen diesen Writer endgültig unbrauchbar (`InvalidState` danach).
+              Ein unzulässiges Update während des Abschlusses wird abgelehnt, ohne
+              einen bereits laufenden `finish` zu verhindern. Negative Limits
+              ergeben `InvalidLimit`; direkt inkonsistente Alpha-Zustandsfelder
+              werden am API-Eintritt gegen Grenzen/Blockfortschritt geprüft. Keine
+              opake Repräsentation oder fälschungsresistente Zustandsidentität.
+
+            Der Writer hat keinen eigenen Eingabe-/Ausgabepuffer, kein Fenster und
+            keine neuen Bibliotheks-/Systemabhängigkeiten. Nutzer verwalten ihre
+            Ausgabesenke explizit. Für Kompression mit Rückverweisen eignet sich der
+            gepufferte Writer im nächsten Abschnitt. Bestehende strikte Decoder
+            und `decode_deflate_prefix` behalten ihre Fehler- und Budgetverträge.
+
+            ## Komprimieren und begrenzen
+
+            ```phos
+            import "archive_compression" as compression
+
+            def main() -> Result[None, compression:EncodeErr]:
+                data List[U8] := [65, 66, 67, 65, 66, 67]
+                raw := compression:encode_deflate(data, compression:auto_level, 64, 100000, [])?
+                print(compression:decode_deflate(raw, 6, len(raw), 10000))
+                print(compression:encode_deflate(data, compression:auto_level, len(raw) - 1, 100000, []))
+                return None
+            ```
+
+            Der Rundlauf ergibt `Ok([65, 66, 67, 65, 66, 67])`. Beim zweiten Aufruf
+            fehlt genau ein Ausgabebyte. Er liefert `Err(OutputLimitExceeded)`.
+
+            `encode_deflate(data, level, output_limit, work_limit, dictionary)` leiht
+            die Eingabe und gibt eine eigene Liste zurück. Hier zählt jede Erweiterung
+            der **komprimierten** Ausgabe einschließlich Kopf, Padding und Abschluss.
+            Die vier Stufen sind eine Phos-Auswahl und haben eine eigene Nummerierung.
+
+            | Stufe | Blockwahl |
+            | --- | --- |
+            | `compression:stored_level` (0) | Speichern ohne Kompression |
+            | `compression:fixed_level` (1) | Rückverweise und feste Codes |
+            | `compression:dynamic_level` (2) | Rückverweise und eigene kanonische Codes je Block |
+            | `compression:auto_level` (3) | Feste Codes unter 1024 Bytes, sonst Stichprobe für die Blockwahl |
+
+            Die automatische Wahl schätzt die Wiederholungen im ersten KiB.
+            Bei wenig Wiederholung speichert sie den Block direkt, sonst nutzt sie
+            ab 8192 Bytes dynamische Codes. Sie garantiert keine kürzeste Darstellung.
+            Alle Varianten akzeptieren `[]` für ein fehlendes Wörterbuch. Andernfalls
+            muss der Reader dieselben letzten 32 KiB erhalten. Das Rohformat enthält
+            weder eine Kennung noch eine Prüfsumme. Ein falsches Wörterbuch kann
+            unbemerkt falsche Daten ergeben.
+
+            ## Reader mit Ringfenster
+
+            ```phos
+            import "archive_compression" as compression
+
+            def main() -> Result[None, compression:RawDeflateErr]:
+                data List[U8] := [1, 3, 0, 252, 255, 65, 66, 67, 222]
+                reader := compression:deflate_reader(3, 8, 100, [])?
+                dest List[U8] := [0, 0]
+                pos := 0
+                while not reader.done:
+                    compression:reader_update(reader!mut, data[pos..len(data)], dest[0..2]!mut, true)?
+                    print(dest[0..reader.written])
+                    pos += reader.consumed
+                print(data[pos..len(data)])
+                return None
+            ```
+
+            Der Reader schreibt `[65, 66]` und `[67]`. Das Restbyte `[222]` verbleibt
+            beim Aufrufer. `deflate_reader(output_limit, input_limit, work_limit, dictionary)`
+            begrenzt den gesamten Strom. Ein Stored-Block oder Rückverweis muss
+            vollständig ins Restbudget passen, auch bei kleinem Ziel.
+            `reader_update(state!mut, data, destination!mut, eof)` nimmt bereits
+            ausgegebene Daten in ein Ringfenster von höchstens 32 KiB auf. Setze
+            `eof` erst beim letzten verfügbaren Ausschnitt. Bei Platzmangel denselben
+            unverbrauchten Rest erneut anbieten, auch wenn dieser leer ist.
+            Bei fehlenden Eingabebytes und `eof = true` folgt `Truncated`, sobald
+            der Decoder weitere Bytes benötigt. Ein leeres Ziel kann die Ausgabe
+            anhalten. Ohne Fortschritt mehr Eingabe oder Zielplatz bereitstellen.
+            `done` kennzeichnet das Ende genau eines Stroms einschließlich Padding.
+
+            Der Reader zählt gelesene Bits, Tabellenarbeit, kopierte Wörterbuchbytes
+            und die Ausgabe. Bei unterbrochenen Symbolen oder dynamischen Köpfen
+            prüft er den unvollständigen Teil erneut. Diese Arbeit zählt mit, sodass
+            sehr kleine Eingabeabschnitte mehr Budget benötigen können.
+
+            ## Gepufferter Writer
+
+            ```phos
+            import "archive_compression" as compression
+
+            def main() -> Result[None, compression:EncodeErr]:
+                writer := compression:deflate_writer(compression:fixed_level, 3, 64, 100000, [])?
+                data List[U8] := [65, 66, 67]
+                buf List[U8] := [0, 0, 0, 0]
+                raw List[U8] := []
+                compression:writer_update(writer!mut, data, buf[0..4]!mut)?
+                print(writer.consumed)
+                while not writer.done:
+                    compression:writer_finish(writer!mut, buf[0..4]!mut)?
+                    for index in 0..writer.written:
+                        if index in 0..len(buf):
+                            raw.append(buf[index])
+                print(compression:decode_deflate(raw, 3, len(raw), 100))
+                return None
+            ```
+
+            Der kurze Aufruf puffert alle drei Bytes. Die Ausgabe ist `3` und
+            `Ok([65, 66, 67])`. Für größere Daten gilt folgender Ablauf.
+
+            1. `deflate_writer(level, input_limit, output_limit, work_limit, dictionary)`
+               erstellt einen Writer. `writer_update(state!mut, data, destination!mut)`
+               puffert bis zu 32 KiB Nutzdaten neben der Historie. Biete höchstens
+               das verbleibende Eingabebudget an und wiederhole jeden unverbrauchten
+               Teil. Übernimm nach **jedem** Aufruf die ersten `written` Zielbytes.
+            2. Für einen Zwischenstand `writer_flush(state!mut, destination!mut)`
+               aufrufen und wiederholen, solange `flushing` gilt. Der Empfänger kann
+               die bisherigen Bytes sofort dekodieren. Die Historie bleibt erhalten.
+            3. `writer_finish(state!mut, destination!mut)` wiederholen, bis `done`
+               gilt. Weiteres Finish liefert null Bytes. Updates nach Beginn des
+               Abschlusses und ein Abschluss während Flush liefern `InvalidState`.
+
+            `consumed` und `written` beziehen sich jeweils auf den letzten Aufruf.
+            Das Arbeitsbudget belastet der Writer für kopierte Daten, Suchtabellen,
+            Vergleiche, Codeaufbau und erzeugte Bytes. Der Ausgabepuffer enthält
+            höchstens einen vorbereiteten Block. Ein Budgetfehler kann erst bei
+            Flush oder Finish auftreten. Verwirf bei einem Codecfehler den Zustand
+            und die bisherige Teilausgabe. Behandle alle Alpha-Zustandsfelder als
+            nur lesbar. Die logischen Limits ersetzen kein Prozessspeicherlimit.
+        """
+
 from .compression_err import CompressionErr
 from .decode_stored import decode_stored
 from .deflate_err import DeflateErr

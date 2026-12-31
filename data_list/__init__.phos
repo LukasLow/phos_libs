@@ -1,3 +1,278 @@
+api module:
+    docs:
+        summary "Listen durchsuchen, sortieren, gruppieren und verarbeiten"
+        description """
+            `import "data_list" as list` bindet das Modul an `list`. Arrays und verkettete Listen
+            bleiben getrennte Themen. `phos api docs '"algo_sort"'` zeigt Sortierung mit Schlüsseln
+            und Vergleichsfunktionen.
+
+            ## Grenzsuche in sortierten Listen
+
+            ```phos
+            import "data_list" as list
+
+            def main():
+                items := [-2, 1, 1, 3]
+                print(list:lower_bound(items, 1), list:upper_bound(items, 1))
+                print(list:lower_bound(items, 4))
+                empty List[Int] := []
+                print(list:upper_bound(empty, 1))
+                print(list:lower_bound(items[1..3], 1))
+            ```
+
+            Die Ausgabe ist `1 3`, `4`, `0` und `0` (jeweils eine Zeile).
+
+            `list:lower_bound(items, target)` liefert den ersten Index mit einem Wert größer
+            oder gleich dem Ziel. `list:upper_bound(items, target)` liefert den ersten Index
+            mit einem Wert strikt größer als das Ziel. Existiert kein solcher Index,
+            liefern beide die Länge der Liste. Bei Duplikaten begrenzen die beiden
+            Positionen den Bereich gleicher Werte. Für eine leere Liste ergeben beide 0.
+
+            Die Liste muss aufsteigend sortiert sein. Diese Vorbedingung wird nicht
+            geprüft, damit die Suche logarithmisch bleibt. Der Typ der Elemente und des
+            Ziels muss dieselbe `Ord`-Schranke erfüllen, etwa `Int` oder `Str`, nicht
+            `Float`. Die Suche liest die Liste und das Ziel ohne Kopie oder Mutation.
+            Der Parameter hat den Typ `Slice[Item]` und akzeptiert sowohl eine ganze
+            `List[Item]` als auch eine geliehene Ansicht; die Position ist immer relativ
+            zum Anfang der übergebenen Ansicht.
+
+            Jeder Schritt halbiert das verbleibende Suchintervall. Für N > 0 sind
+            höchstens floor(log2(N)) + 1 Elementvergleiche nötig, für N = 0 keiner.
+            Lange Duplikatfolgen ändern diese Grenze nicht; die Kosten eines einzelnen
+            Vergleichs hängen vom konkreten Ord-Typ ab.
+
+            ## Grundoperationen
+
+            `list:first` und `list:last` lesen wahlweise eine Liste oder einen Slice. Sie geben
+            `Item?` zurück (bei leerer Eingabe `None`) und kopieren nur das gewählte
+            Element (`Item Clone`), entsprechend dem bisherigen `list:get`. Für nicht
+            kopierbare Ressourcen stattdessen einen gültigen Index mit Guard leihen.
+            `list:is_empty` prüft die Länge ohne Kopie. `list:pop`, `list:insert`, `list:remove` und
+            `list:clear` bearbeiten nur eigene mutable Listen, keine geliehenen Slices.
+
+            `list:pop` entnimmt das letzte Element mit Besitzübergabe; `list:remove` entnimmt
+            bei gültiger nullbasierter Position, beide liefern andernfalls `None`.
+            `list:insert(items!mut, index, value!take)` akzeptiert Positionen von null bis
+            einschließlich Länge. **None bedeutet Erfolg; Some(value) bedeutet
+            Ablehnung und gibt den unversehrten Eingabewert zurück.** Negative oder
+            zu große Indizes verändern nichts. Beide Positionsoperationen erhalten
+            die Reihenfolge der anderen Elemente. `list:clear` leert die Liste, gibt die
+            Elemente frei und behält den Puffer für spätere Einfügungen.
+
+            ```phos
+            import "data_list" as list
+
+            def main():
+                items List[Int] := [2, 4]
+                print(list:first(items), list:last(items), list:is_empty(items))
+                print(list:insert(items!mut, 1, 3))
+                print(list:insert(items!mut, -1, 9))
+                print(list:remove(items!mut, 0), list:pop(items!mut))
+                print(items)
+                list:clear(items!mut)
+                print(list:is_empty(items), list:pop(items!mut))
+            ```
+
+            Die Ausgabe ist:
+            ```text
+            Some(2) Some(4) false
+            None
+            Some(9)
+            Some(2) Some(4)
+            [3]
+            true None
+            ```
+
+            ## Suche und Sortierung
+
+            `list:contains`, `list:index_of`, `list:last_index_of`, `list:binary_search`,
+            `list:equal_range`, `list:is_sorted`, `list:min` und `list:max` akzeptieren geliehene
+            Slices und ganze Listen. Sie verlangen `Item Ord`; Gleichheit bedeutet
+            weder kleiner noch größer. Es gibt keine getrennte Eq-only-Schrankenklausel.
+            `list:index_of` und `list:last_index_of` liefern die erste bzw. letzte Position
+            relativ zur übergebenen Ansicht oder `None`. `list:binary_search` liefert
+            den ersten Treffer oder `None`; `list:equal_range` liefert den exportierten
+            Typ `list:Bounds` mit `lower` und `upper` als halboffene Grenzpositionen.
+            Fehlt der Wert, liegen beide am Einfügeindex. Beide binären Funktionen
+            setzen aufsteigend sortierte Daten voraus, ohne Sortiertheit zu prüfen.
+
+            `list:is_sorted` prüft aufsteigende Ordnung; leere und ein-elementige Listen
+            sind sortiert. `list:min` / `list:max` liefern `Item?`, leer None. Bei gleichen
+            Werten gewinnt der erste; genau ein eigenes Element wird kopiert,
+            entsprechend `list:first` / `list:last` (`Item Ord & Clone`). Kein Besitzwechsel der
+            Liste oder Kopieren der ganzen Ansicht.
+
+            `list:sort(items!mut)` sortiert stabil aufsteigend ohne Element-Clone,
+            `list:reverse(items!mut)` kehrt die Reihenfolge ohne Kopie um, und
+            `list:dedup(items!mut)` entfernt nur nebeneinanderliegende äquivalente Werte
+            und erhält jeweils den ersten. Diese drei Funktionen ändern ausschließlich
+            eigene mutable Listen, keine Read-only-Slices. `list:sort` kann temporären
+            Speicher verwenden; `list:dedup` ist linear und darf keine Folge von
+            quadratischen Entnahmeoperationen werden.
+
+            ```phos
+            import "data_list" as list
+
+            def main():
+                data := [2, 1, 2, 4]
+                print(list:contains(data, 2), list:index_of(data, 2), list:last_index_of(data, 2))
+                print(list:is_sorted(data), list:min(data), list:max(data))
+                list:sort(data!mut)
+                bounds list:Bounds := list:equal_range(data, 2)
+                print(list:binary_search(data, 2), bounds.lower, bounds.upper)
+                missing := list:equal_range(data, 3)
+                print(list:binary_search(data, 3), missing.lower, missing.upper)
+                list:dedup(data!mut)
+                list:reverse(data!mut)
+                print(data)
+            ```
+
+            Ausgabe:
+            ```text
+            true Some(0) Some(2)
+            false Some(1) Some(4)
+            Some(1) 1 3
+            None 3 3
+            [4, 2, 1]
+            ```
+
+            ## Eifrige Verarbeitung
+
+            `list:map(items, callback)` liefert einen eigenen Ergebniswert je geliehenem
+            Element. `list:filter(items!take, predicate)` übernimmt eine eigene List,
+            verschiebt angenommene Werte in ihrer Reihenfolge und gibt abgelehnte
+            Werte frei. `list:reduce(items, seed!take, callback)` ist eine Links-Faltung
+            mit explizitem Startwert; der Callback liest Akkumulator und Element,
+            liefert einen neuen eigenen Akkumulator, der den alten ersetzt.
+            Bei leerer Eingabe bleibt der Startwert unverändert. `list:any` / `list:all` / `list:count`
+            leihen nur: any stoppt beim ersten Treffer, all beim ersten
+            Nichttreffer, count ruft das Prädikat einmal pro Element auf.
+            Leer ergibt false/true/0.
+
+            Callbacks sind typisierte Funktionszeiger `def(Item) -> Output` oder
+            `def(Item) -> Bool`, ohne eingefangene Umgebung. In generischen
+            List-Callbacks **explizites `!read` am primitiven Parameter**
+            verwenden, etwa `def double(value Int!read) -> Int`.
+            Gewöhnliche nichtkopierbare Parameter (z. B. Str) werden bereits
+            geliehen. Ein gewöhnliches `def double(value Int)` hat dagegen eine
+            andere Funktionszeiger-Signatur. Der Callback darf seine geliehenen
+            Eingaben nicht konsumieren. Für freie Funktionen mit anderen
+            Besitz-/Mutationsmodi oder lazy Iteratoren sind getrennte Sprachregeln
+            notwendig; alle hier beschriebenen Funktionen sind bewusst eager.
+
+            **Listen als Callback-Eingabe:** Seit #68 können generisch geliehene
+            Callbacks auch Listen-Items, Slice- und generische List-Parameter sowie
+            einen List-Akkumulator verwenden. Der Compiler passt die geliehene Ansicht
+            typsicher an, ohne Elemente zu klonen.
+
+            ```phos
+            import "data_list" as list
+
+            def size(value List[Int]!read) -> Int:
+                return len(value)
+
+            def main():
+                nested List[List[Int]] := [[1, 2], [3]]
+                print(list:map(nested, size))
+            ```
+
+            Ausgabe: `[2, 1]`.
+
+            Eine explizite geliehene Schleife mit direktem Aufruf funktioniert
+            bereits, auch auf list:chunk-Ergebnissen. Sie kopiert die Eingabegruppen
+            nicht und erzeugt nur die gewünschte Ergebnisliste:
+
+            ```phos
+            import "data_list" as list
+
+            def size(value List[Int]!read) -> Int:
+                return len(value)
+
+            def main():
+                chunks := list:chunk([1, 2, 3], 2) || []
+                lengths List[Int] := []
+                for group in chunks:
+                    lengths.append(size(group))
+                print(lengths)
+                print(chunks)
+            ```
+
+            Ausgabe: `[2, 1]` und `[[1, 2], [3]]`. `len`, `for` und die
+            Methode `lengths.append` sind Sprachoperationen, keine importierten
+            list-Funktionen. Auch ein List-Ergebnis eines Callbacks und geliehene List-Eingaben sind möglich.
+
+            `list:zip(left!take, right!take)` verschiebt Elemente beider eigener Listen
+            in `list:Pair[Left, Right]` (Felder left/right), stoppt an der kürzeren
+            Liste und gibt den unbenutzten Rest frei.
+            `list:chunk(items!take, size)` verschiebt Elemente in nicht überlappende
+            Blöcke, der letzte darf kürzer sein.
+            `list:flatten(items!take)` flacht eine Ebene eigener Listen ab.
+            `list:partition(items!take, predicate)` verschiebt jedes Element in
+            `list:Partition[Item]` (Felder accepted/rejected), stabil in beiden
+            Gruppen und mit einem Prädikataufruf pro Element.
+
+            `list:windows(items, size, max_cells)` bildet überlappende, eigene
+            Fenster mit expliziter `Clone`-Anforderung. `max_cells` begrenzt
+            die Gesamtzahl der Ergebniszellen vor dem Aufbau (keine Byte-Garantie).
+            Zu große Fenster liefern eine leere Liste.
+            `list:join(pieces!take, separator, max_items)` verbindet allgemeine
+            Listengruppen, auch leere Gruppen, mit einer geliehenen Trennsequenz:
+            nur Trennwerte werden kopiert, ursprüngliche Elemente verschoben.
+            Das Ausgabebudget ist die Zahl der Elemente, kein Byte-Limit.
+            Für Zeichenketten oder Byteblöcke sind die vorhandenen
+            `str:join`, `text:join` und `byte:join` weiterhin die passenden
+            spezialisierten APIs.
+
+            `list:chunk`, `list:windows` und `list:join` liefern typisierte
+            `Result[... , list:ListShapeErr]`. Ungültige Größe (auch bei leerer
+            Eingabe) ist InvalidSize; negatives Limit ist InvalidLimit; ungenügendes
+            Ausgabelimit ist OutputLimit. Geprüfte Fehler bei konsumierenden APIs
+            geben die übernommenen Eingaben frei, ohne Teilergebnis; `list:windows`
+            lässt die geliehene Eingabe unverändert. `list:chunk` wächst nur entsprechend
+            der vorhandenen Elemente, nicht einer riesigen übergebenen Blockgröße.
+
+            ```phos
+            import "data_list" as list
+
+            def double(value Int!read) -> Int:
+                return value * 2
+
+            def positive(value Int!read) -> Bool:
+                return value > 0
+
+            def subtract(accumulator Int!read, item Int!read) -> Int:
+                return accumulator - item
+
+            def main():
+                data := [1, 0, 2, -1]
+                print(list:map(data, double), list:reduce(data, 10, subtract))
+                print(list:any(data, positive), list:all(data, positive), list:count(data, positive))
+                groups := list:partition(data!take, positive)
+                print(groups.accepted, groups.rejected)
+                print(list:filter([1, 0, 2], positive))
+                print(list:zip([1, 2], ["a"]))
+                print(list:chunk([1, 2, 3], 2))
+                print(list:windows([1, 2, 3], 2, 4))
+                print(list:windows([1, 2, 3], 2, 3))
+                print(list:flatten([[1], [], [2]]))
+                print(list:join([[1], [], [2]], [0], 4))
+            ```
+
+            Ausgabe:
+            ```text
+            [2, 0, 4, -2] 8
+            true false 2
+            [1, 2] [0, -1]
+            [1, 2]
+            [Pair { left: 1, right: "a" }]
+            Ok([[1, 2], [3]])
+            Ok([[1, 2], [2, 3]])
+            Err(OutputLimit)
+            [1, 2]
+            Ok([1, 0, 0, 2])
+            ```
+        """
+
 from .len import len
 from .get import get
 from .append import append

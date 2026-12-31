@@ -1,2 +1,69 @@
+api module:
+    docs:
+        summary "Flache TOML-Konfigurationen mit Zeichenkettenwerten lesen"
+        description """
+            `toml:parse_strings(source, max_bytes, max_entries)` liest ein bewusst
+            kleines Teilformat von TOML 1.0, keine allgemeinen TOML-Dokumente.
+            Es ist getrennt vom Compiler-Manifestparser.
+
+            ```phos
+            import "format_toml" as toml
+
+            def main() -> Result[None,toml:TomlErr]:
+                rows := toml:parse_strings("name = \"Hallo # Welt\" # Kommentar\n", 128, 8)?
+                for row in rows:
+                    print(row.key, row.raw_value, row.key_offset, row.value_offset, row.line)
+                print(toml:parse_strings("a='x'\r\na='y'", 128, 8))
+                return Ok(None)
+            ```
+
+            Ausgabe:
+
+            ```text
+            name "Hallo # Welt" 0 7 1
+            Err(DuplicateKey(7, 2))
+            ```
+
+            - Erlaubt: leere Zeilen, ASCII-SP/HTAB um Schlüssel und Gleichheitszeichen,
+              LF/CRLF (letzte Zeile darf ohne Zeilenumbruch enden), Kommentare,
+              nichtleere unzitierte ASCII-Schlüssel aus Buchstaben, Ziffern, `_`, `-`;
+              genau ein einzeiliger Stringwert (Basic mit doppelten Anführungszeichen
+              oder Literal mit einfachen) pro Zeile. Schlüssel sind case-sensitive,
+              Doppelte werden abgelehnt. `#` in Stringwerten bleibt Teil des Wertes.
+            - Die Ergebnisliste erhält Eingabereihenfolge. `TomlEntry.key` ist der
+              nackte Schlüssel; `raw_value` enthält den vollständigen ursprünglichen
+              String-Lexem inklusive Anführungszeichen, Backslash-Escapes und Unicode.
+              Keine implizite Dekodierung, Typkonvertierung oder Normalisierung!
+              Basic-Escapes werden auf die TOML-1.0-Liste und gültige Unicode-Skalarwerte
+              geprüft. Sowohl `a="\e"` als auch `a="\x41"` ergeben
+              `Err(InvalidEscape(3, 1))`. Literal-Strings interpretieren Backslashes nicht.
+            - Keine Tabellen, gepunktete/zitierte Schlüssel, mehrzeilige Strings,
+              Zahlen, Booleans, Zeitwerte, Arrays oder Inline-Tabellen. Diese Fälle
+              werden nicht still übersprungen oder als String umgedeutet; gültige
+              TOML-Dokumente außerhalb dieses Teilformats können daher abgelehnt werden.
+            - Eingabe ist `Str` (gültiges UTF-8), maximal `max_bytes` Rohbytes,
+              höchstens `max_entries` Ergebnisse. Nichtnegative Grenzen mit
+              festen Obergrenzen 1 MiB und 4096 Einträge; leere Eingabe/Kommentare
+              auch bei 0 Einträgen. Der Parser verwendet den `scan`-Zeilen-Cursor
+              und kopiert nur die ausgewählten Schlüssel/Wertspannen. Die Grenzen
+              sind logische Größen, kein Allokations- oder Zeitlimitversprechen;
+              Paarvergleich zur Duplikatprüfung ist worst-case quadratisch.
+            - `key_offset`/`value_offset` zählen ursprüngliche UTF-8-Bytes ab 0,
+              `line` ab 1. Fehler geben nur Kategorien/Offsets/Zeile oder Grenze aus,
+              keine Schlüssel-/Stringinhalte. Kein Teilresultat im Fehlerfall.
+              Rohes Steuerzeichen (außer HTAB) wird vor der Grammatik derselben
+              Zeile abgelehnt, auch bei Kommentaren. Ungültige Escapes melden den
+              Backslash, ungeschlossene Strings das öffnende Anführungszeichen;
+              fehlendes `=`/Wert bei EOF die Endposition.
+
+            Spezifikation: [TOML 1.0](https://toml.io/en/v1.0.0), insbesondere Kommentar,
+            Schlüssel/Wert, bare Schlüssel und einzeilige Strings. Vergleich mit
+            [Python tomllib](https://docs.python.org/3/library/tomllib.html) betrifft
+            nur die gemeinsam unterstützte Grammatik. Python dekodiert Werte und
+            akzeptiert je nach Version auch Escapes aus TOML 1.1. Für diese Alpha gilt
+            die Escape-Liste von 1.0. Eine explizite spätere Decoder-/Baum-API
+            ist nicht Teil dieses Alpha-Schritts.
+        """
+
 from .toml_types import TomlEntry, TomlErr
 from .parse_strings import parse_strings

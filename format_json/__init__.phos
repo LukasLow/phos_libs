@@ -1,3 +1,753 @@
+api module:
+    docs:
+        summary "JSON-Werte, Stringliterale und Zahlentokens lesen und schreiben"
+        description """
+            `format_json` liest und schreibt JSON-Stringliterale, Zahlentokens und
+            vollständige Dokumente. Das Wertmodell bildet verschachtelte Arrays und
+            Objekte ab. Du kannst einzelne Werte über typisierte Pfade abfragen und
+            die Ausgabe kompakt oder eingerückt erzeugen.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                print(json:encode_string("ä😀\n"))
+                print(json:decode_string("\"\\uD83D\\uDE00\""))
+                print(json:decode_string("\"\\uD800\""))
+                print(json:decode_string("\"ok\"!"))
+            ```
+
+            Der zweite Aufruf liefert den Emoji-Skalarwert, der dritte den Fehler
+            `InvalidSurrogate(1)`, der letzte `TrailingInput(4)`.
+
+            - `encode_string(value Str) -> Result[Str, JsonErr]` fügt die äußeren
+              Anführungszeichen hinzu und maskiert Anführungszeichen, Backslash
+              und alle C0-Steuerzeichen U+0000 bis U+001F. Andere Unicode-Skalarwerte
+              bleiben unverändert, auch kombinierende Zeichen.
+            - `decode_string(source Str) -> Result[Str, JsonErr]` verlangt ein
+              vollständiges, genau einmal eingeschlossenes Literal; Leerraum vor
+              oder hinter dem Token ist ebenso wie weitere Zeichen ein Fehler.
+              Es akzeptiert die JSON-Escapes für Anführungszeichen, Backslash,
+              Schrägstrich, b/f/n/r/t und Unicode mit je vier Hexziffern (auch
+              Großbuchstaben). Hohe und niedrige Surrogate müssen ein korrektes
+              Paar bilden und werden in einen Unicode-Skalarwert umgewandelt.
+
+            Ein `JsonErr` enthält den nullbasierten UTF-8-Byteoffset:
+            `ExpectedQuote` (0), `UnexpectedEnd` (fehlendes Byte), `RawControl`
+            (unmaskiertes Steuerzeichen), `InvalidEscape` (unbekannter Escapecode),
+            `InvalidHex` (erste falsche Hexziffer), `InvalidSurrogate`
+            (Backslash des einzelnen oder nicht passenden Surrogats) und
+            `TrailingInput` (erstes Byte nach der abschließenden Anführung).
+            Bei einem hohen Surrogat ohne folgenden Unicode-Escape ist dessen
+            Backslash der Fehlerort. Ist die zweite Escape-Sequenz selbst
+            unvollständig oder ungültig, meldet sie `UnexpectedEnd` oder
+            `InvalidHex` mit ihrem eigenen Fehlerort.
+            `InvalidUtf8` ist die defensive Prüfung des Ausgabepuffers und trägt
+            einen Ausgabeoffset; ein gültiger `Str` und korrekte Escapes ergeben
+            gültiges UTF-8.
+
+            Die Verarbeitung ist iterativ. Sie leiht die Bytes der Str-Eingabe für
+            den Aufruf aus und legt keine zweite vollständige Eingabeliste an. Der
+            wachsende Ausgabepuffer wird als eigene Str-Ausgabe konsumiert.
+            Beschränke große oder nicht vertrauenswürdige Eingaben vor dem Aufruf.
+
+            Anders als Go encoding/json ersetzt Phos einzelne oder nicht passende
+            Surrogate nicht durch U+FFFD, sondern meldet einen Fehler. Go akzeptiert
+            außerdem äußeren Dokumentleerraum. Go maskiert in der Standardausgabe
+            <, > und & sowie U+2028/U+2029; mit SetEscapeHTML(false) bleiben
+            U+2028/U+2029 weiterhin maskiert. Phos erhält diese Skalarwerte
+            unverändert. Die dekodierten Unicode-Werte gültiger Literale
+            stimmen trotzdem überein. JSON-Escaping ist keine Maskierung für HTML
+            oder JavaScript-Quelltext.
+
+
+            ## Wertmodell und Zahlen
+
+            `JsonValue` modelliert Null, Bool, Number (exakter Zahlentext), String,
+            Array (List[JsonValue]) und Object (List[JsonMember]). `JsonMember`
+            enthält den dekodierten Namen und einen Wert. Durch die geordnete Liste
+            geht weder die Quellreihenfolge noch ein doppelter Name verloren.
+            Raw-Konstruktoren sind keine Validierungsgrenze; der folgende Konstruktor
+            prüft genau eine Objektebene und ist keine rekursive Dokumentvalidierung.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                print(json:validate_number("-0.125e+009", 11))
+                print(json:validate_number("01", 2))
+                print(json:number_as_int("9007199254740993", 16))
+                print(json:number_as_float("1e9999", 6))
+                first := json:JsonMember(name="n", value=json:JsonValue.Number("-0e+1"))
+                second := json:JsonMember(name="n", value=json:JsonValue.Null)
+                members List[json:JsonMember] := [first!take, second!take]
+                print(json:object_from_members(members!take, 2, 2))
+            ```
+
+            - `validate_number(source Str, max_bytes Int) -> Result[None, JsonNumberErr]`:
+              exakt ein RFC-8259-Zahlentoken ohne äußeren Leerraum. Kein Pluspräfix,
+              keine führenden Nullen, keine leeren Nachkomma-/Exponentteile, keine
+              Unicodeziffern oder NaN/Infinity. Längenprüfung zuerst (negative Grenze
+              InvalidLimit), ungültiges erwartetes Byte bzw. erstes Restbyte als
+              nullbasierter UTF-8-Byteoffset.
+            - `number_as_int(source Str, max_bytes Int) -> Result[Int, JsonNumberErr]`:
+              nur die Integer-Tokenform (kein Dezimalpunkt/Exponent), exakt in i64
+              oder OutOfRange. Fraction/Exponent ergeben NotInteger, auch 1.0/1e0.
+            - `number_as_float(source Str, max_bytes Int) -> Result[Float, JsonNumberErr]`:
+              explizit gerundete IEEE-binary64-Konvertierung, nie nicht-endliche Werte;
+              Überlauf ergibt OutOfRange, Rundung und Unterlauf bis zu +/-0 sind
+              möglich. Kein Verlustfreiheitsversprechen: Zahlentext für die genaue
+              Repräsentation behalten.
+            - `object_from_members(members List[JsonMember]!take, max_members Int,
+              max_name_bytes Int) -> Result[JsonValue, JsonObjectErr]`: nimmt die Liste,
+              bewahrt Reihenfolge bei Erfolg, begrenzt Anzahl und Summe der UTF-8-
+              Namensbytes. Negative Grenze InvalidLimit, MemberLimit vor Verarbeitung,
+              NameByteLimit am ersten zu großen Mitglied, DuplicateName am Index des
+              zweiten gleichen dekodierten Namens. Namen werden nicht normalisiert.
+              Auf Fehler bleibt die konsumierte Liste nicht erhalten. Verschachtelte
+              Werte und Zahlentexte werden hier nicht geprüft.
+
+            Die Grammatik ist linear, liest geliehene Eingabebytes und verwendet keine
+            zusätzliche Eingabekopie. Der Objektkonstruktor nutzt die vorhandene geordnete
+            Map als Namensindex, legt dafür Kopien der begrenzten Namensbytes an, keine
+            Kopie der Werte. Die späteren vollständigen Parser/Writer benötigen noch
+            eigene globale Budgets und Tiefenbegrenzung. Mehrere Dokumente und
+            Streaming sind hier noch nicht implementiert.
+
+            ## Begrenztes vollständiges Dokument
+
+            `parse(source Str, limits JsonLimits) -> Result[JsonValue, JsonParseErr]`
+            liest genau ein JSON-Dokument. `parse_bytes(data List[U8], limits JsonLimits)`
+            verarbeitet auch rohe Byte-Eingabe und prüft UTF-8. Die Eingabe wird geliehen;
+            kein zusätzlicher vollständiger Eingabepuffer. Die vier erlaubten
+            Leerraumbytes sind Space, Tab, LF und CR. Kein BOM, Kommentare,
+            Restdaten, NaN/Infinity, fehlende/überzählige Kommas oder unpaarige Surrogate.
+            Doppelte dekodierte Namen werden abgelehnt, nicht normalisiert.
+            Numerische Lexeme bleiben unverändert, auch außerhalb i64/f64.
+            Keine Teilwerte bei Fehlern.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                limits := json:JsonLimits(1024, 8, 128, 128, 100, 16)
+                print(json:parse("{\"job\":[null,true,-0e+1,\"\\uD83D\\uDE00\"]}", limits))
+                print(json:parse("{\"x\":1,\"\\u0078\":2}", limits))
+                print(json:parse("null true", limits))
+                print(json:parse_bytes([34,255,34], limits))
+            ```
+
+            Alle sechs Grenzen müssen nichtnegativ sein; `max_depth` ist zusätzlich
+            auf 128 beschränkt. Tiefe zählt geöffnete Arrays/Objekte (skalare Wurzel
+            Tiefe null). `max_input_bytes` prüft die komplette Eingabe vor UTF-8-
+            Prüfung; `max_tokens` zählt Werte, Namen, Klammern, Kommas und Doppelpunkte,
+            nicht Leerraum; `max_token_bytes` umfasst die gesamte Tokenlänge, bei
+            Strings einschließlich Anführungszeichen. `max_string_bytes` begrenzt
+            konservativ die **kodierten inneren** Stringbytes (Escapezeichen zählen),
+            damit auch die dekodierte Ausgabe darunter bleibt. `max_members` gilt pro
+            Array oder Objekt, einschließlich leerer Container. Die Tokenzahl und
+            Eingabegröße begrenzen zugleich die Gesamtanzahl der Wertknoten und die
+            Gesamtlänge der Texte. Grenzen werden vor Aufnahme weiterer Mitglieder
+            und Tokeninhalte geprüft. Keine Garantie über exakte Heap-/Allocatorbytes
+            oder Fehlerbehandlung bei Betriebssystem-Speichermangel.
+
+            `JsonParseErr` meldet nullbasierte absolute Bytepositionen. Die
+            String-/Zahlfehler enthalten außerdem den relativen Fehler des bestehenden
+            Tokencodecs; doppelte Namen melden die öffnenden Anführungszeichen der
+            zweiten Deklaration. Falsche Grenze ohne Position: InvalidLimit.
+            Input-/Token-/Stringbudget meldet das erste nicht mehr erlaubte Byte.
+            Member-/Tiefenbudget meldet den Beginn des nächsten Mitglieds/Containers.
+            EOF meldet das erste fehlende Byte. Ausgeschöpfte Budgets können einen
+            Syntaxfehler früher abfangen; die UTF-8-Prüfung der Byte-Eingabe kann einen
+            späteren ungültigen Byteoffset vor der Grammatik melden.
+
+            Der Parser verwendet einen expliziten geschachtelten Frame-Stack, keine
+            rekursiven Parse-Aufrufe; der feste Tiefencap begrenzt auch die Tiefe
+            des zurückgegebenen bzw. beim Fehler verworfenen Baums. Beliebige manuell
+            erzeugte Raw-Werte sind nicht durch diesen Cap geschützt. Writer und Pfadzugriffe sind als getrennte APIs unten beschrieben.
+            Ein separater lexikalischer Tokenreader und explizite JSON Lines
+            sind unten beschrieben; allgemeine Chunk-/Stream-Adapter bleiben offen.
+
+            ## Begrenzte Ausgabe
+
+            `stringify(root JsonValue, limits JsonWriteLimits, options JsonWriteOptions)
+            -> Result[Str, JsonWriteErr]` schreibt genau einen Wert. Der Wert wird
+            geliehen, nicht konsumiert oder vollständig kopiert. Rohkonstruktoren
+            werden geprüft: ungültige Zahlenlexeme (einschließlich NaN/Infinity) und
+            doppelte dekodierte Namen werden auch in verschachtelten Objekten
+            abgelehnt. Numerische Schreibweisen bleiben exakt erhalten, nicht
+            gerundet. Große syntaktisch gültige Exponenten bleiben Zahlentext.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                plimits := json:JsonLimits(128, 8, 128, 128, 128, 16)
+                wlimits := json:JsonWriteLimits(128, 8, 128, 16, 128, 128, 128)
+                value := json:parse("{\"z\":-0e+1,\"a\":[true,null]}", plimits) || json:JsonValue.Null
+                print(json:stringify(value, wlimits, json:JsonWriteOptions(0, false)))
+                print(json:stringify(value, wlimits, json:JsonWriteOptions(2, true)))
+                print(json:stringify(json:JsonValue.Number("NaN"), wlimits, json:JsonWriteOptions(0, false)))
+                print(json:stringify(value, json:JsonWriteLimits(2,8,128,16,128,128,128), json:JsonWriteOptions(0, false)))
+            ```
+
+            `JsonWriteOptions(indent, sort_keys)`: 0 = kompakt ohne Leerraum;
+            1–8 = formatierte Ausgabe mit dieser Anzahl ASCII-Leerzeichen pro
+            Containerebene, LF und Leerzeichen nach Doppelpunkten, keine abschließende
+            neue Zeile. Leere Container bleiben `[]` und `{}`. Bei sort_keys=false
+            bleibt die Eingabereihenfolge erhalten; true sortiert jeden Objektschlüssel
+            nach UTF-8-Bytes (Unicode-Skalarreihenfolge), ohne Werte zu kopieren oder
+            Namen zu normalisieren. Dies ist **keine RFC-8785-Kanonisierung**.
+
+            `JsonWriteLimits` in Feldreihenfolge: max_output_bytes, max_depth
+            (zusätzlich maximal 128), max_nodes (gesamte Wertknoten einschließlich
+            Wurzel), max_members (pro Container), max_string_bytes (dekodierte
+            UTF-8-Bytes pro Name/String), max_number_bytes (Lexem), max_name_bytes
+            (Summe der dekodierten Namensbytes pro Objekt). Alle nichtnegativ.
+            Geöffnete Array-/Objektcontainer zählen zur Tiefe; skalare Wurzel Tiefe 0.
+            Vor Aufnahme eines Containers werden Anzahl, verfügbare Knoten und
+            minimale mögliche Ausgabelänge geprüft. Namen und Duplikate werden vor
+            Anlegen der Schlüsselfolge geprüft. Escape-Ausgabe wird in Bytes exakt
+            vorgeprüft, dann reserviert; übrige Ausgabefragmente werden vor Anhängen
+            gegen die Restgrenze geprüft. Es gibt keine Teilausgabe bei Fehlern.
+
+            `JsonWriteErr`: InvalidLimit/InvalidIndent, OutputLimit(limit)
+            (erste nicht mehr erlaubte Ausgabebyteposition), DepthLimit(depth)
+            (versuchte Containertiefe), NodeLimit, MemberLimit, StringByteLimit,
+            NumberByteLimit, NameByteLimit(member_index), DuplicateName(member_index)
+            (nullbasierter physischer Mitgliedsindex im jeweiligen Objekt),
+            InvalidNumber(cause) (relativer Zahlentokenfehler), InvalidString(cause)
+            (defensiv), AllocationFailed bei fehlgeschlagener exakter Tokenreservierung,
+            InvalidPath (interner Traversierungsfehler). Vollständige typisierte
+            Fehlerpfade sind noch nicht Bestandteil dieser API; Grenzen können vor
+            Grammatikfehlern gemeldet werden.
+
+            Die Traversierung ist iterativ mit begrenzten Indexpfaden/Frames; sie hält
+            keine unbeschränkten geliehenen Referenzen in einer eigenen Phos-
+            Datenstruktur und wiederholt den Pfad je Besuch. Der Aufrufer besitzt
+            auch nach einem Fehler den unveränderten Raw-Baum. Für beliebig tief
+            manuell erzeugte Bäume bleibt dessen späteres Aufräumen die Aufgabe des
+            Aufrufers, nicht des Writers. Die logischen Ausgabegrenzen sind keine
+            Garantie über Allocator-/Kapazitätsbytes oder allgemeine OOM-Recovery.
+            Streaming und vollständige Writer-Fehlerpfade bleiben getrennte
+            Entwicklungsstufen. Die explizite JSON-Lines-Lese-API steht unten.
+
+
+            ## Typisierte, geliehene Pfadzugriffe
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                root := json:parse("{\"items\":[{\"id\":9007199254740993,\"active\":true}]}",json:JsonLimits(128,8,128,64,64,16)) || json:JsonValue.Null
+                path List[json:JsonPathStep] := [json:JsonPathStep.Key("items"),json:JsonPathStep.Index(0),json:JsonPathStep.Key("id")]
+                limits := json:JsonAccessLimits(3,3,64,32)
+                print(json:int_at(root,path,limits))
+                print(json:number_at(root,path,limits))
+                print(json:bool_at(root,path,limits))
+                print(json:kind_at(root,[json:JsonPathStep.Key("items"),json:JsonPathStep.Index(1)],limits))
+            ```
+
+            Die Ausgabe ist `Ok(9007199254740993)`, `Ok("9007199254740993")`,
+            `Err(WrongKind(3, Bool, Number))`, `Err(IndexOutOfBounds(1, 1))`.
+
+            Alle Zugriffe nehmen einen lesend geliehenen `JsonValue`, eine Liste
+            `JsonPathStep` und `JsonAccessLimits`. Leerer Pfad meint die Wurzel;
+            `Key(name)` adressiert den **exakten dekodierten** Namen (keine
+            Normalisierung, kein JSON-Pointer-/Punktpfad-Escaping), `Index(index)`
+            einen nullbasierten Arrayindex. Negative/unbekannte Indizes, fehlende
+            Namen, falsche Container- und Zieltypen sind typisierte Fehler. Ein
+            vorhandenes Null ist kein fehlender Name: `kind_at` liefert
+            `JsonKind.Null`. Weitere Arten: Bool, Number, String, Array, Object.
+
+            `kind_at` liefert die Strukturart; `bool_at`, `string_at`,
+            `number_at`, `int_at`, `float_at` verlangen den passenden
+            Skalartyp. `number_at` gibt das validierte exakte Lexem zurück,
+            `int_at` akzeptiert ausschließlich lexikalische Ganzzahlen im
+            I64-Bereich; `float_at` ist die bestehende endliche, gerundete
+            Float-Konvertierung. `array_length_at` und `object_length_at`
+            liefern die physische Element-/Mitgliedszahl. Es wird kein
+            Unterbaum kopiert oder konsumiert. String und Zahlentext sind
+            eigene, begrenzte Ergebnisstrings; Art-, Bool- und Längenzugriffe
+            allokieren keinen Ergebnistext.
+
+            `JsonAccessLimits(max_steps, max_members, max_name_bytes,
+            max_value_bytes)`: alle nichtnegativ; höchstens 128 Schritte.
+            Mitgliederbesuche und Namensbytes zählen **kumulativ** über den
+            ganzen Pfad. Bei jedem Key-Schritt zählen die Suchnamensbytes sowie
+            alle geprüften Mitgliedsnamen. Auch nach einem Treffer wird das
+            jeweilige Objekt bis zu seinem Ende geprüft, um einen zweiten
+            gleichnamigen Treffer nicht zu übersehen; Budgetfehler statt
+            mehrdeutiger Ergebnisse. `max_value_bytes` begrenzt nur den
+            ausgewählten Ergebnisstring/Zahlentext vor Kopie bzw. Konvertierung.
+            Arrayindizes und Längenabfragen erfordern keinen Mitgliederscan.
+
+            `JsonAccessErr`: InvalidLimits, StepLimit(limit),
+            MemberLimit(step, limit), NameByteLimit(step, limit),
+            ValueByteLimit(step, limit), WrongKind(step, expected, actual),
+            MissingName(step), DuplicateName(step), IndexOutOfBounds(step, index),
+            InvalidNumber(step, cause), AllocationFailed(step).
+            `step` ist der nullbasierte Pfadschritt; am ausgewählten Ziel
+            entspricht er der Pfadlänge. Die zuerst erkannte Fehlerbedingung
+            gewinnt. Bei manuell erzeugten Raw-Objekten wird ein duplizierter
+            **gesuchter** Name abgelehnt; nicht gesuchte Namen und nicht
+            besuchte Unterbäume werden nicht validiert. Auch `kind_at` prüft
+            nur die Art, nicht die Zahlengrammatik. Zur vollständigen
+            Raw-Validierung dient weiterhin der begrenzte Writer.
+
+            Die Referenz bleibt auf den Aufruf begrenzt, kein zurückgegebenes
+            geliehenes Unterobjekt und kein rekursiver Walk. Diese Limits
+            begrenzen logische Arbeit und ausgewählten Text, nicht den
+            bereits existierenden Baum, Allokator-Overhead oder dessen späteres
+            Aufräumen.
+
+            ## Explizite JSON Lines (Alpha)
+
+            `open_json_lines(data List[U8]!take, limits JsonLinesLimits!take, record_limits JsonLimits!take)`
+            liefert `Result[JsonLinesCursor, JsonLinesErr]`. Der Cursor übernimmt
+            die vorhandene Eingabeliste, nicht eine zweite Kopie.
+            `next_json_line(cursor JsonLinesCursor!mut)` liefert
+            `Result[JsonLine?, JsonLinesErr]`. Ein `JsonLine(line Int, byte_offset Int,
+            value JsonValue)` enthält die physische Zeilennummer ab 1, den
+            absoluten nullbasierten Startbyteoffset und genau einen eigenen JSON-Wert.
+            Der Aufrufer besitzt jeden zurückgegebenen Wert und entscheidet,
+            wann er ihn freigibt. Der Cursor sammelt keine Ergebnisliste.
+
+            Diese Funktion ist ausdrücklich JSON Lines, keine Änderung an
+            `parse` oder `parse_bytes`: Jede physische Zeile muss genau ein
+            vollständiges Dokument nach dem vorhandenen Parservertrag enthalten.
+            LF und CRLF trennen Zeilen; beim CRLF ist das unmittelbar vor LF
+            stehende CR Teil des Trenners. Ein einzelnes abschließendes CR
+            ohne LF zählt zum Dokument und folgt dessen Leerraumregeln.
+            Eine letzte Zeile ohne Zeilenumbruch ist erlaubt. Leere Eingabe
+            und ein einzelner abschließender Zeilenumbruch erzeugen keine
+            zusätzliche Zeile. Eine tatsächlich vorhandene leere oder ausschließlich
+            aus Leerraum bestehende Zeile ergibt den vorhandenen Parserfehler,
+            wird nicht übersprungen.
+
+            `JsonLinesLimits(max_input_bytes, max_line_bytes, max_records)` enthält
+            drei nichtnegative Grenzen. Eingabebytes zählen einschließlich aller
+            Zeilentrenner, Zeilenbytes zählen den Dokumentausschnitt ohne LF oder
+            CRLF, und die Anzahl begrenzt die tatsächlich gelesenen Dokumente.
+            Zusätzlich gelten unverändert die übergebenen `JsonLimits` **pro
+            Dokument**; insbesondere die eigene Dokument-Eingabegrenze,
+            Token-, String-, Mitglieder- und Tiefengrenzen. Die Eröffnung prüft
+            beide Limitsätze und die Gesamteingabelänge. Bei einem zu langen
+            Datensatz wird nicht über dessen zulässige Länge hinaus nach
+            weiteren Daten gesucht (außer einem möglichen CRLF-Trenner).
+            Der Parser leiht den geprüften Ausschnitt aus dem Cursor.
+
+            `JsonLinesErr.InvalidLimit` meldet ungültige Grenzwerte,
+            `InputLimit(byte_offset)` die erste überschüssige Eingabeposition,
+            `LineLimit(line, byte_offset)` die erste überschüssige Dokument-Byteposition,
+            `RecordLimit(line, byte_offset)` die Startposition einer weiteren
+            Zeile nach Ausschöpfung der Anzahlgrenze. Ein
+            `Record(line, byte_offset, cause JsonParseErr)` erhält den
+            ursprünglichen Parserfehler mit seinen dokumentbezogenen Offsets;
+            der äußere Offset ist absolut zur gelieferten Eingabeliste.
+            Bei Fehlern bleibt der Cursor am Anfang der fehlgeschlagenen Zeile,
+            der Aufrufer soll den Fehler behandeln und nicht automatisch weiterschalten.
+            Am Ende liefert auch ein weiterer Aufruf `Ok(None)`.
+            `InvalidState` meldet einen inkonsistenten internen Fortschritt.
+            Öffentliche Cursorfelder sind interne Buchführung und dürfen nicht
+            zwischen Aufrufen verändert werden.
+
+            ```phos
+            import "format_json" as json
+
+            def inspect_lines() -> Result[None, json:JsonLinesErr]:
+                data List[U8] := [49,13,10,50]
+                cursor := json:open_json_lines(data!take,json:JsonLinesLimits(4,1,2),json:JsonLimits(1,2,4,4,4,4))?
+                while true:
+                    entry := json:next_json_line(cursor!mut)?
+                    match entry!take:
+                        None:
+                            return None
+                        Some(record):
+                            print(record.line,record.byte_offset,json:stringify(record.value,json:JsonWriteLimits(8,2,4,4,4,4,4),json:JsonWriteOptions(0,false)))
+                return None
+
+            def main():
+                print(inspect_lines())
+            ```
+
+            Der Rundlauf meldet die erste Zeile am Byte 0 mit Wert 1, die zweite
+            Zeile am Byte 3 mit Wert 2 und schließlich Erfolg.
+            Es gibt keinen Reader-/Chunkadapter, keine automatische Wiederaufnahme,
+            kein Überspringen fehlerhafter Zeilen und keine implizite
+            Mehrdokument-Unterstützung des normalen Parsers. Die logischen
+            Grenzen sind keine physische Speichergrenze.
+
+            ## Einzelne JSON-Lines-Zeile schreiben (Alpha)
+
+            `stringify_json_line(root JsonValue, limits JsonWriteLimits, options JsonWriteOptions)`
+            liefert `Result[Str, JsonWriteErr]`. Ein Aufruf leiht genau einen
+            vorhandenen Wert, verwendet den vorhandenen kompakten JSON-Writer
+            und liefert eine eigene Zeichenkette mit genau einem abschließenden LF.
+            Der übergebene Wert und die normale `stringify`-Funktion bleiben
+            unverändert.
+
+            `options.indent` muss 0 sein; auch ein regulärer Pretty-Print-Wert
+            von 1 bis 8 ergibt hier `InvalidIndent`. Die vorhandene optionale
+            Schlüsselsortierung wird wie bei `stringify` angewendet.
+            Alle bisherigen Writer-Limits und Werteprüfungen gelten auch hier.
+            `max_output_bytes` umfasst zusätzlich das abschließende LF.
+            Bei Grenze 0 folgt nach der Limit-/Optionsprüfung `OutputLimit(0)`.
+            Der Dokument-Writer erhält ein Byte weniger; bei seiner
+            `OutputLimit`-Meldung wird die ursprüngliche äußere Grenze gemeldet.
+            Andere Fehler bleiben unverändert. Das LF wird an die fertige
+            besessene Zeichenkette angefügt, eine fehlgeschlagene Reservierung
+            meldet `AllocationFailed`. Keine Teilausgabe bei Fehlern.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                value := json:JsonValue.String("März\nKeller")
+                options := json:JsonWriteOptions(0,false)
+                print(json:stringify_json_line(value,json:JsonWriteLimits(16,2,4,4,16,16,16),options))
+                print(json:stringify_json_line(value,json:JsonWriteLimits(15,2,4,4,16,16,16),options))
+            ```
+
+            Der Zeilenumbruch **im Stringwert** wird wie im normalen JSON-Writer
+            maskiert. Nur das abschließende LF steht als eigenes Byte außerhalb des
+            JSON-Dokuments. Im Beispiel reichen 16 UTF-8-Bytes einschließlich LF;
+            15 Bytes ergeben `OutputLimit(15)`. Der Aufrufer kann die zurückgegebenen
+            Zeilen selbst zusammenführen oder nach eigenem Vertrag schreiben.
+            Diese Funktion implementiert keine Mehrzeilen-Sammlung, keine
+            Chunk-/Stream-/Dateiausgabe und keine andere Formatierungs- oder
+            Kontextrichtlinie.
+
+            ## Lexikalische Tokens lesen (Alpha)
+
+            `open_json_tokens(data List[U8]!take, limits JsonTokenLimits!take)`
+            gibt `Result[JsonTokenCursor, JsonTokenErr]` zurück und übernimmt die
+            gesamte bereits vorhandene Eingabe. Die vier nichtnegativen Grenzen
+            `max_input_bytes`, `max_tokens`, `max_token_bytes`, `max_string_bytes`
+            gelten für die Quelle, sämtliche Tokens (einschließlich Satzzeichen),
+            jedes einzelne Token und die kodierten String-Innenbytes. Bei der
+            Eröffnung werden Limits, Eingabebytes und das UTF-8 der gesamten
+            Quelle geprüft, noch keine Dokumentgrammatik.
+
+            `next_json_token_value(cursor!mut) -> Result[JsonToken?, JsonTokenErr]`
+            liefert pro Schritt einen besessenen Token oder `None` bei EOF (auch
+            wiederholt). `begin` und `end` sind absolute nullbasierte Byteoffsets
+            mit exklusivem Ende, ohne umgebenden JSON-Leerraum. `value` unterscheidet
+            `Null`, `Bool(value)`, `Number(text)`, `String(value)`, `ArrayStart`,
+            `ArrayEnd`, `ObjectStart`, `ObjectEnd`, `Colon` und `Comma`.
+            Zahlen behalten ihr ursprüngliches Lexem; Strings werden mit dem
+            bestehenden Decoder dekodiert. Die Grammatik der einzelnen Tokens und
+            die Fehlerpositionen sind dieselben wie im vollständigen Parser.
+            `JsonTokenErr.Parse(cause)` enthält dessen unveränderten typisierten Fehler;
+            `InvalidState` meldet offensichtlich widersprüchliche Cursorfelder.
+            Die Felder des Cursors sind interner Zustand und dürfen nicht verändert
+            werden. Nur erfolgreiche Schritte bewegen den Cursor; ein Fehler wird
+            bei erneutem Aufruf an derselben Stelle gemeldet. Leerraum nach dem
+            letzten Token führt ohne weiteren Tokenverbrauch zu EOF.
+
+            Das ist ausdrücklich ein **lexikalischer** Reader: Er prüft keine
+            Dokument-/Containergrammatik, Tiefe, Mitgliederzahl, doppelten Namen,
+            Trennzeichenfolgen oder die Zahl vollständiger Werte. Auch unmittelbar
+            benachbarte lexikalisch gültige Tokens können zurückgegeben werden,
+            ohne dass die Quelle ein gültiges JSON-Dokument darstellt. Für ein
+            vollständiges Dokument weiterhin `parse`/`parse_bytes` verwenden.
+            Es wird kein Baum aufgebaut, keine Tokenliste gesammelt und keine
+            gesamte Quelle erneut kopiert; der Aufrufer besitzt jedes Ergebnis
+            und kann es unmittelbar verarbeiten und verwerfen. Es gibt keine
+            Chunk-/Stream-Anbindung, Fehlerüberspringung, normierte physische
+            Speichergrenze in dieser Stufe. Die getrennte lexikalische
+            Tokenfolgen-Ausgabe ist unten beschrieben.
+
+            ```phos
+            import "format_json" as json
+
+            def show() -> Result[None,json:JsonTokenErr]:
+                cursor := json:open_json_tokens([91,49,44,50,93],json:JsonTokenLimits(5,5,1,0))?
+                while true:
+                    result := json:next_json_token_value(cursor!mut)?
+                    match result!take:
+                        None: return None
+                        Some(token): print(token.begin,token.end,token.value)
+                return None
+
+            def main():
+                print(show())
+            ```
+
+            Das Beispiel zeigt fünf Tokens mit ihren Byteintervallen für
+            `[1,2]`, dann Erfolg.
+
+
+            ## Einzelnes lexikalisches Token schreiben (Alpha)
+
+            `stringify_json_token_value(value JsonTokenValue, max_output_bytes Int,
+            max_string_bytes Int, max_number_bytes Int)` liefert
+            `Result[Str, JsonWriteErr]`. Die Funktion leiht einen vorhandenen
+            Tokenwert und gibt genau ein eigenes, lexikalisch gültiges Token aus.
+            `Null`, `Bool` und die sechs Satzzeichen erhalten ihre feste Schreibweise;
+            `Number(text)` bleibt bei gültiger Zahlengrammatik exakt wie übergeben;
+            `String(value)` wird mit derselben Escape-Logik wie `stringify` kodiert.
+            Der ursprüngliche Wert bleibt unverändert. Bytepositionen eines
+            gelesenen Tokens werden nicht rekonstruiert.
+
+            Alle Grenzen müssen nichtnegativ sein, sonst `InvalidLimit`.
+            `max_output_bytes` enthält auch Anführungszeichen und Escapes;
+            zu kleine Grenzen liefern `OutputLimit` ohne Teilergebnis.
+            `max_string_bytes` bezieht sich wie beim Dokument-Writer auf die
+            **dekodierten** String-UTF-8-Bytes (anders als die kodierten Innenbytes
+            des Tokenreaders). `max_number_bytes` prüft die exakte Zahlenschreibweise.
+            `StringByteLimit` bzw. `NumberByteLimit` werden jeweils vor dem
+            Ausgabelimit dieser Tokenart geprüft; Zahlen werden anschließend mit
+            der bestehenden Grammatik validiert (`InvalidNumber`). Die Stringgröße
+            wird vor der Reservierung vollständig berechnet; fehlgeschlagene
+            Ausgabereservierung meldet `AllocationFailed`.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                value := json:JsonTokenValue.String("März\nKeller")
+                print(json:stringify_json_token_value(value,15,12,0))
+                print(json:stringify_json_token_value(value,14,12,0))
+                print(json:stringify_json_token_value(json:JsonTokenValue.Number("-0.125e+009"),11,0,11))
+            ```
+
+            Das erste Token hat 15 UTF-8-Bytes, die zweite Grenze ist um ein Byte
+            zu klein und die Zahl behält ihr exaktes Lexem. Die Funktion ist rein
+            lexikalisch: sie fügt keinen Leerraum und keine Trennzeichen hinzu,
+            prüft keine Tokenfolgen oder Dokumentgrammatik und gibt keine
+            Dokument-, Chunk-, Stream- oder Kontextsicherheitszusage. Mehrere
+            Rückgaben hintereinander ergeben nicht automatisch ein gültiges
+            JSON-Dokument. Für vollständige Dokumente weiter `stringify` verwenden.
+
+            ## Begrenzte lexikalische Tokenfolge schreiben (Alpha)
+
+            `stringify_json_token_values(values Slice[JsonTokenValue], max_output_bytes Int,
+            max_tokens Int, max_string_bytes Int, max_number_bytes Int)`
+            liefert `Result[Str, JsonTokenSequenceErr]`. Die Funktion leiht die
+            bereits vorhandene Folge und verwendet pro Token dieselbe lexikalische
+            Kodierung wie `stringify_json_token_value`: unveränderte gültige
+            Zahlenschreibweise, kodierte Strings, feste Satzzeichen und Bool/Null.
+            Das Ergebnis enthält genau diese Tokens in Eingabereihenfolge. Zwischen
+            zwei unmittelbar benachbarten Skalar-Tokens (Null, Bool, Number, String)
+            steht genau ein ASCII-Leerzeichen, damit auch aufeinanderfolgende
+            Zahlentokens getrennt bleiben. Ansonsten wird kein zusätzlicher Leerraum
+            oder Satzzeichen eingefügt. Eine leere Folge ergibt eine leere
+            Zeichenkette. Die Eingabewerte bleiben unverändert.
+
+            Alle vier Grenzen müssen nichtnegativ sein (`InvalidLimit`).
+            `max_tokens` wird vor der Iteration geprüft (`TokenCountLimit(limit)`).
+            `max_output_bytes` umfasst die gesamte Ausgabe einschließlich Escapes,
+            Anführungszeichen, Satzzeichen und eingefügter Leerzeichen. Eine zu
+            kleine Restgrenze wird als `OutputLimit(limit)` mit der ursprünglichen
+            Gesamtgrenze gemeldet. Wenn bereits das notwendige Leerzeichen nicht
+            mehr passt, wird vor der Kodierung des nächsten Tokens abgebrochen.
+            Andernfalls bleiben die Prüfungsreihenfolgen und Bedeutungen der
+            einzelnen Token-Kodierung (dekodierte Stringbytes, genaue Zahlentokenbytes)
+            unverändert. Andere Fehler eines Tokens werden als
+            `Token(index,cause)` mit nullbasiertem Tokenindex und ursprünglichem
+            `JsonWriteErr` gemeldet. Fehlgeschlagene Reservierung des aggregierten
+            Ausgabepuffers ergibt `AllocationFailed`.
+
+            Der Writer benutzt jeweils das verbleibende Ausgabebudget und höchstens
+            ein temporäres kodiertes Token zusätzlich zum Ausgabepuffer. Dieser
+            wächst mit fallibler Reservierung; die logischen Limits versprechen
+            keine exakten Heap-/Allocatorbytes. Kein Teilergebnis, keine
+            Tokenlisten-/Baumkopie. Das ist weiterhin rein lexikalisch, keine
+            Dokument-/Containergrammatik, Tiefen-/Namensprüfung, Chunk-/Stream-
+            Anbindung oder automatische Gültigkeitszusage für JSON-Dokumente.
+            Für vollständige Dokumente weiter `stringify` verwenden.
+
+            ```phos
+            import "format_json" as json
+
+            def main():
+                tokens List[json:JsonTokenValue] := [json:JsonTokenValue.ArrayStart,json:JsonTokenValue.Number("1"),json:JsonTokenValue.Comma,json:JsonTokenValue.Number("2"),json:JsonTokenValue.ArrayEnd]
+                print(json:stringify_json_token_values(tokens,5,5,0,1))
+                print(json:stringify_json_token_values(tokens,4,5,0,1))
+                adjacent List[json:JsonTokenValue] := [json:JsonTokenValue.Number("1"),json:JsonTokenValue.Number("2")]
+                print(json:stringify_json_token_values(adjacent,3,2,0,1))
+            ```
+
+            Die Ergebnisse sind `"[1,2]"`, `OutputLimit(4)` und `"1 2"`.
+            Die letzte Folge enthält zwei lexikalische Zahlentokens, aber kein
+            einzelnes gültiges JSON-Dokument.
+
+            ## Inkrementeller lexikalischer Tokenwriter (Alpha)
+
+            `open_json_token_writer(max_output_bytes, max_tokens, max_string_bytes,
+            max_number_bytes)` liefert einen `JsonTokenWriter`. Die vier Grenzen
+            haben dieselbe Bedeutung wie bei der lexikalischen Tokenfolge.
+            `write_json_token_fragment(writer!mut, value)` leiht jeweils ein Token
+            und liefert ein eigenes Stringfragment einschließlich eines gegebenenfalls
+            nötigen ASCII-Leerzeichens zwischen Skalaren. Die bisherigen Fragmente
+            gehören dem Aufrufer; der Writer speichert nur Grenzen, Zähler und den
+            vorherigen Tokenstatus, nicht die Gesamtausgabe.
+
+            Die Zähler werden erst nach erfolgreicher vollständiger Kodierung und
+            fallibler Reservierung des Trennzeichens übernommen. Auf Fehler bleibt
+            der Writerzustand unverändert. `JsonTokenWriterErr.Sequence(cause)`
+            enthält den bisherigen `JsonTokenSequenceErr` (insbesondere den
+            Gesamtausgabecap und nullbasierten Index des versuchten Tokens);
+            `InvalidState` meldet widersprüchliche Zähler/Grenzen. Den Writer über
+            open erzeugen und seine öffentlichen Felder nicht direkt ändern;
+            die Prüfungen sind strukturell, keine Authentifizierung einer Historie.
+            Bei inkrementeller Ausgabe wird der Tokenzähler erst beim jeweiligen
+            Aufruf geprüft, nicht vorab über eine vollständige Folge. Bereits
+            ausgegebene Fragmente werden bei späteren Fehlern nicht zurückgenommen.
+
+            `finish_json_token_writer(writer!take)` konsumiert den Writer, prüft
+            seinen Zustand und liefert kein Abschlussfragment. Der Writer prüft keine
+            Dokument-/Containergrammatik, verwaltet keinen Ausgabesink und führt keine
+            IO aus. Die Fragmente können nach dem Writerende weiterverwendet werden.
+            Die logischen Limits versprechen keine exakten Heap-/Allocatorbytes.
+            Der inkrementelle Reader folgt im nächsten Abschnitt. Vollständige
+            Dokumentgrammatik und Writer-Fehlerpfade bleiben getrennt von dieser
+            lexikalischen Schnittstelle.
+
+            Ein kleines Beispiel mit zwei lexikalischen Skalarwerten (die Folge ist
+            absichtlich kein einzelnes JSON-Dokument):
+
+            ```phos
+            import "format_json" as json
+
+            def main() -> Result[None, json:JsonTokenWriterErr]:
+                writer := json:open_json_token_writer(3,2,2,1)?
+                first := json:write_json_token_fragment(writer!mut,json:JsonTokenValue.Number("1"))?
+                second := json:write_json_token_fragment(writer!mut,json:JsonTokenValue.Number("2"))?
+                json:finish_json_token_writer(writer!take)?
+                print(first + second)
+                return None
+            ```
+
+            Die Ausgabe ist `1 2`; beide Fragmente sind nach Abschluss noch im Besitz
+            des Aufrufers.
+
+            ## Inkrementeller lexikalischer Tokenreader (Alpha)
+
+            `open_json_token_reader(limits)` erzeugt einen Reader mit denselben
+            lexikalischen Grenzen wie `open_json_tokens`. Dieser Reader speichert
+            nur das noch nicht abgeschlossene Token in Rohbytes und feste
+            Framing-/Zählerdaten. `read_json_token_chunk(reader!mut, chunk)` leiht
+            einen Byteabschnitt und liefert `JsonTokenReadStep(consumed,event)`.
+            `consumed` zählt nur akzeptierte Bytes dieses Aufrufs; den nicht
+            verbrauchten Suffix behält der Aufrufer und reicht ihn erneut ein.
+            `NeedInput` bedeutet, dass der gesamte Abschnitt verbraucht wurde,
+            aber noch kein Token vollständig ist. Ein leerer Abschnitt ist kein
+            Dateiende. `Token` liefert ein eigenes Token mit absoluten
+            UTF-8-Byte-Halbintervallen. Bei einer Zahl kann ein Token mit consumed=0
+            ausgegeben werden: Das nachfolgende Trennbyte wird noch nicht verbraucht.
+            Das Token selbst ist Fortschritt; anschließend denselben Suffix lesen.
+
+            Eine mehrbyteige UTF-8-Folge, Escape oder Zahl kann über Chunkgrenzen
+            verteilt sein. Ein abgeschlossenes Token wird einmal mit der vorhandenen
+            lexikalischen Grammatik geprüft. Das Stringlimit zählt wie beim
+            bisherigen Reader kodierte Bytes innerhalb der Anführungszeichen.
+            Das Eingabelimit zählt kumulativ akzeptierte Bytes einschließlich
+            Leerraum; Tokenzahl steigt erst bei erfolgreich ausgegebenem Token.
+            Die Rohbytes früherer Tokens werden nicht gespeichert.
+
+            `finish_json_token_reader(reader!take)` signalisiert EOF und konsumiert
+            den Reader. Bei leerem Rest liefert es End, bei einer am EOF
+            abgeschlossenen Zahl das letzte Token (kein weiterer End-Aufruf nötig).
+            Read selbst liefert niemals End. Ein Fehler beendet den Reader;
+            bereits ausgegebene Tokens bleiben beim Aufrufer, es gibt keine
+            Rollback-, Retry- oder Suffixgarantie nach Fehlern. `JsonTokenReaderErr.Token`
+            enthält den bisherigen JsonTokenErr; der äußere Parseroffset ist absolut,
+            verschachtelte Detailoffsets bleiben tokenrelativ. AllocationFailed
+            meldet fehlgeschlagene Reservierung des Rohpuffers. Die Prüfungen
+            strukturieren den öffentlichen Cursorzustand; über open erzeugen und
+            dessen Felder nicht direkt ändern.
+
+            Der vollständige Eingabe-Reader prüft UTF-8 vor jeglicher Ausgabe;
+            ein inkrementeller Reader kann spätere Bytes noch nicht kennen.
+            Fehlerzeitpunkt/-priorität gegenüber diesem vollständigen Vorabtest
+            sind deshalb nicht identisch. Keine Dokument-/Containergrammatik,
+            kein Eingabe-/Ausgabesink, IO, Rücknahme früherer Tokens oder
+            Garantie über physische Heap-/Allocatorbytes.
+
+            Beispiel mit einer am Chunkende noch nicht abgeschlossenen Zahl:
+
+            ```phos
+            import "format_json" as json
+
+            def main() -> Result[None,json:JsonTokenReaderErr]:
+                reader := json:open_json_token_reader(json:JsonTokenLimits(20,4,8,8))?
+                data List[U8] := [49,50,32,116,114,117,101]
+                print(json:read_json_token_chunk(reader!mut,data[0..2]))
+                print(json:read_json_token_chunk(reader!mut,data[2..7]))
+                print(json:read_json_token_chunk(reader!mut,data[2..7]))
+                print(json:finish_json_token_reader(reader!take))
+                return None
+            ```
+
+            Der erste Aufruf verbraucht zwei Bytes und liefert `NeedInput`. Der zweite
+            liefert die Zahl 12 mit `consumed=0`. Der dritte verbraucht die verbleibenden
+            fünf Bytes und liefert den Bool-Wert true an Position 3–7. EOF ergibt End.
+
+            ## Beispiel: begrenztes JSON-Lines-Ereignisjournal im Speicher
+
+            Ein Aufrufer kann die vorhandenen APIs für ein kleines Journal kombinieren:
+            Ein Ereignis wird als vollständiger Wert geschrieben, danach werden die
+            fertigen, vom Aufrufer besessenen Zeilen zusammengefügt. Beim Lesen liefert
+            jeder Cursor-Schritt einen eigenen Wert; typisierte Pfade lesen einzelne
+            Felder, ohne den Baum zu konsumieren. Ganzzahl-IDs bleiben auch oberhalb
+            von 2^53 exakt, solange sie in den Int-Bereich passen. Hier werden bewusst
+            nur drei synthetische Ereignisse erzeugt; kein Dateizugriff, Anhängen an
+            eine Datei, Streaming oder dauerhafte Speicherung ist enthalten.
+
+            ```phos
+            import "format_json" as json
+            import "text_string" as text
+
+            # Lokale Umwandlung der bereits begrenzten, fertigen UTF-8-Zeilen.
+            def!rs journal_bytes(value Str) -> List[U8]:
+                return rs(value) -> List[U8] { value.as_bytes().to_vec() }
+
+            def event(label Str, identifier Str, done Bool) -> json:JsonValue:
+                meta List[json:JsonMember] := [json:JsonMember(name="id",value=json:JsonValue.Number(identifier!copy)),json:JsonMember(name="done",value=json:JsonValue.Bool(done))]
+                fields List[json:JsonMember] := [json:JsonMember(name="meta",value=json:JsonValue.Object(meta!take)),json:JsonMember(name="label",value=json:JsonValue.String(label!copy))]
+                return json:JsonValue.Object(fields!take)
+
+            def inspect_journal(journal Str) -> Result[None,json:JsonLinesErr]:
+                bytes := journal_bytes(journal)
+                cursor := json:open_json_lines(bytes!take,json:JsonLinesLimits(256,96,3),json:JsonLimits(96,4,32,64,64,4))?
+                label List[json:JsonPathStep] := [json:JsonPathStep.Key("label")]
+                identifier List[json:JsonPathStep] := [json:JsonPathStep.Key("meta"),json:JsonPathStep.Key("id")]
+                done List[json:JsonPathStep] := [json:JsonPathStep.Key("meta"),json:JsonPathStep.Key("done")]
+                limits := json:JsonAccessLimits(2,8,64,32)
+                while true:
+                    entry := json:next_json_line(cursor!mut)?
+                    match entry!take:
+                        None:
+                            print(json:next_json_line(cursor!mut))
+                            return None
+                        Some(record):
+                            print(record.line,record.byte_offset,json:string_at(record.value,label,limits),json:int_at(record.value,identifier,limits),json:number_at(record.value,identifier,limits),json:bool_at(record.value,done,limits))
+                return None
+
+            def main() -> Result[None,json:JsonWriteErr]:
+                limits := json:JsonWriteLimits(96,4,32,4,64,64,32)
+                options := json:JsonWriteOptions(0,true)
+                received := json:stringify_json_line(event("Notiz März","9007199254740993",false),limits,options)?
+                worked := json:stringify_json_line(event("Arbeit fertig","9007199254740994",true),limits,options)?
+                summary := json:stringify_json_line(event("Zusammenfassung 😀","9007199254740995",true),limits,options)?
+                journal := text:join([received!take,worked!take,summary!take],"")
+                print(journal)
+                print(inspect_journal(journal))
+                return None
+            ```
+
+            Die drei kompakten Zeilen haben jeweils genau ein abschließendes LF.
+            Die Leseausgabe enthält in derselben Reihenfolge Zeilennummern,
+            absolute UTF-8-Startbyteoffsets, Text, exakte Ganzzahl und Zahllexem
+            sowie Bool. Nach der dritten Zeile bleibt ein weiterer Leseaufruf bei
+            `Ok(None)`. Fehler der einzelnen Schreib-, Lese- und Pfadoperationen
+            bleiben typisiert. Die vollständige Sammlung sowie die UTF-8-Umwandlung
+            liegen hier beim Aufrufer und bleiben logisch begrenzt, nicht physisch
+            speicherbegrenzt; für größere Journale ist ein eigener IO-Vertrag nötig.
+        """
+
 from .json_err import JsonErr
 from .decode_string import decode_string
 from .encode_string import encode_string

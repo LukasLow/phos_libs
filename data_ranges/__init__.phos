@@ -1,3 +1,49 @@
+api module:
+    docs:
+        summary "Ganzzahlbereiche, Schnittmengen, geprüfte Offsets und schrittweise Iteration"
+        description """
+            `half_open(a, b)` schließt die Untergrenze ein und die Obergrenze aus.
+            `inclusive(a, b)` schließt beide Grenzen ein. Bei `bounds` wählst du pro
+            Seite `Bound.Included(wert)`, `Bound.Excluded(wert)` oder `Bound.Unbounded`.
+
+            Von den Plätzen 2 bis 5 interessieren uns nur die Plätze nach 3. `view`
+            beschränkt den Bereich auf dieses Fenster und speichert nur die Grenzen.
+            `iter` erzeugt einen eigenen Cursor. Jeder Aufruf von `next` liefert einen
+            weiteren Platz, bis der Cursor mit `None` das Ende anzeigt.
+
+            ```phos
+            import "data_ranges" as ranges
+            from "data_ranges" import Bound
+
+            def main():
+                seats := ranges:half_open(2, 6)
+                later := ranges:bounds(Bound.Excluded(3), Bound.Unbounded)
+                available := ranges:view(seats, later)
+                cursor := ranges:iter(available)
+                first := ranges:next(cursor!mut) || -1
+                second := ranges:next(cursor!mut) || -1
+                end := ranges:next(cursor!mut)
+                position := ranges:index_offset(available, 5) || -1
+                print(first)
+                print(second)
+                print(end == None)
+                print(position)
+                print(ranges:contains(seats, 6))
+                overlap := ranges:intersect(seats, ranges:inclusive(6, 8))
+                print(overlap == None)
+            ```
+
+            Die Ausgabe ist `4`, `5`, `true`, `1`, `false`, `true` auf einzelnen Zeilen.
+            Bei leerem Schnitt liefert `intersect` ein `None` und `view` einen leeren
+            Bereich. Auch vertauschte Grenzen ergeben einen leeren Bereich.
+
+            Die Werte sind `Int` mit Schrittweite eins. Eine fehlende Grenze reicht bis
+            zum kleinsten bzw. größten `Int`. Ein Iterator beginnt links und bleibt nach
+            dem letzten Wert erschöpft. `index_offset` zählt ab der ersten Zahl des
+            jeweiligen Bereichs von null an und liefert außerhalb `None`. Das Ergebnis
+            hat Typ `I128?`, damit auch der größte Abstand 18446744073709551615 passt.
+        """
+
 from .range import Range
 from .bounds import Bound, bounds
 from .half_open import half_open

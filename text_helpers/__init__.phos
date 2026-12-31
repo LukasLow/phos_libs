@@ -1,3 +1,17 @@
+api module:
+    docs:
+        summary "Texte trimmen, verbinden und auf Teilstrings prüfen."
+        description """
+            `import "text_helpers" as helpers`
+
+            `trim` entfernt Leerraum an beiden Enden. `contains` prüft, ob ein
+            Teilstring vorkommt. `join` setzt das Trennzeichen jeweils zwischen
+            zwei Elemente. `len` zählt UTF-8-Bytes. Für den Text ä liefert die
+            Funktion daher 2. Zum Zählen von Graphemen dient `text_string`.
+        """
+        example:
+            print(helpers:len("ä"), helpers:trim("  Phos  "))
+
 from .trim import trim
 from .len import len
 from .contains import contains

@@ -1,3 +1,201 @@
+api module:
+    docs:
+        summary "HTTP-Header begrenzt lesen"
+        description """
+            ```phos
+            import "web_headers" as headers
+
+            def main() -> Result[None, headers:HeaderErr]:
+                # X: 1\r\nx: 2\r\n\r\n gefolgt von einem Byte des Bodys.
+                wire List[U8] := [88, 58, 32, 49, 13, 10, 120, 58, 32, 50, 13, 10, 13, 10, 0]
+                block := headers:parse_headers(wire, 14)?
+                print(block.consumed, len(block.fields), headers:header_name_eq([88], [120]))
+                print(block.fields)
+                print(headers:parse_headers([13, 10], 1))
+                return None
+            ```
+
+            Die erste Ausgabe ist `14 2 true`, danach die zwei Felder in ihrer ursprünglichen
+            Reihenfolge und `Err(LimitExceeded)`.
+
+            `headers:parse_headers(data, limit)` liest nur den Feldabschnitt hinter der bereits
+            verarbeiteten Request- oder Statuszeile, einschließlich der abschließenden
+            Leerzeile (`CRLF`). `data` ist eine geliehene `Slice[U8]` (eine Liste oder ein
+            Ausschnitt). Das positive Limit zählt alle Bytes dieses Abschnitts einschließlich
+            der Zeilenenden. Der Parser liest nicht über das Limit oder die Leerzeile hinaus.
+            `HeaderBlock.consumed` ist die Bytezahl ab Anfang der Ansicht; danach kann etwa der
+            Nachrichtenkörper folgen. `HeaderBlock.fields` enthält eigene `HeaderField`-Werte.
+
+            Mehrfach vorkommende Namen und ihre Reihenfolge bleiben unverändert. Namen
+            bestehen aus ASCII-Tokenzeichen, `header_name_eq` vergleicht sie ohne Beachtung
+            der ASCII-Großschreibung. Werte sind Bytes, keine vorausgesetzten UTF-8-Strings.
+            Führende und nachgestellte horizontale Leerzeichen (SP und HTAB) werden entfernt;
+            innerer Leerraum und nicht-ASCII-Bytes bleiben erhalten. Leere Werte sind erlaubt.
+
+            Der Parser verlangt CRLF, lehnt unter anderem einzelne LF, Steuerzeichen,
+            Leerraum vor dem Doppelpunkt und gefaltete Zeilen ab. Fehler sind typisiert:
+            `InvalidLimit`, `LimitExceeded`, `Incomplete` oder `InvalidName(offset)`,
+            `InvalidValue(offset)`, `InvalidLineEnding(offset)`. Offsets zählen ab Anfang der
+            Ansicht. Fehlende Bytes bei noch offenem Limit ergeben `Incomplete`; wenn kein
+            weiteres Byte ins Limit passt, `LimitExceeded`.
+
+            Das ist ein einzelner strenger Baustein für HTTP/1.x, **keine vollständige
+            HTTP-Nachrichtenvalidierung**. Die aufrufende Schicht muss unter anderem
+            mehrdeutige Framing-Felder (Content-Length/Transfer-Encoding), doppelte Host-
+            Felder, Feldsemantik, Startzeile, Nachrichtenkörper, Fristen und Transport separat prüfen. Der Parser
+            verbindet keine mehrfachen Werte. Siehe RFC 9110, §§ 5 und 5.6.2, und RFC 9112,
+            §§ 2.2 und 5.
+
+            ## Geordnete Feldsammlung und begrenzte Serialisierung
+
+            `headers:headers()` erzeugt eine leere `Headers`-Sammlung.
+            `headers:headers_from_block(block!take)` übernimmt die Felder eines
+            geparsten Blocks ohne Feldkopie; `consumed` vorher auslesen.
+            `headers:header_append(state!mut, name, value)` fügt ein Feld an und
+            `headers:header_set(state!mut, name, value)` ersetzt **alle** passenden
+            Namen an der Position des ersten Treffers, oder fügt bei keinem
+            Treffer an. Andere Felder behalten ihre Reihenfolge. Die neue
+            Schreibweise des Namens bleibt erhalten. `header_remove` entfernt
+            alle passenden Namen und liefert deren Anzahl. Mutationen validieren
+            neue Namen/Werte vollständig vor Änderung; kein Zusammenführen
+            von Werten, auch nicht bei Set-Cookie.
+
+            `header_get` liefert den ersten Wert als eigene Byte-Liste oder
+            `None`; `header_get_all` liefert sämtliche Werte in Reihenfolge
+            als eigene Listen. `header_contains` prüft Anwesenheit.
+            `header_count` und `headers:header_at(state, index)` erlauben geordnete
+            Indexiteration; ungültige Indizes liefern `None`. Alternativ die
+            öffentliche Liste lesend durchlaufen. Lookup-Namen werden ASCII-
+            case-insensitiv verglichen; ungültige Namen liefern bei lesenden
+            Lookups keinen Treffer. Ein leerer vorhandener Wert ist nicht
+            dasselbe wie ein fehlender Name. Die Getter erzeugen eigene Kopien,
+            keine geliehenen Lifetime-Views.
+
+            `headers:serialize_headers(state, headers:HeaderLimits(total_bytes, line_bytes,
+            fields, name_bytes, value_bytes))` liefert eigene Bytes im
+            kanonischen Format Name, Doppelpunkt, ein SP, Wert, CRLF;
+            auch leere Werte haben ein SP. Abschließend eine leere CRLF-Zeile.
+            Keine Startzeile, Body, Framingprüfung oder automatisches Werten-
+            Zusammenführen. Nur führendes/nachgestelltes ASCII-SP/HTAB wird
+            wie beim Parser entfernt, alle inneren gültigen Bytewerte
+            einschließlich obs-text (128–255) bleiben unverändert.
+
+            Alle fünf Limits sind nichtnegative Zahlen. Totalbytes umfasst
+            den ganzen serialisierten Abschnitt inklusive abschließendem CRLF;
+            Linebytes die jeweilige Feldzeile inklusive Doppelpunkt, SP und
+            CRLF, Fields die Anzahl der Feldzeilen. Namebytes und Valuebytes
+            begrenzen die rohen gespeicherten Listen vor Validierung/Trim.
+            Die Ausgabegröße wird komplett geprüft und erst dann der Puffer
+            reserviert. Auch direkt konstruierte öffentliche Felder werden
+            vor dem Schreiben validiert: leere oder ungültige ASCII-Namen,
+            NUL, CR, LF und sonstige unzulässige Steuerbytes im Wert führen
+            zum Fehler, keine Ausgabe. Keine Behauptung eines Prozessspeicher-
+            oder Zeitlimits; Collection-Mutationen sind nicht durch diese
+            Schreiblimits begrenzt.
+
+            ```phos
+            import "web_headers" as headers
+
+            def main():
+                state := headers:headers()
+                print(headers:header_append(state!mut, [88], [32,255,9,65,32]))
+                print(headers:header_append(state!mut, [120], [66]))
+                print(headers:header_get_all(state, [88]))
+                print(headers:header_set(state!mut, [120], [67]))
+                print(headers:serialize_headers(state, headers:HeaderLimits(8,6,1,1,1)))
+                print(headers:serialize_headers(state, headers:HeaderLimits(7,6,1,1,1)))
+                print(headers:header_set(state!mut, [120], [13,10]))
+                print(headers:header_get(state, [88]))
+            ```
+
+            ```text
+            Ok(true)
+            Ok(true)
+            [[255, 9, 65], [66]]
+            Ok(true)
+            Ok([120, 58, 32, 67, 13, 10, 13, 10])
+            Err(LimitExceeded(TotalBytes, 0, 7))
+            Err(InvalidValue(-1, 0))
+            Some([67])
+            ```
+
+            `HeaderCollectionErr` enthält `InvalidName(field, offset)`,
+            `InvalidValue(field, offset)`, `InvalidLimits`,
+            `LimitExceeded(kind, field, limit)` und `AllocationFailed(size)`.
+            Feldindizes und Feldbyteoffsets zählen ab null; -1 bezeichnet
+            neue Mutationseingabe oder globales Limit. Der zuerst erkannte
+            Fehler wird gemeldet. Die bestehende Parser-API und `HeaderErr`
+            bleiben unverändert.
+
+            **Keine Headerwerte ungefiltert loggen:** bisherige öffentliche
+            Feldtypen und ihre Debug-Darstellung können vertrauliche Werte
+            enthalten. Automatische Redaction für sensibles Debug bleibt
+            ein eigener Schritt; kein Sicherheitsversprechen für beliebiges
+            Logging. Content-Length/Transfer-Encoding, Connection/Trailer,
+            Host, feldspezifische Regeln und Request-/Response-Framing
+            müssen die HTTP-Schicht prüfen. Stateful inkrementelles Lesen
+            mit separaten Parse-Feld-/Zeilengrenzen und Short-I/O folgen
+            getrennt; der bestehende Parser begrenzt weiterhin den gesamten
+            Abschnitt und meldet verbrauchte Bytes oder Incomplete.
+
+            ## Beispiel: gewöhnliche JSON-Metadaten im Speicher
+
+            Eine Anwendung kann mit der geordneten Sammlung gewöhnliche Metadaten
+            für JSON vorbereiten: ein Content-Type-Feld, zwei getrennte Accept-Werte
+            und ein frei gewähltes, nicht standardisiertes Beispiel-Label. Die
+            Anwendung ersetzt zuerst den ursprünglich gewählten Typ und übergibt die
+            fertigen Feldbytes anschließend wieder an den begrenzten Parser. Der
+            Parser liest nur die Felder; die Anwendung übernimmt danach die
+            Sammlung und fragt die Werte ohne Beachtung der ASCII-Großschreibung ab.
+
+            ```phos
+            import "web_headers" as headers
+
+            # Lokale Umwandlung der fest vorgegebenen Beispiel-ASCII-Texte in Bytes.
+            def!rs metadata_bytes(value Str) -> List[U8]:
+                return rs(value) -> List[U8] { value.as_bytes().to_vec() }
+
+            def inspect_metadata(wire List[U8]) -> Result[None,headers:HeaderErr]:
+                block := headers:parse_headers(wire,106)?
+                print(block.consumed)
+                state := headers:headers_from_block(block!take)
+                print(headers:header_count(state))
+                print(headers:header_get(state,metadata_bytes("CONTENT-TYPE")))
+                print(headers:header_get_all(state,metadata_bytes("aCcEpT")))
+                print(headers:header_get(state,metadata_bytes("x-example-label")))
+                print(headers:header_contains(state,metadata_bytes("Accept")))
+                print(headers:header_get(state,metadata_bytes("X-Other-Example")))
+                return None
+
+            def main() -> Result[None,headers:HeaderCollectionErr]:
+                state := headers:headers()
+                _ := headers:header_append(state!mut,metadata_bytes("Content-Type"),metadata_bytes("text/plain"))?
+                _ := headers:header_append(state!mut,metadata_bytes("Accept"),metadata_bytes("application/json"))?
+                _ := headers:header_append(state!mut,metadata_bytes("accept"),metadata_bytes("text/plain"))?
+                _ := headers:header_append(state!mut,metadata_bytes("X-Example-Label"),metadata_bytes("journal"))?
+                _ := headers:header_set(state!mut,metadata_bytes("content-type"),metadata_bytes("application/json"))?
+                wire := headers:serialize_headers(state,headers:HeaderLimits(106,32,4,15,16))?
+                print(wire)
+                print(inspect_metadata(wire))
+                return None
+            ```
+
+            Die Ausgabe beginnt mit den exakt 106 Feldbytes (vier Feldzeilen und
+            abschließendes CRLF). Der ersetzte `content-type` bleibt an erster
+            Position; die beiden Accept-Werte folgen getrennt und in derselben
+            Reihenfolge. Der Parser verbraucht alle 106 Bytes, die Sammlung enthält
+            vier Felder und die Lookups liefern die Beispielwerte; ein anderes,
+            nicht vorhandenes Feld liefert `None`. Die Rückgaben sind eigene
+            Byte-Listen, nicht automatisch dekodierte Texte oder zusammengeführte
+            HTTP-Feldwerte.
+
+            Dieses rein lokale Beispiel enthält keine Startzeile, keinen Body, keine
+            authentifizierenden Daten, kein IO und keine Aussage über HTTP-Semantik
+            oder einen vollständigen HTTP-Request/-Response. Die Ausgabe der
+            fest vorgegebenen harmlosen Beispieldaten ist kein allgemeines
+            Logging-Muster für tatsächliche Headerwerte.
+        """
+
 from .types import HeaderBlock, HeaderField, HeaderErr
 from .header_name_eq import header_name_eq
 from .parse_headers import parse_headers

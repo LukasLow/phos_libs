@@ -1,3 +1,17 @@
+api module:
+    docs:
+        summary "Dateien als Bytefolge oder UTF-8-Text lesen und Text schreiben"
+        description """
+            `import "fs_file" as fs`
+
+            `fs:read(path Str) -> Result[List[U8], Str]` liest reguläre Dateien bis einschließlich 64 MiB.
+            Leere Dateien ergeben eine leere Liste. Leere Pfade, Verzeichnisse, Lesefehler und größere Dateien
+            liefern `Err`. Anders als `fs:read_text` prüft die Funktion kein UTF-8. Wie bei `read_text` gelten
+            die Dateirechte des Prozesses.
+        """
+        example:
+            print(fs:read("daten.bin"))
+
 from .read_text import read_text
 from .write_text import write_text
 from .read import read

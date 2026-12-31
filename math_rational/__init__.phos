@@ -1,3 +1,54 @@
+api module:
+    docs:
+        summary "Exakte, gekürzte Brüche mit Int-Zähler und positivem Int-Nenner"
+        description """
+            ```phos
+            import "math_rational" as rat
+
+            def portion() -> Result[Int, rat:RationalErr]:
+                third := rat:ratio(-2, -6)?
+                sixth := rat:ratio(1, 6)?
+                half := rat:add(third, sixth)?
+                print(f"{half.numerator}/{half.denominator}")
+                return rat:to_int(half)?
+
+            def main():
+                print(portion())
+                print(rat:ratio(1, 0))
+            ```
+
+            Die Summe ist `1/2`. Die Umwandlung in eine ganze Zahl liefert
+            `Err(NotInteger)`, der letzte Aufruf `Err(ZeroDenominator)`.
+
+            `ratio(numerator, denominator)` kürzt zwei `Int` zu einem `Rational`.
+            Der Nenner ist positiv, das Vorzeichen steht am Zähler und null ist
+            immer `0/1`. Wer Felder direkt mit `Rational(12, -18)` setzt, erhält
+            einen ungeprüften Wert. `normalize(value)` macht daraus `-2/3`.
+            Auch die folgenden Operationen prüfen rohe Werte auf Nenner null.
+
+            | Funktion | Ergebnis bei Erfolg |
+            | --- | --- |
+            | `add(left, right)`, `subtract(left, right)` | Gekürzte Summe oder Differenz |
+            | `multiply(left, right)`, `divide(left, right)` | Gekürztes Produkt oder gekürzter Quotient |
+            | `compare(left, right)` | −1 für kleiner, 0 für gleich, 1 für größer, auch bei verschiedenen Vorzeichen der Nenner |
+            | `from_int(value)` | Direkt ein `Rational` mit Nenner 1 |
+            | `to_int(value)` | Exakte ganze Zahl, sonst `NotInteger` nach erfolgreicher Normalisierung |
+            | `to_float(value)` | Nächster binärer `Float`, bei Gleichstand mit gerader letzter Stelle |
+            | `from_float(value)` | Exakter Wert des gespeicherten `Float`, beide vorzeichenbehafteten Nullen ergeben `0/1` |
+
+            Bis auf `from_int` liefern alle Funktionen `Result[T, RationalErr]`.
+            Ein ungültiger Nenner ergibt `ZeroDenominator`, die Division durch
+            einen Bruch mit Wert null `ZeroDivisor`. `Overflow` bedeutet, dass
+            der gekürzte Zähler oder positive Nenner nicht in einen vorzeichenbehafteten
+            64-Bit-`Int` passt. So ist `ratio(-9223372036854775807 - 1, -1)`
+            zu groß. Vergleich und Arithmetik rechnen mit breiten Zwischenwerten.
+
+            `from_float` lehnt Unendlichkeiten und NaN mit `NonFinite` ab.
+            `from_float(0.1)` ergibt `3602879701896397/36028797018963968`.
+            Für genau ein Zehntel nutze `ratio(1, 10)`. Für größere ganze
+            Komponenten gibt es `num:ratio` mit Dezimaltext und ungekürzten Ergebnissen.
+        """
+
 from .ratio import Rational, RationalErr, ratio
 from .normalize import normalize
 from .from_int import from_int

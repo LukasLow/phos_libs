@@ -1,3 +1,25 @@
+api module:
+    docs:
+        summary "Lokale HTTP/1.1-Anfragen beantworten und Antworten prüfen."
+        description """
+            Mit `import "web_http" as http` erhältst du Request, Response und
+            die Hilfsfunktionen für Antworten. Ein Handler liest `req.method`
+            und `req.path` und liefert eine Response. `ok` und `json` setzen
+            den Status 200, `not_found` setzt 404. Übergebe an `json` bereits
+            serialisierten JSON-Text.
+
+            `serve_requests` begrenzt die Anzahl der Anfragen. `serve` wartet
+            weiter auf Verbindungen. `get_local` liefert die vollständige
+            HTTP-Antwort einschließlich der Statuszeile und der Header.
+
+            Verwende diesen Prototyp nur für lokale Versuche auf Loopback,
+            etwa mit 127.0.0.1:8080. Das Beispiel `examples/http_roundtrip`
+            im Phos-Repository zeigt zwei Anfragen an denselben Server.
+        """
+        example:
+            response := http:ok("Phos")
+            print(response.status, response.body)
+
 from .types import Request
 from .types import Response
 from .response import ok
