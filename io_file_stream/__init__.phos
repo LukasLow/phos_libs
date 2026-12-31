@@ -1,0 +1,34 @@
+api module:
+    docs:
+        summary "Begrenztes gepuffertes Lesen regulärer Dateien"
+        description """
+            open_file öffnet eine reguläre Datei nur zum Lesen und
+            legt einen festen Lesepuffer (1 bis 1048576 Bytes) an.
+            FileStream besitzt das Datei-Handle und wird nicht kopiert.
+            close_file verbraucht den Stream; auch beim Freigeben des
+            Besitzers wird das Handle geschlossen.
+
+            peek liest höchstens einen Puffer voraus und kopiert bis
+            zur angefragten Länge, ohne die logische Position zu verändern.
+            read_into liefert dieselben Bytes und verschiebt die Position.
+            Kurze Lesevorgänge sind normal; bei nichtleerem Ziel bedeutet
+            null EOF. read_line verwendet io_buffered mit dem angegebenen
+            Nutzbyte-Limit (LF/CRLF werden nicht mitgezählt). Ein zu langer
+            Eintrag oder Lesefehler stoppt die Zeilenlesefunktion; seek_file
+            verwirft den Puffer und setzt den Zustand nach erfolgreichem
+            Positionieren zurück. Fehler der Datei werden bei read_line als
+            StreamErr.FileErr erhalten, Zeilenfehler als StreamErr.LineErr.
+
+            file_position liefert die logische Position ohne vorgelesene
+            Bytes; seek_file erwartet einen absoluten nichtnegativen Offset.
+            Ein fehlgeschlagenes Positionieren verwirft keine Pufferdaten.
+            Keine Schreib-, Flush-, Pipe- oder Transferfunktion.
+            Nur für vertrauenswürdige lokale Pfade und reguläre Dateien,
+            keine sichere Pfadauflösung oder Garantie bei konkurrierender
+            Änderung. Pufferfelder repräsentieren internen Zustand und
+            dürfen nicht vom Aufrufer verändert werden.
+        """
+
+from .state import FileStream, open_file, close_file
+from .cursor import file_position, seek_file
+from .read import StreamErr, read_into, peek, read_line

@@ -1,0 +1,62 @@
+import "fs_handle" as files
+from "fs_handle" import File, FileErr, Mode
+from "io_stream" import IoErr, ReadOutcome
+from "io_buffered" import LineBuffer
+
+# Keep the original error alongside the narrower reader protocol.
+type FileReader all:
+    handle File
+    failure FileErr?
+
+def FileReader.read(self!mut, data Slice[U8]!mut) -> Result[ReadOutcome, IoErr]:
+    result := files:read(self.handle!mut, data!mut)
+    match result!take:
+        Ok(count):
+            if count == 0:
+                return ReadOutcome.Eof
+            return ReadOutcome.Data(count)
+        Err(cause):
+            self.failure = Some(cause!take)
+            return Err(IoErr.UnexpectedEof)
+
+type FileStream all:
+    source FileReader
+    buffer LineBuffer
+
+def!rs storage(capacity Int) -> Result[List[U8], FileErr]:
+    if capacity < 1 or capacity > 1048576:
+        return Err(FileErr.InvalidInput)
+    return rs(capacity) -> List[U8] { vec![0; capacity as usize] }
+
+def open_file(path Str, capacity Int) -> Result[FileStream, FileErr]:
+    data := storage(capacity)?
+    handle := files:open(path, Mode.Read)?
+    source := FileReader(handle!take, None)
+    buffer := LineBuffer(data!take, 0, 0, false, false)
+    return FileStream(source!take, buffer!take)
+
+def validate(port FileStream) -> Result[None, FileErr]:
+    if len(port.buffer.data) < 1 or len(port.buffer.data) > 1048576 or port.buffer.offset < 0 or port.buffer.offset > port.buffer.end or port.buffer.end > len(port.buffer.data):
+        return Err(FileErr.InvalidInput)
+    return None
+
+def reset(port FileStream!mut):
+    port.buffer.offset = 0
+    port.buffer.end = 0
+    port.buffer.eof = false
+    port.buffer.stopped = false
+    port.source.failure = None
+
+def!rs copy_bytes(target Slice[U8]!mut, source Slice[U8]):
+    rs(target, source) { target.copy_from_slice(source); }
+
+def close_file(port FileStream!take) -> Result[None, FileErr]:
+    return files:close(port.source.handle!take)?
+
+test "Ungültige Kapazität wird vor einem Dateizugriff abgelehnt":
+    result := open_file("", 0)
+    match result!take:
+        Ok(_unexpected):
+            assert false
+        Err(cause):
+            assert cause == FileErr.InvalidInput

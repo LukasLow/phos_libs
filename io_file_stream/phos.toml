@@ -1,0 +1,7 @@
+[package]
+name = "io_file_stream"
+
+[deps]
+fs_handle = { path = "../fs_handle" }
+io_buffered = { path = "../io_buffered" }
+io_stream = { path = "../io_stream" }
