@@ -334,3 +334,235 @@ def main():
         assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
     }
 }
+
+#[test]
+fn directory_cursor_batches_eof_and_invalid_inputs() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import DirectoryCursor, FileErr
+
+def exercise() -> Result[None, FileErr]:
+    print(files:open_directory(""))
+    print(files:open_directory("missing"))
+    print(files:open_directory("sample"))
+    cursor := files:open_directory("folder")?
+    fake := DirectoryCursor("directory")
+    print(files:next_entry(fake!mut))
+    print(files:close_directory(fake!take))
+    print(files:read_directory(cursor!mut, 0))
+    print(files:read_directory(cursor!mut, 1025))
+    owner := cursor!take
+    first := files:read_directory(owner!mut, 1)?
+    print(len(first))
+    second := files:open_directory("folder")?
+    independent := files:read_directory(second!mut, 1)?
+    print(len(independent))
+    files:close_directory(second!take)?
+    rest := files:read_directory(owner!mut, 2)?
+    print(len(rest))
+    print(files:next_entry(owner!mut))
+    print(files:next_entry(owner!mut))
+    remaining := files:read_directory(owner!mut, 1024)?
+    print(len(remaining))
+    files:close_directory(owner!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = concat!(
+        "Err(InvalidPath)\nErr(NotFound)\nErr(InvalidInput)\n",
+        "Err(Closed)\nErr(Closed)\nErr(InvalidInput)\nErr(InvalidInput)\n",
+        "1\n1\n2\nOk(None)\nOk(None)\n0\nOk(())\n"
+    );
+    for profile in ["dev", "prod"] {
+        let project = Project::new("directory-cursor-batches");
+        project.write("sample", "data");
+        project.write("folder/one", "1");
+        project.write("folder/two", "2");
+        project.write("folder/three", "3");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_cursor_native_name_and_symlink_metadata() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import FileErr
+
+def exercise() -> Result[None, FileErr]:
+    print(files:open_directory("link"))
+    cursor := files:open_directory("folder")?
+    next := files:next_entry(cursor!mut)?
+    match next!take:
+        Some(entry):
+            print(entry.name_bytes)
+            info := entry.metadata?
+            print(info.kind)
+            print(info.info.size)
+        None:
+            print("unexpected end")
+    print(files:next_entry(cursor!mut))
+    files:close_directory(cursor!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "Err(Symlink)\n[255]\nSymlink\n7\nOk(None)\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        use std::os::unix::ffi::OsStrExt;
+        let project = Project::new("directory-cursor-native");
+        std::fs::create_dir(project.0.join("folder")).unwrap();
+        std::os::unix::fs::symlink("folder", project.0.join("link")).unwrap();
+        std::os::unix::fs::symlink(
+            "missing",
+            project.0.join("folder").join(std::ffi::OsStr::from_bytes(&[255])),
+        ).unwrap();
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn directory_cursor_releases_descriptors() {
+    let source = r#"import "fs_handle" as files
+from "fs_handle" import FileErr
+
+def!rs descriptor_count() -> Int:
+    return rs() -> Int { std::fs::read_dir("/proc/self/fd").map(|items| items.count() as i64).unwrap_or(-1) }
+
+def implicit_close() -> Result[None, FileErr]:
+    cursor := files:open_directory("folder")?
+    _item := files:next_entry(cursor!mut)?
+    return None
+
+def error_close() -> Result[None, FileErr]:
+    cursor := files:open_directory("folder")?
+    _items := files:read_directory(cursor!mut, 0)?
+    return None
+
+def exercise() -> Result[None, FileErr]:
+    before := descriptor_count()
+    print(before > 0)
+    owner := files:open_directory("folder")?
+    print(descriptor_count() == before + 1)
+    files:close_directory(owner!take)?
+    print(descriptor_count() == before)
+    implicit_close()?
+    print(descriptor_count() == before)
+    print(error_close())
+    print(descriptor_count() == before)
+    owner2 := files:open_directory("folder")?
+    _items := files:read_directory(owner2!mut, 1024)?
+    print(descriptor_count() == before)
+    files:close_directory(owner2!take)?
+    return None
+
+def main():
+    print(exercise())
+"#;
+    let expected = "true\ntrue\ntrue\ntrue\nErr(InvalidInput)\ntrue\ntrue\nOk(())\n";
+    for profile in ["dev", "prod"] {
+        let project = Project::new("directory-cursor-drop");
+        project.write("folder/sample", "data");
+        project.write("main.phos", source);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout), expected, "{profile}");
+    }
+}
+
+#[test]
+fn directory_cursor_cannot_be_copied_or_closed_twice() {
+    let cases = [
+        r#"import "fs_handle" as files
+from "fs_handle" import DirectoryCursor
+
+def reject_copy(cursor DirectoryCursor!take):
+    other := cursor!copy
+    print(files:close_directory(other!take))
+
+def main():
+    reject_copy(DirectoryCursor("directory"))
+"#,
+        r#"import "fs_handle" as files
+from "fs_handle" import DirectoryCursor
+
+def reject_reuse(cursor DirectoryCursor!take):
+    print(files:close_directory(cursor!take))
+    print(files:close_directory(cursor!take))
+
+def main():
+    reject_reuse(DirectoryCursor("directory"))
+"#,
+    ];
+    for (index, source) in cases.into_iter().enumerate() {
+        let project = Project::new("directory-cursor-ownership");
+        project.write("main.phos", source);
+        for profile in ["dev", "prod"] {
+            let result = project.invoke("check", &["main.phos", "-p", profile]);
+            assert!(!result.status.success(), "{profile}, case {index}: unexpected ownership violation accepted");
+            let text = String::from_utf8_lossy(&result.stderr);
+            if index == 0 {
+                assert!(text.contains("__before_free__") || text.contains("!copy"), "{profile}: {result:?}");
+            } else {
+                assert!(text.contains("!take") || text.contains("verbraucht") || text.contains("verschoben"), "{profile}: {result:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn directory_cursor_batch_preserves_prefix_before_iteration_error() {
+    // Exercise the real batching source with a deterministic failing cursor.
+    // Triggering a late OS iterator failure itself is filesystem-dependent.
+    for profile in ["dev", "prod"] {
+        let project = Project::new("directory-cursor-prefix");
+        project.write("batch.phos", include_str!("../../read_directory.phos"));
+        project.write(
+            "handle.phos",
+            "type FileErr one:\n    InvalidInput\n    PermissionDenied\n",
+        );
+        project.write("directory.phos", r#"from .handle import FileErr
+
+type DirectoryCursor all:
+    count Int
+
+type DirectoryEntry all:
+    index Int
+
+def next_entry(cursor DirectoryCursor!mut) -> Result[DirectoryEntry?, FileErr]:
+    if cursor.count == 2:
+        return Err(FileErr.PermissionDenied)
+    cursor.count += 1
+    return Some(DirectoryEntry(cursor.count))
+"#);
+        project.write("main.phos", r#"from .batch import read_directory
+from .directory import DirectoryCursor
+from .handle import FileErr
+
+def exercise() -> Result[None, FileErr]:
+    cursor := DirectoryCursor(0)
+    prefix := read_directory(cursor!mut, 3)?
+    for entry in prefix:
+        print(entry.index)
+    print(read_directory(cursor!mut, 1))
+    print(read_directory(cursor!mut, 3))
+    return None
+
+def main():
+    print(exercise())
+"#);
+        let result = project.invoke("run", &["main.phos", "-p", profile]);
+        assert!(result.status.success(), "{profile}: {result:?}");
+        assert_eq!(String::from_utf8_lossy(&result.stdout),
+            "1\n2\nErr(PermissionDenied)\nErr(PermissionDenied)\nOk(())\n", "{profile}");
+    }
+}

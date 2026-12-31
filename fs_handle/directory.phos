@@ -1,0 +1,39 @@
+from .handle import FileErr
+from .metadata import EntryKind, EntryMetadata, entry_metadata
+
+# A cursor owns a sequential listing only. It cannot resolve child paths.
+def valid_cursor_label(label Str) -> Bool:
+    return len(label) > 0
+
+type DirectoryCursor Str where valid_cursor_label(self)
+
+type DirectoryEntry all:
+    name_bytes List[U8]
+    metadata Result[EntryMetadata, FileErr]
+
+def!rs DirectoryCursor.__before_free__(self!mut):
+    extern "./directory_cursor.rs"
+    label := self.value!read
+    rs(label) { directory_cursor::release_label(label); }
+
+def!rs open_directory(path Str) -> Result[DirectoryCursor, FileErr]:
+    root := entry_metadata(path)?
+    if root.kind == EntryKind.Symlink:
+        return Err(FileErr.Symlink)
+    if root.kind != EntryKind.Directory:
+        return Err(FileErr.InvalidInput)
+    owner := DirectoryCursor("directory")
+    opened := rs(owner, path) -> Result[None, FileErr] {
+        owner.register(std::fs::read_dir(path)?);
+        Ok(())
+    }
+    opened?
+    return owner!take
+
+def!rs close_directory(cursor DirectoryCursor!take) -> Result[None, FileErr]:
+    result := rs(cursor) -> Result[None, FileErr] { cursor.close_cursor() }
+    return result?
+
+def!rs next_entry(cursor DirectoryCursor!mut) -> Result[DirectoryEntry?, FileErr]:
+    result := rs(cursor) -> Result[DirectoryEntry?, FileErr] { cursor.next_entry() }
+    return result?

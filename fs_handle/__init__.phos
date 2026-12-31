@@ -39,7 +39,21 @@ api module:
             Ein beobachteter finaler Symlink wird abgelehnt; diese Prüfung
             schützt nicht gegen konkurrierenden böswilligen Dateisystemtausch.
             Kein sicherheitskritischer Dateisystem-Sandbox-Mechanismus.
-            Keine Dateisperren, Verzeichnis-Cursor oder atomare Ersetzung.
+            open_directory öffnet einen nicht kopierbaren sequentiellen
+            Verzeichnis-Cursor, keine rekursive Auflistung. Ein beobachteter
+            finaler Symlink oder ein anderer Eintrag als ein Verzeichnis
+            wird abgelehnt. next_entry liest einen Eintrag, read_directory
+            eine Liste mit höchstens 1 bis 1024 Einträgen pro Aufruf (Limit
+            außerhalb dieses Bereichs: InvalidInput). Die Reihenfolge
+            ist nicht festgelegt. EOF bleibt bis zum Schließen erhalten.
+            Der Name enthält die vom Betriebssystem kodierten Bytes
+            (auf Unix native Namensbytes; keine plattformübergreifende
+            Pfaddarstellung). Metadatenfehler am Eintrag bleiben beim
+            Namen erhalten. Ein Iterationsfehler nach gültigen Einträgen
+            liefert zuerst die gültige Liste, danach bleibt der Fehler
+            beim Cursor gespeichert. close_directory verbraucht den Cursor;
+            beim automatischen Freigeben endet die Auflistung.
+            Keine Dateisperren oder atomare Ersetzung.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -54,3 +68,5 @@ from .write_at import write_at
 from .truncate import truncate
 from .metadata import Identity, Metadata, EntryKind, EntryMetadata, metadata, entry_metadata
 from .same_file import same_file
+from .directory import DirectoryCursor, DirectoryEntry, open_directory, close_directory, next_entry
+from .read_directory import read_directory
