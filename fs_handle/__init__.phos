@@ -75,7 +75,7 @@ api module:
             des OS-Handles. Die Sperrwirkung, zulässige Zugriffsmodi und
             Unterstützung sind vom Betriebssystem und Dateisystem
             abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie,
-            keine blockierenden Sperroperationen oder atomare Ersetzung.
+            keine blockierenden Sperroperationen.
 
             same_contents vergleicht zwei reguläre Dateien byteweise
             mit zwei festen 16-KiB-Lesepuffern. Es liest bis zu einer
@@ -134,6 +134,31 @@ api module:
             Betriebssystemaufrufe, nur für vertrauenswürdige lokale
             Pfade und stabile Verzeichnisse, keine Eingrenzungs- oder
             Schutzgarantie gegen gleichzeitigen Pfadtausch.
+
+            replace_atomically ist eine ausdrückliche Ersetzung durch
+            die Daten des Aufrufers. Zuerst wird ein neuer
+            Geschwistereintrag exklusiv erstellt (höchstens 16 Versuche
+            mit den Endungen .replace-0 bis .replace-15); vorhandene
+            Einträge werden nicht überschrieben. Danach werden die
+            Daten vollständig geschrieben, das Staging-Handle
+            synchronisiert geschlossen und erst dann rename_replace
+            auf das Ziel angewandt. Vor der Umbenennung wird das
+            bestehende Ziel nicht verändert. Beobachtete finale Links,
+            Verzeichnisse und Spezialdateien als Ziel werden abgelehnt.
+            Bei einem Fehler vor der Staging-Erstellung liefert
+            ReplaceErr.FileErr die Ursache. Bei einem Fehler nach
+            Erstellung liefert ReplaceErr.StageFailed den Staging-Pfad
+            und die Ursache. Der Eintrag kann unvollständig sein und
+            wird nicht automatisch gelöscht. Der Aufrufer muss den
+            gemeldeten Pfad vor einer möglichen expliziten Bereinigung
+            prüfen; keine Garantie, dass er nach einem OS-Fehler
+            weiterhin auf dieselbe Datei verweist.
+            Die Veröffentlichung nutzt die OS-Umbenennung im selben
+            Verzeichnis, ohne portable Atomaritäts- oder
+            Absturzfestigkeitsgarantie (keine Verzeichnissynchronisation).
+            Kein Schutz vor konkurrierendem böswilligen Pfadtausch,
+            keine Eingrenzung oder Zeitgrenze. Nur vertrauenswürdige
+            lokale Pfade und stabile Verzeichnisse.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -158,3 +183,4 @@ from .read_link import read_link
 from .copy_new import copy_new, copy_with_times_new
 from .remove import remove
 from .rename_replace import rename_replace
+from .replace_atomically import ReplaceErr, replace_atomically
