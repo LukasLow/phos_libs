@@ -88,6 +88,25 @@ api module:
             letzten Link zu verfolgen. Auf anderen Plattformen liefert
             read_link Unsupported. Das Ergebnis ist keine Prüfung oder
             Auflösung eines sicheren Pfades.
+
+            copy_new öffnet die Quelle zum Lesen und erstellt das Ziel
+            exklusiv (CreateNew). Ein bereits vorhandener Zieleintrag,
+            auch dieselbe Datei, ein Hardlink oder Symlink, wird nicht
+            überschrieben. Die Quelle muss eine reguläre Datei sein;
+            ein beobachteter finaler Symlink wird abgelehnt. Die Bytes
+            werden mit einem festen 16-KiB-Puffer übertragen und das
+            Ziel bei Erfolg synchronisiert geschlossen.
+            copy_with_times_new übernimmt zusätzlich die vor dem Lesen
+            abgefragte Zugriffs- und Änderungszeit, soweit beide verfügbar
+            sind (sonst Unsupported). Keine Übernahme von Eigentümer,
+            Berechtigungen oder anderen Metadaten.
+            ACHTUNG: Nach erfolgreicher Zielerstellung kann bei einem
+            späteren Fehler eine unvollständige Zieldatei zurückbleiben.
+            Das Ziel wird weder automatisch gelöscht noch ersetzt, und
+            eine Wiederholung überschreibt diesen Eintrag nicht.
+            Keine atomare Kopie, kein Gesamtbyte-/Zeitlimit, keine
+            Garantie für unveränderliche Quelldaten oder sichere
+            Pfadauflösung. Nur vertrauenswürdige lokale Pfade.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -109,3 +128,4 @@ from .set_times import set_times
 from .lock import try_lock, unlock
 from .same_contents import same_contents
 from .read_link import read_link
+from .copy_new import copy_new, copy_with_times_new

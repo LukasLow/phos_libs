@@ -1,8 +1,6 @@
 from .handle import File, FileErr, Mode, open
 from .read import read
-
-def!rs comparison_buffer() -> List[U8]:
-    return rs() -> List[U8] { vec![0; 16 * 1024] }
+from .transfer_buffer import transfer_buffer
 
 # Fill each block independently. Equal data can arrive in different short reads.
 def fill(file File!mut, buffer Slice[U8]!mut) -> Result[Int, FileErr]:
@@ -18,8 +16,8 @@ def fill(file File!mut, buffer Slice[U8]!mut) -> Result[Int, FileErr]:
 def same_contents(left Str, right Str) -> Result[Bool, FileErr]:
     first := open(left, Mode.Read)?
     second := open(right, Mode.Read)?
-    lhs := comparison_buffer()
-    rhs := comparison_buffer()
+    lhs := transfer_buffer()
+    rhs := transfer_buffer()
     count := fill(first!mut, lhs!mut)?
     while count > 0:
         other := fill(second!mut, rhs!mut)?
