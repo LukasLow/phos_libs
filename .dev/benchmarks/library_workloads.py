@@ -142,10 +142,11 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def validate_output(raw, expected):
-    lines = raw.decode("utf-8", errors="strict").splitlines()
-    if lines != [value for _, value in expected]:
-        raise ValueError(f"expected output {expected!r}, received {lines!r}")
-    return dict(zip((name for name, _ in expected), lines, strict=True))
+    values = [value for _, value in expected]
+    if raw not in (("\n".join(values) + "\n").encode("utf-8"),
+                   ("\r\n".join(values) + "\r\n").encode("utf-8")):
+        raise ValueError(f"expected output {expected!r}, received {raw!r}")
+    return dict(zip((name for name, _ in expected), values, strict=True))
 
 def run(command, cwd, env, timeout):
     start = time.perf_counter_ns()
@@ -163,10 +164,24 @@ def run(command, cwd, env, timeout):
                            f"{stderr.decode(errors='replace')} {stdout.decode(errors='replace')}")
     return elapsed, stdout, stderr
 
-def package_identity(name):
-    folder = ROOT / name
-    if tomllib.loads((folder / "phos.toml").read_text())["package"]["name"] != name:
+def package_identity(name, root=ROOT):
+    folder = root / name
+    if folder.is_symlink() or any(path.is_symlink() for path in folder.rglob("*")):
+        raise ValueError(f"{name}: symlinks are outside this workload scope")
+    manifest = (folder / "phos.toml").read_text(encoding="utf-8")
+    fields = tomllib.loads(manifest)
+    if fields["package"]["name"] != name:
         raise ValueError(f"invalid package identity: {name}")
+    # The compiler's dependency reader is line-oriented rather than a full
+    # TOML parser. Reject both parsed deps and any header it treats as deps,
+    # even inside a TOML multiline value. This driver does not resolve a
+    # transitive graph: only dependency-free packages are supported.
+    if "deps" in fields or any(
+        line.strip().startswith("[")
+        and line.split("#", 1)[0].strip().strip("[]").strip() == "deps"
+        for line in manifest.splitlines()
+    ):
+        raise ValueError(f"{name}: selected packages must be dependency-free")
     files = sorted([folder / "phos.toml", *folder.rglob("*.phos")])
     if not (folder / "__init__.phos").is_file():
         raise ValueError(f"missing package root: {name}")

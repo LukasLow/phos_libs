@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zlib
 
-from library_workloads import A, digest, measure, validate_output, workloads
+from library_workloads import A, digest, measure, package_identity, validate_output, workloads
 
 
 class WorkloadTests(unittest.TestCase):
@@ -61,10 +61,29 @@ class WorkloadTests(unittest.TestCase):
                          {"present": "Some(10)", "absent": "None", "count": "Ok(3)"})
         for raw in (b"", b"None\nSome(10)\nOk(3)\n", b"Some(10)\nNone\nErr(3)\n",
                     b"Some(10)\nNone\nOk(3)\nextra\n", b"Some(10)\nNone\nOk(3)\n\n",
-                    b"Some(10)\nNone\n\xff"):
+                    b"Some(10)\nNone\n\xff", b"Some(10)\vNone\vOk(3)\n",
+                    b"Some(10)\nNone\nOk(3)", b"Some(10)\r\nNone\nOk(3)\n"):
             with self.subTest(raw=raw):
                 with self.assertRaises((ValueError, UnicodeError)):
                     validate_output(raw, expected)
+
+    def test_dependency_free_package_guard(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            folder = root / "example"
+            folder.mkdir()
+            (folder / "__init__.phos").write_text("def example():\n    pass\n")
+            manifest = folder / "phos.toml"
+            base = '[package]\nname = "example"\n'
+            manifest.write_text(base)
+            self.assertEqual(set(package_identity("example", root)), {"phos.toml", "__init__.phos"})
+            for suffix in ('[deps]\nother = {path = "../other"}\n',
+                           '["deps"]\nother = {path = "../other"}\n',
+                           '[ deps ]\n',
+                           'description = """\n[deps]\nother = {path = "../other"}\n"""\n'):
+                manifest.write_text(base + suffix)
+                with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "dependency-free"):
+                    package_identity("example", root)
 
     def test_report_and_group_guard_before_compiler_execution(self):
         with tempfile.TemporaryDirectory() as work:

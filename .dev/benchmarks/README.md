@@ -28,7 +28,8 @@ not inner-loop throughput or a guaranteed cache hit. Package manifests and
 Phos source hashes, compiler binary hash/version, fixture hash, generated
 consumer hashes and exact validated outcomes are recorded. No system cache is
 cleared. The isolated temporary consumer uses only explicitly selected local
-package paths and an empty standard-library override; neither source checkout
+dependency-free package paths and an empty standard-library override. Packages
+with dependency declarations or symlinks are rejected; neither source checkout
 nor the user's existing Phos home is modified. Only trusted local code should
 be run. Source identity checks before/after are not an atomic filesystem
 snapshot or authentication of the compiler.
