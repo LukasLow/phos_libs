@@ -107,6 +107,16 @@ api module:
             Keine atomare Kopie, kein Gesamtbyte-/Zeitlimit, keine
             Garantie für unveränderliche Quelldaten oder sichere
             Pfadauflösung. Nur vertrauenswürdige lokale Pfade.
+
+            remove löscht ausdrücklich genau den angegebenen
+            regulären Dateieintrag oder finalen symbolischen Link;
+            das Linkziel wird nicht verfolgt. Beobachtete Verzeichnisse
+            und Spezialdateien liefern NotRegular, ein fehlender
+            Eintrag NotFound. Keine rekursive Löschung oder automatische
+            Bereinigung, insbesondere nicht nach einem Kopierfehler.
+            Die Prüfung und Löschung sind getrennte Betriebssystemaufrufe
+            für vertrauenswürdige lokale Pfade und stabile Verzeichnisse,
+            keine Garantie gegen konkurrierenden böswilligen Austausch.
         """
 
 from .handle import File, FileErr, Mode, open, close
@@ -129,3 +139,4 @@ from .lock import try_lock, unlock
 from .same_contents import same_contents
 from .read_link import read_link
 from .copy_new import copy_new, copy_with_times_new
+from .remove import remove
