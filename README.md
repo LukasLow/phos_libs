@@ -95,6 +95,15 @@ Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
 
+Öffne neue Pull Requests als **Draft** (`gh pr create --draft`). GitHub Actions
+setzt auch direkt offen erstellte PRs nach dem Anlegen auf Draft.
+Wähle **Ready for review** (`gh pr ready`), sobald der Maintainer die Änderung
+prüfen und über den Merge entscheiden kann. Falls der PR weitere Arbeit
+braucht, wähle **Convert to draft**.
+
+Die [Review-Ansicht](https://github.com/LukasLow/phos_libs/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse)
+zeigt offene PRs, die zur Prüfung freigegeben sind.
+
 Im jeweiligen Ordner prüfen `phos test . -p dev` und `phos test . -p prod`
 die eingebetteten Tests. Mit `python3 .dev/check.py` aus dem Repo-Stamm
 prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
