@@ -19,8 +19,8 @@ with tempfile.TemporaryDirectory() as work:
     run(work, "init", "consumer")
     for name, path in packages.items():
         folder = (root / path).resolve()
-        if folder != root / name or not (folder / "module.phos").is_file():
-            raise ValueError(f"{name}: expected {name}/module.phos")
+        if folder != root / name or not (folder / "__init__.phos").is_file():
+            raise ValueError(f"{name}: expected {name}/__init__.phos")
         run(app, "mod", "get", folder)
         for profile in ("dev", "prod"):
             run(folder, "test", ".", "-p", profile)
