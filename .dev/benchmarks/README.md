@@ -25,8 +25,11 @@ For each group, Dev and Prod each build and execute three times: a fresh Phos
 home, a second build with that retained home, and a different fresh home.
 The report records elapsed whole build command and whole executable times,
 not inner-loop throughput or a guaranteed cache hit. Package manifests and
-Phos source hashes, compiler binary hash/version, fixture hash, generated
-consumer hashes and exact validated outcomes are recorded. No system cache is
+Phos source hashes, compiler binary hash/version, local PATH-selected Rust
+compiler version/executable hash, harness hash, platform, fixture hash,
+generated consumer hashes and exact validated outcomes are recorded. The
+compiler, Rust identity, harness and package hashes are rechecked before
+publishing a report. No system cache is
 cleared. The isolated temporary consumer uses only explicitly selected local
 dependency-free package paths and an empty standard-library override. Packages
 with dependency declarations or symlinks are rejected; neither source checkout

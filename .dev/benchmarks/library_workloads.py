@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
+import shutil
 import subprocess
 import tempfile
 import time
@@ -187,6 +189,17 @@ def package_identity(name, root=ROOT):
         raise ValueError(f"missing package root: {name}")
     return {path.relative_to(folder).as_posix(): digest(path.read_bytes()) for path in files}
 
+def rustc_identity(root, env, timeout):
+    # Match the native compiler's PATH lookup; do not install a toolchain.
+    executable = shutil.which("rustc", path=env.get("PATH"))
+    if executable is None:
+        raise ValueError("rustc not available on PATH")
+    _, version, error = run(["rustc", "-vV"], root, env, timeout)
+    if error or not version.strip():
+        raise ValueError("rustc identity unavailable")
+    return {"version": version.decode("utf-8").strip(),
+            "path_executable_sha256": digest(Path(executable).read_bytes())}
+
 def measure(compiler, names, report, timeout):
     if report.exists():
         raise FileExistsError(report)
@@ -196,6 +209,7 @@ def measure(compiler, names, report, timeout):
     if any(name not in cases for name in names):
         raise ValueError("unknown workload group")
     compiler_hash = digest(compiler.read_bytes())
+    harness_hash = digest(Path(__file__).read_bytes())
     all_packages = sorted({package for name in names for package in cases[name].packages})
     identities = {name: package_identity(name) for name in all_packages}
     rows = []
@@ -205,6 +219,7 @@ def measure(compiler, names, report, timeout):
         stdlib.mkdir()
         env = dict(os.environ, PHOS_STDLIB=str(stdlib), PHOS_HOME=str(root / "setup"))
         _, version, _ = run([compiler, "--version"], root, env, timeout)
+        rustc = rustc_identity(root, env, timeout)
         for name in names:
             case = cases[name]
             run([compiler, "init", name], root, env, timeout)
@@ -240,9 +255,14 @@ def measure(compiler, names, report, timeout):
                     rows.append({"group": name, "profile": profile, "state": state,
                                  "build_ns": build_ns, "program_ns": run_ns, "values": values,
                                  "source_sha256": source_hash, "manifest_sha256": manifest_hash})
-        if compiler_hash != digest(compiler.read_bytes()) or identities != {name: package_identity(name) for name in all_packages}:
-            raise ValueError("compiler or selected package source changed")
+        if (compiler_hash != digest(compiler.read_bytes())
+                or harness_hash != digest(Path(__file__).read_bytes())
+                or rustc != rustc_identity(root, env, timeout)
+                or identities != {name: package_identity(name) for name in all_packages}):
+            raise ValueError("compiler, toolchain, harness or selected package source changed")
     result = {"compiler_version": version.decode("utf-8").strip(), "compiler_sha256": compiler_hash,
+              "rustc": rustc, "harness_sha256": harness_hash,
+              "platform": {"os": platform.system(), "arch": platform.machine(), "python": platform.python_version()},
               "fixture_bytes_sha256": digest(bytes(A)), "packages": identities, "rows": rows}
     with report.open("x", encoding="utf-8") as file:
         json.dump(result, file, ensure_ascii=False, indent=2)

@@ -3,9 +3,10 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
-from library_workloads import A, digest, measure, package_identity, validate_output, workloads
+from library_workloads import A, digest, measure, package_identity, rustc_identity, validate_output, workloads
 
 
 class WorkloadTests(unittest.TestCase):
@@ -86,6 +87,25 @@ class WorkloadTests(unittest.TestCase):
                 manifest.write_text(base + suffix)
                 with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "dependency-free"):
                     package_identity("example", root)
+
+    def test_rustc_identity_uses_path_and_rejects_missing_version(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            executable = root / "rustc"
+            executable.write_bytes(b"fixture compiler identity")
+            with patch("library_workloads.shutil.which", return_value=str(executable)) as which, \
+                    patch("library_workloads.run", return_value=(0, b"rustc fixture\n", b"")) as run:
+                self.assertEqual(rustc_identity(root, {"PATH": work}, 5),
+                                 {"version": "rustc fixture", "path_executable_sha256": digest(executable.read_bytes())})
+                which.assert_called_once_with("rustc", path=work)
+                run.assert_called_once_with(["rustc", "-vV"], root, {"PATH": work}, 5)
+            with patch("library_workloads.shutil.which", return_value=None):
+                with self.assertRaisesRegex(ValueError, "rustc not available"):
+                    rustc_identity(root, {"PATH": work}, 5)
+            with patch("library_workloads.shutil.which", return_value=str(executable)), \
+                    patch("library_workloads.run", return_value=(0, b"", b"")):
+                with self.assertRaisesRegex(ValueError, "rustc identity unavailable"):
+                    rustc_identity(root, {"PATH": work}, 5)
 
     def test_report_and_group_guard_before_compiler_execution(self):
         with tempfile.TemporaryDirectory() as work:
