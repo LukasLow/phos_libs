@@ -95,11 +95,14 @@ Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
 
-Öffne neue Pull Requests als **Draft** (`gh pr create --draft`). GitHub Actions
-setzt auch direkt offen erstellte PRs nach dem Anlegen auf Draft.
-Wähle **Ready for review** (`gh pr ready`), sobald der Maintainer die Änderung
-prüfen und über den Merge entscheiden kann. Falls der PR weitere Arbeit
-braucht, wähle **Convert to draft**.
+Öffne neue Pull Requests als **Draft** (`gh pr create --draft`). GitHub kann
+bereits einen Check anzeigen. Build und Tests starten mit **Ready for review**
+(`gh pr ready`). Bei Forks kann GitHub eine Freigabe durch den Maintainer
+verlangen.
+
+Neue Commits auf einem zur Review bereiten PR starten die CI erneut. Bei einem
+Fehler bleibt der PR bereit zur Review und der Merge bleibt blockiert. Mit
+**Convert to draft** (`gh pr ready --undo`) kannst du die Review pausieren.
 
 Die [Review-Ansicht](https://github.com/LukasLow/phos_libs/pulls?q=is%3Apr+is%3Aopen+draft%3Afalse)
 zeigt offene PRs, die zur Prüfung freigegeben sind.
@@ -109,6 +112,10 @@ die eingebetteten Tests. Mit `python3 .dev/check.py` aus dem Repo-Stamm
 prüfst du alle Pakete und die lokale Einbindung aus einem frischen Projekt.
 Dafür sind Python ab 3.11 und der Phos-Compiler im PATH erforderlich.
 Alternativ wählt `PHOS` eine bestimmte Compilerdatei.
+
+Die [CI](.github/workflows/ci.yml) baut einen festgelegten Phos-Commit und prüft
+die Pakete in Dev und Prod sowie die regulären Regressionstests. Der geplante
+Lauf prüft zusätzlich die aufwendigen Fälle mit Unicode 17.
 
 ### Regressionstests und Messungen
 
