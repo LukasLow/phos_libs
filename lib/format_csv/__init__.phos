@@ -330,7 +330,7 @@ api module:
             Pro Quelle bzw. Ziel die Konstruktoren einmal aufrufen und denselben
             Zustand mit denselben Optionen weiterreichen. Zustandsfelder dienen der
             Beobachtung, Änderungen durch den Aufrufer sind nicht unterstützt.
-            Die Quelle folgt `phos api docs '"io_stream"'`. `read_stream` liest bis zu 4096 Bytes
+            Die Quelle folgt `phos api docs '"phos_libs":io_stream'`. `read_stream` liest bis zu 4096 Bytes
             voraus und behält den Rest für die nächste Zeile. Am Gesamtlimit prüft
             ein zusätzliches Byte auf EOF. Das Limit greift beim Lesen am ersten
             nicht mehr passenden Skalar. Die frühere Gesamtprüfung für `Str` bleibt

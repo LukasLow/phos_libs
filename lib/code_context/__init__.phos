@@ -45,7 +45,7 @@ api module:
               prüft ausschließlich das Signal. Der Besitzer kann früher als das Kind
               freigegeben werden. Freigabe allein löst keinen Abbruch aus.
             - Prüfe vor jedem Arbeitsschritt `context:check_at(active, sample)`. Wie
-              bei `phos api docs '"time_deadline"'` muss die Stichprobe von derselben monotonen
+              bei `phos api docs '"phos_libs":time_deadline'` muss die Stichprobe von derselben monotonen
               Uhr stammen. Zuerst gilt `Deadline(DifferentClock)`, dann ab Gleichheit
               `Deadline(Expired)`, sonst bei Abbruch `Cancelled`. Ein Zeittest setzt
               kein Signal. Ein erfolgreicher Test garantiert keinen späteren Abschluss.

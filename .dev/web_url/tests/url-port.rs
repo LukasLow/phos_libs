@@ -25,7 +25,7 @@ fn escaped_bytes(bytes: &[u8]) -> String {
 fn segment_percent_codec_reference_in_dev_and_prod() {
     let project = Project::new("url-segment-reference");
     let mut source = String::from(
-        "import \"phos_libs\":web_url as url\nimport \"text_string\" as text\n\ndef decoded_equals(encoded Str, original Str) -> Result[Bool, url:UrlErr]:\n    decoded := url:path_segment_decode(encoded)?\n    return decoded == original\n\ndef main():\n",
+        "import \"phos_libs\":web_url as url\nimport \"phos_libs\":text_string as text\n\ndef decoded_equals(encoded Str, original Str) -> Result[Bool, url:UrlErr]:\n    decoded := url:path_segment_decode(encoded)?\n    return decoded == original\n\ndef main():\n",
     );
     let mut expected = String::new();
 
@@ -536,7 +536,7 @@ def main():
 #[test]
 fn uri_form_components_reference_and_exact_output_budgets() {
     let mut source =
-        String::from("import \"phos_libs\":web_url as url\nimport \"text_string\" as text\n\ndef main():\n");
+        String::from("import \"phos_libs\":web_url as url\nimport \"phos_libs\":text_string as text\n\ndef main():\n");
     let mut expected = String::new();
     let decode_hex = |hex: &str| -> Vec<u8> {
         if hex == "-" {

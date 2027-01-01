@@ -3,7 +3,7 @@ api module:
         summary "Listen durchsuchen, sortieren, gruppieren und verarbeiten"
         description """
             `import "phos_libs":data_list as list` bindet das Modul an `list`. Arrays und verkettete Listen
-            bleiben getrennte Themen. `phos api docs '"algo_sort"'` zeigt Sortierung mit Schlüsseln
+            bleiben getrennte Themen. `phos api docs '"phos_libs":algo_sort'` zeigt Sortierung mit Schlüsseln
             und Vergleichsfunktionen.
 
             ## Grenzsuche in sortierten Listen

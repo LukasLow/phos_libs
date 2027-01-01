@@ -6,7 +6,7 @@ api module:
 
             Pro Quelle einen eigenen Puffer mit `line_buffer()` anlegen und für alle
             Aufrufe behalten. Die Felder enthalten internen Zustand. Die Quelle muss
-            die unter `phos api docs '"io_stream"'` beschriebene Methode `read` anbieten.
+            die unter `phos api docs '"phos_libs":io_stream'` beschriebene Methode `read` anbieten.
 
             ```phos
             from "phos_libs":io_stream import IoErr, ReadOutcome

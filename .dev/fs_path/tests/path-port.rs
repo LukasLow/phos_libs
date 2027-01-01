@@ -449,7 +449,7 @@ fn explicit_flavors_reject_ambiguous_names_and_nul() {
         ("Windows", "\\??\\a", "UnsupportedNamespace"),
     ];
     let mut source =
-        String::from("import \"phos_libs\":fs_path as path\nimport \"text_string\" as text\ndef main():\n");
+        String::from("import \"phos_libs\":fs_path as path\nimport \"phos_libs\":text_string as text\ndef main():\n");
     let mut expected = String::new();
     use std::fmt::Write;
     for (flavor, input, error) in cases {
@@ -1331,7 +1331,7 @@ fn lexical_context_handbook_examples() {
 fn lexical_prefix_exact_boundaries_match_portable_oracle() {
     use std::fmt::Write;
     let mut source =
-        String::from("import \"phos_libs\":fs_path as path\nimport \"text_string\" as text\n\ndef main():\n");
+        String::from("import \"phos_libs\":fs_path as path\nimport \"phos_libs\":text_string as text\n\ndef main():\n");
     let mut expected = String::new();
     let cases = include_str!("../references/path_prefix_exact.txt");
     for line in cases.lines() {

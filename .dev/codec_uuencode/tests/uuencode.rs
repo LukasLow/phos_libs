@@ -100,7 +100,7 @@ def main():
 #[test]
 fn rejects_malformed_lines() {
     let mut source = String::from(
-        "import \"phos_libs\":codec_uuencode as uuencode\nfrom \"prim_core\" import text_from_bytes\n\ndef main():\n",
+        "import \"phos_libs\":codec_uuencode as uuencode\nfrom \"phos_libs\":prim_core import text_from_bytes\n\ndef main():\n",
     );
     let mut expected = String::new();
     for size in [46, 256] {

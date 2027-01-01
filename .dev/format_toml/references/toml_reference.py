@@ -106,7 +106,7 @@ def main():
         (root/"phos.toml").write_text('name = "toml_reference"\n')
         packages = Path(__file__).resolve().parents[3]
         subprocess.run([cli, "mod", "get", packages], cwd=root, check=True, stdout=subprocess.DEVNULL)
-        source=['import "phos_libs":format_toml as toml\nimport "text_string" as text',"","def check(points List[Int]) -> Result[None,toml:TomlErr]:",
+        source=['import "phos_libs":format_toml as toml\nimport "phos_libs":text_string as text',"","def check(points List[Int]) -> Result[None,toml:TomlErr]:",
                 "    rows := toml:parse_strings(text:encode(points),1048576,4096)?",
                 "    print(len(rows))","    for row in rows:",
                 "        print(row.key,row.raw_value,row.key_offset,row.value_offset,row.line)",

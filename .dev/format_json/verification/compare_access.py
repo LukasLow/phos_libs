@@ -103,7 +103,7 @@ def main():
         packages = pathlib.Path(__file__).resolve().parents[3]
         subprocess.run([cli, "mod", "get", packages], cwd=root, check=True, stdout=subprocess.DEVNULL)
         rows=[]
-        source=['import "phos_libs":format_json as json\nimport "text_string" as text',"def main():",
+        source=['import "phos_libs":format_json as json\nimport "phos_libs":text_string as text',"def main():",
                 "    plimits := json:JsonLimits(10000,128,10000,10000,10000,1000)",
                 "    limits := json:JsonAccessLimits(128,1000,10000,10000)"]
         count=0

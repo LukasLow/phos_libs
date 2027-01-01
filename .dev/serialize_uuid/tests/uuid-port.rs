@@ -31,7 +31,7 @@ fn uuid_text_grammar_and_byte_order_match_reference() {
         cases.push(std::array::from_fn(|index| (block * 16 + index) as u8));
     }
     let mut source = String::from(
-        "import \"phos_libs\":serialize_uuid as uuid\nimport \"text_string\" as text\nfrom \"serialize_uuid\" import UuidErr\n\ndef parse_status(value Str) -> Result[Int, UuidErr]:\n    _bytes := uuid:parse(value)?\n    return 0\n\ndef main():\n",
+        "import \"phos_libs\":serialize_uuid as uuid\nimport \"phos_libs\":text_string as text\nfrom \"phos_libs\":serialize_uuid import UuidErr\n\ndef parse_status(value Str) -> Result[Int, UuidErr]:\n    _bytes := uuid:parse(value)?\n    return 0\n\ndef main():\n",
     );
     let mut expected = String::new();
     for (index, bytes) in cases.into_iter().enumerate() {

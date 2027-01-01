@@ -254,7 +254,7 @@ def main():
 #[test]
 fn yaml_rejections_with_independent_coordinates() {
     let mut source = String::from(
-        "import \"phos_libs\":format_yaml as yaml\nimport \"text_string\" as text\n\ndef main():\n",
+        "import \"phos_libs\":format_yaml as yaml\nimport \"phos_libs\":text_string as text\n\ndef main():\n",
     );
     let mut expected = String::new();
     for (marked, reason) in [
@@ -452,10 +452,10 @@ def main():
 fn yaml_catalogue_and_docs() {
     let project = Project::new("yaml-catalogue");
     for (command, args, needle) in [
-        ("mod list", &[][..], "format_yaml = "),
+        ("mod list", &[][..], "phos_libs = "),
         (
             "api docs",
-            &["\"format_yaml\""][..],
+            &["\"phos_libs\":format_yaml"][..],
             "def parse(source Str, schema Schema)",
         ),
     ] {

@@ -56,7 +56,7 @@ api module:
             serialisieren und nicht zwischen Prozessen übertragen.
             Absolute Wandzeit, UTC, Kalender, Zeitzonen, Sleep und Fristen
             gehören nicht zu dieser API. Live-Uhr unter Linux und macOS geprüft.
-            Siehe `phos api docs '"time_datetime"'` für die Wanduhr und `phos api docs '"time_zone"'`
+            Siehe `phos api docs '"phos_libs":time_datetime'` für die Wanduhr und `phos api docs '"phos_libs":time_zone'`
             für IANA-Ortszeit.
         """
 

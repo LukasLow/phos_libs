@@ -15,7 +15,7 @@ fn phos_literal(value: &str) -> String {
 #[test]
 fn template_rendering_matches_composed_reference_and_strict_errors() {
     let mut source = String::from(
-        "import \"phos_libs\":markup_template as template\nimport \"data_map\" as map\n\ndef main():\n    values Map[Str, Str] := {\"name\": \"ä🙂\", \"_id2\": \"42\", \"empty\": \"\", \"next\": \"{name}\", \"raw\": \"{call()}<b>\"}\n    no_values Map[Str, Str] := {}\n",
+        "import \"phos_libs\":markup_template as template\nimport \"phos_libs\":data_map as map\n\ndef main():\n    values Map[Str, Str] := {\"name\": \"ä🙂\", \"_id2\": \"42\", \"empty\": \"\", \"next\": \"{name}\", \"raw\": \"{call()}<b>\"}\n    no_values Map[Str, Str] := {}\n",
     );
     let mut expected = String::new();
     // Reference construction pairs each legal token with its literal result,

@@ -267,7 +267,7 @@ def main():
 #[test]
 fn json_number_grammar_and_checked_conversion() {
     let mut source = String::from(
-        "import \"phos_libs\":format_json as json\nimport \"text_string\" as text\n\ndef main():\n",
+        "import \"phos_libs\":format_json as json\nimport \"phos_libs\":text_string as text\n\ndef main():\n",
     );
     let mut expected = String::new();
     for row in include_str!("../references/json_numbers.tsv").lines() {
@@ -753,7 +753,7 @@ def main():
         "{source}    controls := json:JsonValue.String(text:encode({:?}))\n    print(json:stringify(controls,json:JsonWriteLimits({},0,1,0,32,0,0),compact))\n    print(json:stringify(controls,json:JsonWriteLimits({},0,1,0,32,0,0),compact))\n",
         code_points(&controls), encoded.len(), encoded.len() - 1
     )
-    .replacen("import \"phos_libs\":format_json as json", "import \"phos_libs\":format_json as json\nimport \"text_string\" as text", 1);
+    .replacen("import \"phos_libs\":format_json as json", "import \"phos_libs\":format_json as json\nimport \"phos_libs\":text_string as text", 1);
     let expected = format!(
         "Ok(\"{{\\\"b\\\":1,\\\"é\\\":0}}\")\nErr(NameByteLimit(1))\nErr(StringByteLimit)\nErr(MemberLimit)\nErr(NodeLimit)\nErr(OutputLimit(10))\nOk(\"[\\n  0\\n]\")\nErr(OutputLimit(6))\nErr(InvalidNumber(InvalidNumber(0)))\nOk({encoded:?})\nErr(OutputLimit({}))\n",
         encoded.len() - 1
