@@ -48,6 +48,7 @@ Weitere Module verwenden denselben Eintrag in `[deps]`.
 | --- | --- |
 | [algo_sort](lib/algo_sort/__init__.phos) | Sortierverfahren und Ordnungsprüfung |
 | [archive_compression](lib/archive_compression/__init__.phos) | DEFLATE kodieren und dekodieren |
+| [archive_entries](lib/archive_entries/__init__.phos) | Archiv-Metadaten vorab prüfen; kein Entpacken |
 | [cli_args](lib/cli_args/__init__.phos) | Argumente und Fehlerausgabe |
 | [code_context](lib/code_context/__init__.phos) | Abbruch, Fristen und Werte für Aufrufe |
 | [code_embed](lib/code_embed/__init__.phos) | Dateien über relative Pfade einbetten |

@@ -1,0 +1,51 @@
+from "phos_libs":fs_path import PathErr
+
+type ArchiveKind one:
+    Regular
+    Directory
+    Symlink
+    Hardlink
+    Special
+
+# Input metadata already decoded by a future format-specific reader.
+type ArchiveEntry all:
+    name Str
+    kind ArchiveKind
+    size Int
+
+type ArchiveLimits all:
+    entries Int
+    depth Int
+    name_bytes Int
+    entry_bytes Int
+    total_bytes Int
+
+type ArchiveLimitKind one:
+    Entries
+    Depth
+    NameBytes
+    EntryBytes
+    TotalBytes
+
+type ArchiveErr one:
+    InvalidLimits
+    UnsupportedKind(entry Int)
+    InvalidSize(entry Int)
+    InvalidName(entry Int, byte_offset Int)
+    UnsafePath(entry Int, cause PathErr)
+    LimitExceeded(kind ArchiveLimitKind, entry Int, limit Int)
+    DuplicateTarget(first Int, second Int)
+    CaseCollision(first Int, second Int, component Int)
+    FileDirectoryConflict(first Int, second Int)
+    Capacity
+
+# Pure logical target; never a filesystem handle or proof of target binding.
+type ArchiveTarget all:
+    source_index Int
+    components List[Str]
+    kind ArchiveKind
+    size Int
+
+type ArchivePlan all:
+    targets List[ArchiveTarget]
+    total_bytes Int

@@ -1,5 +1,6 @@
 include .lib:algo_sort
 include .lib:archive_compression
+include .lib:archive_entries
 include .lib:cli_args
 include .lib:code_context
 include .lib:code_embed
