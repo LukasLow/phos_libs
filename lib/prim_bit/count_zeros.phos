@@ -1,4 +1,0 @@
-from .count_ones import count_ones
-
-def count_zeros(value U64) -> Int:
-    return 64 - count_ones(value)

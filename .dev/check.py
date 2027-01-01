@@ -34,11 +34,10 @@ with tempfile.TemporaryDirectory() as work:
     first, *rest = packages
     imports = f'from "phos_libs" import {first}\n'
     imports += "".join(f'import "phos_libs":{name}\n' for name in rest)
-    program = imports + "\ndef main():\n    print(1)\n"
+    program = "import bit\n" + imports + "\ndef main():\n    print(1)\n"
     expected = ["1"]
-    if "prim_bit" in packages:
-        program += "    word U64 := 13\n    print(prim_bit:count_ones(word))\n"
-        expected.append("3")
+    program += "    word U64 := 13\n    print(bit:count_ones(word))\n"
+    expected.append("3")
     if "web_http" in packages:
         program += '    print(web_http:ok("Phos").status)\n'
         expected.append("200")

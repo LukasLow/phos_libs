@@ -1,8 +1,0 @@
-def rotate_left(value U64, amount Int) -> Result[U64, Str]:
-    if amount < 0:
-        return Err("Negative Rotation")
-    width := 64
-    shift := amount % width
-    if shift == 0:
-        return value
-    return (value << shift) | (value >> (width - shift))

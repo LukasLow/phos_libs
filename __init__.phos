@@ -30,7 +30,6 @@ include .lib:math_rational
 include .lib:net_ip
 include .lib:net_iprange
 include .lib:os_env
-include .lib:prim_bit
 include .lib:prim_byte
 include .lib:prim_core
 include .lib:serialize_uuid

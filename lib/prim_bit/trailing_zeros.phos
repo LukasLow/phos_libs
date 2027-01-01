@@ -1,9 +1,0 @@
-def trailing_zeros(value U64) -> Int:
-    if value == 0:
-        return 64
-    remaining := value
-    count := 0
-    while (remaining & 1) == 0:
-        remaining = remaining >> 1
-        count += 1
-    return count
