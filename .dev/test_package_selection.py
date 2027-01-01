@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from package_selection import ROOT, changed_paths, select, selected_packages
+from package_selection import ROOT, changed_paths, select, selected_packages, shards
 from probe import probe_imports, stage
 
 
@@ -109,7 +109,30 @@ class Selection(unittest.TestCase):
         subprocess.run([sys.executable, "-B", ROOT / ".dev/package_selection.py"],
                        env=env, check=True, capture_output=True)
         self.assertIn("prim_bit", json.loads(plan.read_text()))
-        self.assertEqual(output.read_text(), "mode=all\n")
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        self.assertEqual(values["mode"], "all")
+        matrix = json.loads(values["matrix"])
+        self.assertEqual([row["id"] for row in matrix], [1, 2, 3])
+        self.assertCountEqual([name for row in matrix for name in row["modules"]],
+                              json.loads(plan.read_text()))
+
+    def test_shards_cover_only_the_selection_once(self):
+        for size in range(5):
+            names = list(self.packages)[:size]
+            groups = shards(self.root, self.packages, names)
+            self.assertEqual(len(groups), min(size, 3))
+            self.assertTrue(all(groups))
+            self.assertEqual(groups, shards(self.root, self.packages, names[::-1]))
+            self.assertCountEqual(sum(groups, []), names)
+        for invalid in [["missing"], ["mid_lib", "mid_lib"]]:
+            with self.assertRaises(ValueError):
+                shards(self.root, self.packages, invalid)
+
+    def test_costly_module_gets_its_own_runner(self):
+        (self.root / "lib/test_lib/.tests/probe.rs").write_text("#[test]\n" * 100)
+        groups = shards(self.root, self.packages, list(self.packages))
+        self.assertIn(["test_lib"], groups)
+
 
 
 if __name__ == "__main__":
