@@ -79,15 +79,15 @@ api module:
             Der Generator eignet sich für reproduzierbare Beispiele, nicht für Geheimnisse.
         """
 
-from .sort import sort
-from .sort_by import sort_by
-from .heap_sort import heap_sort
-from .quick_sort import quick_sort
-from .stable_sort import stable_sort
-from .is_sorted import is_sorted
-from .is_sorted_by import is_sorted_by
-from .stable_sort_by import stable_sort_by
-from .merge_sort import merge_sort
-from .sort_by_key import sort_by_key
-from .sort_unstable_by_key import sort_unstable_by_key
-from .shuffle import shuffle
+from .sort include sort
+from .sort_by include sort_by
+from .heap_sort include heap_sort
+from .quick_sort include quick_sort
+from .stable_sort include stable_sort
+from .is_sorted include is_sorted
+from .is_sorted_by include is_sorted_by
+from .stable_sort_by include stable_sort_by
+from .merge_sort include merge_sort
+from .sort_by_key include sort_by_key
+from .sort_unstable_by_key include sort_unstable_by_key
+from .shuffle include shuffle

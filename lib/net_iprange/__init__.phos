@@ -76,9 +76,9 @@ api module:
             ACL- oder Sicherheitsgrenze.
         """
 
-from .ip_range_types import Prefix, Range, AddressCount, IpRangeErr
-from .prefix import prefix, prefix_text, prefix_mask, prefix_hostmask, prefix_range, prefix_size, prefix_contains, prefix_contains_prefix, prefix_overlaps
-from .prefix_from_mask import prefix_from_mask
-from .parse_prefix import parse_prefix, parse_prefix_ascii
-from .address_range import address_range, parse_range, range_contains, range_overlaps
-from .range_intersection import range_intersection
+from .ip_range_types include Prefix, Range, AddressCount, IpRangeErr
+from .prefix include prefix, prefix_text, prefix_mask, prefix_hostmask, prefix_range, prefix_size, prefix_contains, prefix_contains_prefix, prefix_overlaps
+from .prefix_from_mask include prefix_from_mask
+from .parse_prefix include parse_prefix, parse_prefix_ascii
+from .address_range include address_range, parse_range, range_contains, range_overlaps
+from .range_intersection include range_intersection

@@ -1,5 +1,7 @@
 .DS_Store
 /.phos/
 .dist/
-/.dev/*/results/
-/.dev/*/target/
+/lib/*/.dev/results/
+/lib/*/.dev/target/
+/lib/*/.bench/results/
+/lib/*/.bench/target/

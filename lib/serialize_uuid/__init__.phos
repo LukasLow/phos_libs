@@ -130,9 +130,9 @@ api module:
             Monotoniezustand bleiben getrennte, nicht freigegebene Schritte.
         """
 
-from .uuid_err import UuidErr
-from .parse import parse
-from .format import format
-from .uuid_value import Uuid, UuidVariant, from_bytes, to_bytes, parse_value, format_value, nil, max, is_nil, is_max, compare, version, variant
-from .supplied_uuid import UuidBuildErr, v4_from_bytes, v7_from_bytes, v7_timestamp
-from .text_forms import UuidTextErr, parse_compact, parse_urn, parse_braced, format_compact, format_urn, format_braced
+from .uuid_err include UuidErr
+from .parse include parse
+from .format include format
+from .uuid_value include Uuid, UuidVariant, from_bytes, to_bytes, parse_value, format_value, nil, max, is_nil, is_max, compare, version, variant
+from .supplied_uuid include UuidBuildErr, v4_from_bytes, v7_from_bytes, v7_timestamp
+from .text_forms include UuidTextErr, parse_compact, parse_urn, parse_braced, format_compact, format_urn, format_braced

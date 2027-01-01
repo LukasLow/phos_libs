@@ -66,8 +66,8 @@ api module:
             oder fehlgeschlagene Pufferreservierung beim Kodieren.
         """
 
-from .variant import Variant, ASCII85_ALPHABET, BASE85_ALPHABET, Z85_ALPHABET
-from .codec_err import CodecErr
-from .encode import encode
-from .decode import decode
-from .validate import validate
+from .variant include Variant, ASCII85_ALPHABET, BASE85_ALPHABET, Z85_ALPHABET
+from .codec_err include CodecErr
+from .encode include encode
+from .decode include decode
+from .validate include validate

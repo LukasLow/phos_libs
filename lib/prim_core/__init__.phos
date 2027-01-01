@@ -15,21 +15,21 @@ api module:
             word := core:bits64(1.5)
             print(core:from_bits64(word))
 
-from .bits32 import bits32
-from .from_bits32 import from_bits32
-from .sqrt32 import sqrt32
-from .fma32 import fma32
-from .bits64 import bits64
-from .from_bits64 import from_bits64
-from .sqrt64 import sqrt64
-from .fma64 import fma64
-from .write_stdout import write_stdout
-from .write_stderr import write_stderr
-from .argument_count import argument_count
-from .argument_bytes import argument_bytes
-from .read_file import read_file
-from .reserved_bytes import reserved_bytes
-from .text_byte import text_byte
-from .text_slice import text_slice
-from .text_from_bytes import text_from_bytes
-from .utf8_width import utf8_width
+from .bits32 include bits32
+from .from_bits32 include from_bits32
+from .sqrt32 include sqrt32
+from .fma32 include fma32
+from .bits64 include bits64
+from .from_bits64 include from_bits64
+from .sqrt64 include sqrt64
+from .fma64 include fma64
+from .write_stdout include write_stdout
+from .write_stderr include write_stderr
+from .argument_count include argument_count
+from .argument_bytes include argument_bytes
+from .read_file include read_file
+from .reserved_bytes include reserved_bytes
+from .text_byte include text_byte
+from .text_slice include text_slice
+from .text_from_bytes include text_from_bytes
+from .utf8_width include utf8_width

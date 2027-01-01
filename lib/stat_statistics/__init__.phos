@@ -224,31 +224,31 @@ api module:
             Breitenprüfung für Fenster `Empty`.
         """
 
-from .summary import Summary
-from .stats_err import StatsErr
-from .summarize import summarize
-from .accumulator import Accumulator, OnlineSummary, accumulator
-from .push import push
-from .finish import finish
-from .merge import merge
-from .weighted import WeightedSummary, weighted
-from .variance import variance
-from .stddev import stddev
-from .compensated import mean
-from .quantile import quantile
-from .percentile import percentile
-from .median import median
-from .quartiles import Quartiles, quartiles
-from .modes import modes
-from .histogram import histogram
-from .moving_mean import moving_mean
-from .covariance import covariance
-from .correlation import correlation
-from .linear_regression import Regression, linear_regression
-from .normal import NormalDist
-from .pdf import pdf
-from .cdf import cdf
-from .inv_cdf import inv_cdf
-from .samples import samples
-from .geometric_mean import geometric_mean
-from .harmonic_mean import harmonic_mean
+from .summary include Summary
+from .stats_err include StatsErr
+from .summarize include summarize
+from .accumulator include Accumulator, OnlineSummary, accumulator
+from .push include push
+from .finish include finish
+from .merge include merge
+from .weighted include WeightedSummary, weighted
+from .variance include variance
+from .stddev include stddev
+from .compensated include mean
+from .quantile include quantile
+from .percentile include percentile
+from .median include median
+from .quartiles include Quartiles, quartiles
+from .modes include modes
+from .histogram include histogram
+from .moving_mean include moving_mean
+from .covariance include covariance
+from .correlation include correlation
+from .linear_regression include Regression, linear_regression
+from .normal include NormalDist
+from .pdf include pdf
+from .cdf include cdf
+from .inv_cdf include inv_cdf
+from .samples include samples
+from .geometric_mean include geometric_mean
+from .harmonic_mean include harmonic_mean

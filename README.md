@@ -2,7 +2,7 @@
 
 Eine experimentelle Phos-Bibliothek mit einer gemeinsamen Version.
 Die [__init__.phos](__init__.phos) im Stamm exportiert die Module aus [lib/](lib/)
-mit Einträgen wie `import .lib:net_ip`. Jedes Ordnermodul
+mit Einträgen wie `include .lib:net_ip`. Jedes Ordnermodul
 hat einen eigenen Einstieg in `__init__.phos`. Für den neuen Aufbau
 benötigst du einen Compiler mit [Phos #26](https://github.com/LukasLow/phos/pull/26).
 
@@ -26,6 +26,14 @@ def main():
 
 Speichere das Beispiel als `main.phos`. `phos run main.phos` gibt `3` aus.
 `phos api docs '"phos_libs":prim_bit:count_ones'` zeigt den Vertrag aus dem Modul.
+
+## HTTP lokal ausprobieren
+
+Starte im Repo-Stamm den [Server](lib/web_http/cmd/server.phos) mit
+`phos run . --bin lib:web_http:cmd:server`. Führe in einem zweiten Terminal
+im selben Ordner `phos run . --bin lib:web_http:cmd:client` aus. Der
+[Client](lib/web_http/cmd/client.phos) fragt `/hello` auf `127.0.0.1:8080`
+ab. Mit Strg+C beendest du den Server.
 
 ## Bestehende Projekte umstellen
 
@@ -100,6 +108,9 @@ Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
 
+[CONTRIBUTORS.md](CONTRIBUTORS.md) beschreibt die Modulstruktur, öffentliche
+Exporte und die lokalen Prüfungen.
+
 Öffne neue Pull Requests als **Draft** (`gh pr create --draft`). GitHub kann
 bereits einen Check anzeigen. Build und Tests starten mit **Ready for review**
 (`gh pr ready`). Bei Forks kann GitHub eine Freigabe durch den Maintainer
@@ -113,7 +124,7 @@ Die [Review-Ansicht](https://github.com/LukasLow/phos_libs/pulls?q=is%3Apr+is%3A
 zeigt offene PRs, die zur Prüfung freigegeben sind.
 
 Im jeweiligen Ordner prüfen `phos test . -p dev` und `phos test . -p prod`
-die eingebetteten Tests. Mit `python3 .dev/check.py` aus dem Repo-Stamm
+die eingebetteten Tests und die Phos-Dateien in `.tests/`. Mit `python3 .dev/check.py` aus dem Repo-Stamm
 prüfst du alle Module und die lokale Einbindung aus einem frischen Projekt.
 Dafür sind Python ab 3.11 und der Phos-Compiler im PATH erforderlich.
 Alternativ wählt `PHOS` eine bestimmte Compilerdatei.
@@ -128,7 +139,7 @@ Unicode 17.
 ### Regressionstests und Messungen
 
 Die zusätzlichen Regressionstests liegen je Modul unter
-`.dev/<modul>/tests/`. Der gemeinsame Runner benötigt auch `rustc` mit Edition 2024.
+`lib/<modul>/.tests/`. Der gemeinsame Runner benötigt auch `rustc` mit Edition 2024.
 Er erstellt temporäre Projekte und bindet die lokalen Module ein. Aus dem
 Repo-Stamm kannst du alle Fälle auflisten oder nach Modul und Testname filtern.
 
@@ -142,23 +153,23 @@ Mit `--include-ignored` laufen auch die aufwendigen Tests für Kompression,
 TOML und Unicode. Setze dafür `UNICODE_TEST_DIR` auf das entpackte Verzeichnis
 mit `NormalizationTest.txt` und `auxiliary/GraphemeBreakTest.txt` aus Unicode 17.
 
-Unter `.dev/<modul>/references/` liegen Vergleichsprogramme und Testdaten,
-unter `.dev/<modul>/verification/` die fachlichen Prüfungen und unter
-`.dev/<modul>/benchmarks/` die Messprogramme. Für native Rust-Messprogramme erzeugt
+Unter `lib/<modul>/.dev/references/` liegen Vergleichsprogramme und Testdaten,
+unter `lib/<modul>/.dev/verification/` die fachlichen Prüfungen und unter
+`lib/<modul>/.bench/` die Messprogramme. Für native Rust-Messprogramme erzeugt
 der folgende Aufruf in einem temporären Verzeichnis die benötigten
 Phos-Bibliotheken und führt die Messung aus. Mit `--check` wird nur gebaut.
 
 ```sh
-python3 -B .dev/probe.py -p prod .dev/data_list/references/list_bounds.rs
+python3 -B .dev/probe.py -p prod lib/data_list/.dev/references/list_bounds.rs
 ```
 
 Historische Messwerte tragen die Kennzeichnung `legacy`. Sie beschreiben
 einen früheren Compilerstand und erlauben keine Aussage zur Leistung von Phos.
-Die Skripte und Vorlagen unter `.dev/<modul>/legacy/` dokumentieren den damaligen
+Die Skripte und Vorlagen unter `lib/<modul>/.dev/legacy/` dokumentieren den damaligen
 Versuchsaufbau. In diesen Vorlagen steht `legacy` auch als Platzhalter für
 werkzeugspezifische Pfade, Befehle und Umgebungsvariablen. Sie erfordern
 den passenden alten Quellbaum und eine Anpassung an dessen Werkzeuge.
-Neue Messergebnisse gehören nach `.dev/<modul>/results/` des jeweiligen Moduls.
+Neue Messergebnisse gehören nach `lib/<modul>/.dev/results/` des jeweiligen Moduls.
 
 ### Versionen und Stdlib
 

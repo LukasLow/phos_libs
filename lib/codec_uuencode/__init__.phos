@@ -47,6 +47,6 @@ api module:
             nicht verarbeitet.
         """
 
-from .sextet import ALPHABET as alphabet
-from .encode_line import encode_line
-from .decode_line import decode_line
+from .sextet include ALPHABET as alphabet
+from .encode_line include encode_line
+from .decode_line include decode_line

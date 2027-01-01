@@ -12,6 +12,6 @@ api module:
         example:
             print(fs:read("daten.bin"))
 
-from .read_text import read_text
-from .write_text import write_text
-from .read import read
+from .read_text include read_text
+from .write_text include write_text
+from .read include read

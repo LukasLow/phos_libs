@@ -8,7 +8,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"}
+ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CONTRIBUTORS.md", "CHANGELOG.md"}
 
 
 def load_packages(root=ROOT):
@@ -43,14 +43,18 @@ def changed_paths(root, base):
     return [os.fsdecode(path) for path in diff.split(b"\0") if path]
 
 
-def module_imports(folder):
+def module_imports(folder, *, recursive=True):
     deps = set()
-    for file in folder.rglob("*.phos"):
+    for file in folder.glob("**/*.phos" if recursive else "*.phos"):
+        if any(part.startswith(".") for part in file.relative_to(folder).parts):
+            continue
         text = file.read_text(encoding="utf-8")
         deps.update(re.findall(r'"phos_libs"\s*:\s*(\w+)', text))
+        for names in re.findall(r'^\s*from\s+"phos_libs"\s+(?:import|include)\s+([^#\n]+)', text, re.M):
+            deps.update(item.split()[0] for item in names.split(",") if item.strip())
         # Two dots from a module file reach lib/, one more per subfolder.
         dots = "." * (2 + len(file.parent.relative_to(folder).parts))
-        deps.update(re.findall(r'\b(?:from|import)\s+' + re.escape(dots) + r'(\w+)', text))
+        deps.update(re.findall(r'(?<!\S)' + re.escape(dots) + r'(\w+)', text))
     return deps
 
 
@@ -63,11 +67,12 @@ def local_dependencies(root, packages):
         deps = module_imports(folder)
         if deps - packages.keys():
             raise ValueError(f"{name}: unknown module")
-        for source in (root / ".dev" / name).rglob("*"):
-            if source.suffix in {".rs", ".phos", ".md"} and source.is_file():
-                identifiers = re.findall(r"\b[A-Za-z_][A-Za-z_0-9]*\b",
-                                         source.read_text(encoding="utf-8"))
-                deps.update(set(identifiers) & packages.keys())
+        for area in (".tests", ".bench", ".dev"):
+            for source in (folder / area).rglob("*"):
+                if source.suffix in {".rs", ".phos", ".md"} and source.is_file():
+                    identifiers = re.findall(r"\b[A-Za-z_][A-Za-z_0-9]*\b",
+                                             source.read_text(encoding="utf-8"))
+                    deps.update(set(identifiers) & packages.keys())
         dependencies[name] = deps
     return dependencies
 
@@ -80,7 +85,7 @@ def select(root, packages, paths):
     changed = set()
     for path in paths:
         parts = PurePosixPath(path).parts
-        if len(parts) > 2 and parts[0] in {"lib", ".dev"} and parts[1] in packages:
+        if len(parts) > 2 and parts[0] == "lib" and parts[1] in packages:
             changed.add(parts[1])
         elif path not in ROOT_DOCS:
             return "all", sorted(packages)

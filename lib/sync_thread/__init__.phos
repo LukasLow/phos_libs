@@ -12,5 +12,5 @@ api module:
         example:
             print(thread:cancelled())
 
-from .sleep_ms import sleep_ms
-from .cancelled import cancelled
+from .sleep_ms include sleep_ms
+from .cancelled include cancelled

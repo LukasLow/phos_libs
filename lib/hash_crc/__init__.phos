@@ -43,5 +43,5 @@ api module:
             kein kryptografischer Hash.
         """
 
-from .crc32 import crc32
-from .crc32_update import crc32_update
+from .crc32 include crc32
+from .crc32_update include crc32_update

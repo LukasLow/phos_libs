@@ -11,6 +11,26 @@ from package_selection import ROOT, load_packages, module_imports
 PACKAGES = load_packages()
 
 
+def probe_imports(text, deps):
+    def modules(match):
+        return "\n".join(f"import probe:{item.strip()}" for item in match[1].split(",") if item.strip())
+
+    text = re.sub(r'^from\s+"phos_libs"\s+import\s+([^#\n]+)', modules, text, flags=re.M)
+    if not deps:
+        return text
+    names = "|".join(re.escape(dep) for dep in sorted(deps))
+    target = re.compile(rf'(?<!\S)(?:"phos_libs":|\.\.)({names})\b')
+    lines = []
+    block = False
+    for line in text.splitlines(keepends=True):
+        if line.strip() and not line.startswith((" ", "\t", "#")):
+            block = line.strip() in ("import:", "include:")
+        if block or line.startswith(("from ", "import ", "include ")):
+            line = target.sub(r'probe:\1', line)
+        lines.append(line)
+    return "".join(lines)
+
+
 def stage(work, names):
     # External packages normally compile into the application in Prod. Native
     # allocation probes need one rlib per package. Use only a temporary override.
@@ -23,7 +43,7 @@ def stage(work, names):
         if dest.exists():
             continue
         dest.mkdir(parents=True)
-        deps = module_imports(source)
+        deps = module_imports(source, recursive=False)
         pending.extend(deps)
         for file in source.iterdir():
             if not file.is_file() or file.suffix not in {".phos", ".rs", ".c", ".h"}:
@@ -36,8 +56,7 @@ def stage(work, names):
             # Include the private access helper in this throwaway build only.
             if file.name == "__init__.phos" and (source / "access.phos").exists():
                 text = "from .access import _at\n" + text
-            for dep in deps:
-                text = re.sub(rf'^(import|from) (?:"phos_libs":|\.\.){dep}\b', rf'\1 probe:{dep}', text, flags=re.M)
+            text = probe_imports(text, deps)
             (dest / file.name).write_text(text)
     return directory.parent
 

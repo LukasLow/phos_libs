@@ -382,21 +382,21 @@ api module:
             Menge beliebiger Teilmengen. Nur reproduzierbare Simulationen.
         """
 
-from .generator import Generator
-from .generator import seeded
-from .random_err import RandomErr
-from .generator import stream_version
+from .generator include Generator
+from .generator include seeded
+from .random_err include RandomErr
+from .generator include stream_version
 
-from .choice_index import choice_index
+from .choice_index include choice_index
 
-from .shuffle import shuffle
-from .sample_indices import SampleMode, sample_indices
-from .weighted_choice_index import weighted_choice_index
-from .standard_normal_pair import NormalPair, standard_normal_pair
-from .choice_value import choice_value
+from .shuffle include shuffle
+from .sample_indices include SampleMode, sample_indices
+from .weighted_choice_index include weighted_choice_index
+from .standard_normal_pair include NormalPair, standard_normal_pair
+from .choice_value include choice_value
 
-from .sample_values import sample_values
-from .weighted_sample_indices_with_replacement import weighted_sample_indices_with_replacement
-from .weighted_sample_indices_without_replacement import weighted_sample_indices_without_replacement
+from .sample_values include sample_values
+from .weighted_sample_indices_with_replacement include weighted_sample_indices_with_replacement
+from .weighted_sample_indices_without_replacement include weighted_sample_indices_without_replacement
 
-from .normal_pair import normal_pair
+from .normal_pair include normal_pair

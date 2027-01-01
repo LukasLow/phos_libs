@@ -1,4 +1,0 @@
-name = "os_reference"
-
-[deps]
-phos_libs = { path = "../../../.." }

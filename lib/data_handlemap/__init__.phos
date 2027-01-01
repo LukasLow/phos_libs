@@ -87,22 +87,22 @@ api module:
               sind Implementierungsdetails und dürfen nicht verändert werden.
         """
 
-from .table import HandleMap, Key
-from .dynamic16 import dynamic16
-from .dynamic32 import dynamic32
-from .dynamic64 import dynamic64
-from .fixed16 import fixed16
-from .fixed32 import fixed32
-from .fixed64 import fixed64
-from .insert import insert
-from .valid import valid
-from .get import get
-from .remove import remove
-from .size import size
-from .capacity import capacity
-from .remaining import remaining
-from .keys import keys
-from .visit import visit
+from .table include HandleMap, Key
+from .dynamic16 include dynamic16
+from .dynamic32 include dynamic32
+from .dynamic64 include dynamic64
+from .fixed16 include fixed16
+from .fixed32 include fixed32
+from .fixed64 include fixed64
+from .insert include insert
+from .valid include valid
+from .get include get
+from .remove include remove
+from .size include size
+from .capacity include capacity
+from .remaining include remaining
+from .keys include keys
+from .visit include visit
 
 test "Freier Platz erhält eine neue Generation":
     table HandleMap[Int, U16] := dynamic16()

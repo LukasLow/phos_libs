@@ -277,13 +277,13 @@ api module:
             Die tatsächlich benötigten Daten einer Blockvorlage hängen von ihren Zweigen ab.
         """
 
-from .template_err import TemplateErr
-from .render import render
-from .bounded_template_err import BoundedTemplateErr
-from .render_limited import render_limited
-from .scanner import TemplateToken, TemplateTokenKind
-from .compiled_template import CompiledTemplate, TemplateCompileErr, CompiledRenderErr, compile_template, render_compiled
-from .required_keys import required_keys
-from .write_compiled import write_compiled, TemplateWriteErr
-from .compile_blocks import BlockTemplate, BlockToken, BlockKind, BlockErr, compile_blocks
-from .render_blocks import render_blocks
+from .template_err include TemplateErr
+from .render include render
+from .bounded_template_err include BoundedTemplateErr
+from .render_limited include render_limited
+from .scanner include TemplateToken, TemplateTokenKind
+from .compiled_template include CompiledTemplate, TemplateCompileErr, CompiledRenderErr, compile_template, render_compiled
+from .required_keys include required_keys
+from .write_compiled include write_compiled, TemplateWriteErr
+from .compile_blocks include BlockTemplate, BlockToken, BlockKind, BlockErr, compile_blocks
+from .render_blocks include render_blocks

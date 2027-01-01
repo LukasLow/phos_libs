@@ -331,12 +331,12 @@ api module:
             sind Teil des Beispiels.
         """
 
-from .url_err import UrlErr
-from .path_segment import path_segment_encode
-from .path_segment import path_segment_decode
-from .uri_types import UriAuthority, UriReference, UriErr
-from .uri_parse import uri_parse
-from .uri_build import uri_build
-from .raw_query import QueryPair, query_split, query_join
-from .form_component import form_component_encode, form_component_decode
-from .form_query import FormPair, FormQueryErr, form_query_decode, form_query_encode
+from .url_err include UrlErr
+from .path_segment include path_segment_encode
+from .path_segment include path_segment_decode
+from .uri_types include UriAuthority, UriReference, UriErr
+from .uri_parse include uri_parse
+from .uri_build include uri_build
+from .raw_query include QueryPair, query_split, query_join
+from .form_component include form_component_encode, form_component_decode
+from .form_query include FormPair, FormQueryErr, form_query_decode, form_query_encode

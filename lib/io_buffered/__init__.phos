@@ -56,5 +56,5 @@ api module:
             Zeilen werden dann verworfen. Ein Bytebudget ersetzt keine Zeitgrenze.
         """
 
-from .state import LineBuffer, LineErr, line_buffer
-from .read_line import read_line
+from .state include LineBuffer, LineErr, line_buffer
+from .read_line include read_line

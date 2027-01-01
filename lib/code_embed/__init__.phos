@@ -95,9 +95,9 @@ api module:
             Kompression, Zeitstempel oder plattformspezifischen Ressourcen.
         """
 
-from .resource import Resource, EmbedErr, resource, string_resource
-from .filesystem import Filesystem, filesystem, open
-from .assets import assets, read_dir
-from .metadata import Metadata, metadata
-from .write_resources import write_resources
-from .read import read, read_range
+from .resource include Resource, EmbedErr, resource, string_resource
+from .filesystem include Filesystem, filesystem, open
+from .assets include assets, read_dir
+from .metadata include Metadata, metadata
+from .write_resources include write_resources
+from .read include read, read_range

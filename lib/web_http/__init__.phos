@@ -13,18 +13,18 @@ api module:
             HTTP-Antwort einschließlich der Statuszeile und der Header.
 
             Verwende diesen Prototyp nur für lokale Versuche auf Loopback,
-            etwa mit 127.0.0.1:8080. Das Beispiel `examples/http_roundtrip`
-            im Phos-Repository zeigt zwei Anfragen an denselben Server.
+            etwa mit 127.0.0.1:8080. Die Beispiele in `lib/web_http/cmd/`
+            zeigen einen Server und den passenden Client.
         """
         example:
             response := http:ok("Phos")
             print(response.status, response.body)
 
-from .types import Request
-from .types import Response
-from .response import ok
-from .response import json
-from .response import not_found
-from .server import serve
-from .server import serve_requests
-from .server import get_local
+from .types include Request
+from .types include Response
+from .response include ok
+from .response include json
+from .response include not_found
+from .server include serve
+from .server include serve_requests
+from .server include get_local

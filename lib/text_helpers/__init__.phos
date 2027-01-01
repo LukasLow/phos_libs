@@ -12,7 +12,7 @@ api module:
         example:
             print(helpers:len("ä"), helpers:trim("  Phos  "))
 
-from .trim import trim
-from .len import len
-from .contains import contains
-from .join import join
+from .trim include trim
+from .len include len
+from .contains include contains
+from .join include join

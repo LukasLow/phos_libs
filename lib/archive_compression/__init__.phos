@@ -339,18 +339,18 @@ api module:
             nur lesbar. Die logischen Limits ersetzen kein Prozessspeicherlimit.
         """
 
-from .compression_err import CompressionErr
-from .decode_stored import decode_stored
-from .deflate_err import DeflateErr
-from .decode_stored_fixed import decode_stored_fixed
-from .raw_deflate_err import RawDeflateErr
-from .decode_stored_fixed import decode_deflate
-from .decode_stored_fixed import DeflatePrefix, decode_deflate_prefix
-from .stored_writer_state import StoredWriter, StoredWriterErr, StoredWriterStep, stored_writer
-from .stored_writer_update import stored_writer_update
-from .stored_writer_finish import stored_writer_finish
-from .deflate_reader import DeflateReader, deflate_reader, reader_update
-from .deflate_output import EncodeErr, STORED as stored_level
-from .deflate_writer import DeflateWriter, deflate_writer, writer_update, writer_flush, writer_finish, encode_deflate
-from .deflate_matches import FIXED as fixed_level, AUTO as auto_level
-from .deflate_codes import DYNAMIC as dynamic_level
+from .compression_err include CompressionErr
+from .decode_stored include decode_stored
+from .deflate_err include DeflateErr
+from .decode_stored_fixed include decode_stored_fixed
+from .raw_deflate_err include RawDeflateErr
+from .decode_stored_fixed include decode_deflate
+from .decode_stored_fixed include DeflatePrefix, decode_deflate_prefix
+from .stored_writer_state include StoredWriter, StoredWriterErr, StoredWriterStep, stored_writer
+from .stored_writer_update include stored_writer_update
+from .stored_writer_finish include stored_writer_finish
+from .deflate_reader include DeflateReader, deflate_reader, reader_update
+from .deflate_output include EncodeErr, STORED as stored_level
+from .deflate_writer include DeflateWriter, deflate_writer, writer_update, writer_flush, writer_finish, encode_deflate
+from .deflate_matches include FIXED as fixed_level, AUTO as auto_level
+from .deflate_codes include DYNAMIC as dynamic_level

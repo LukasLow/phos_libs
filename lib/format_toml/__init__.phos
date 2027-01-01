@@ -65,5 +65,5 @@ api module:
             ist nicht Teil dieses Alpha-Schritts.
         """
 
-from .toml_types import TomlEntry, TomlErr
-from .parse_strings import parse_strings
+from .toml_types include TomlEntry, TomlErr
+from .parse_strings include parse_strings

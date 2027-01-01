@@ -12,5 +12,5 @@ api module:
             args := cli:args() || []
             print(args.len())
 
-from .args import args
-from .stderr import stderr
+from .args include args
+from .stderr include stderr

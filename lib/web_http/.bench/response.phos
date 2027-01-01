@@ -1,0 +1,10 @@
+from "phos_libs" import web_http as http
+
+def main():
+    count := 0
+    total := 0
+    while count < 10000:
+        response := http:json("{}")
+        total = total + response.status
+        count = count + 1
+    print(total)

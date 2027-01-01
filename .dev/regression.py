@@ -16,7 +16,7 @@ root = ROOT
 packages = load_packages()
 selected = selected_packages(packages)
 sources = [(name, source) for name, path in selected.items()
-           for source in sorted((root / ".dev" / name / "tests").glob("*.rs"))]
+           for source in sorted((root / path / ".tests").glob("*.rs"))]
 if not sources and selected != packages:
     print("No native regression files for the selected packages.")
     raise SystemExit(0)
