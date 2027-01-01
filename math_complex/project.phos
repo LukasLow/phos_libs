@@ -1,9 +1,0 @@
-import "math_numerics" as math
-from .number import Complex
-
-def project(value Complex) -> Complex:
-    if math:is_inf(value.real):
-        return Complex(math:fabs(value.real), math:copysign(0.0, value.imaginary))
-    if math:is_inf(value.imaginary):
-        return Complex(math:fabs(value.imaginary), math:copysign(0.0, value.imaginary))
-    return Complex(value.real, value.imaginary)

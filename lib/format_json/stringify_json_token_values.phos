@@ -1,0 +1,69 @@
+import "phos_libs":text_string as text
+from .json_tokens import JsonTokenValue
+from .json_write_limits import JsonWriteLimits
+from .json_write_err import JsonWriteErr
+from .stringify_json_token_value import write_lexical_token
+
+type JsonTokenSequenceErr one:
+    InvalidLimit
+    TokenCountLimit(limit Int)
+    OutputLimit(limit Int)
+    Token(index Int, cause JsonWriteErr)
+    AllocationFailed
+
+# Both writers prepare one borrowed value with the same remaining budget.
+# Keep the gap separate so a sequence can append it without shifting a token.
+type PreparedToken all:
+    body Str
+    scalar Bool
+    gap Bool
+
+def scalar_token(value JsonTokenValue) -> Bool:
+    match value:
+        JsonTokenValue.Null: return true
+        JsonTokenValue.Bool(_truth): return true
+        JsonTokenValue.Number(_number): return true
+        JsonTokenValue.String(_text): return true
+        _: return false
+
+def prepare_token(value JsonTokenValue, previous_scalar Bool, index Int, used Int, maximum Int, strings Int, numbers Int) -> Result[PreparedToken, JsonTokenSequenceErr]:
+    scalar := scalar_token(value)
+    gap := previous_scalar and scalar
+    remaining := maximum - used
+    if gap:
+        if remaining == 0:
+            return Err(JsonTokenSequenceErr.OutputLimit(maximum))
+        remaining -= 1
+    limits := JsonWriteLimits(remaining, 0, 1, 0, strings, numbers, 0)
+    encoded := write_lexical_token(value, limits)
+    match encoded!take:
+        Ok(body): return PreparedToken(body!take, scalar, gap)
+        Err(cause):
+            if cause == JsonWriteErr.OutputLimit(remaining):
+                return Err(JsonTokenSequenceErr.OutputLimit(maximum))
+            return Err(JsonTokenSequenceErr.Token(index, cause!take))
+
+# Fallible growth of an owned UTF-8 buffer, including the preflighted gap.
+def!rs append_prepared(output Str!mut, token PreparedToken) -> Result[None, JsonTokenSequenceErr]:
+    result := rs(output, token) -> Result[None, JsonTokenSequenceErr] {
+        output.try_reserve(usize::from(token.gap) + token.body.len()).map_err(|_| JsonTokenSequenceErr::AllocationFailed)?;
+        if token.gap { output.push(' '); }
+        output.push_str(&token.body);
+        Ok(())
+    }
+    return result?
+
+def stringify_json_token_values(values Slice[JsonTokenValue], max_output_bytes Int, max_tokens Int, max_string_bytes Int, max_number_bytes Int) -> Result[Str, JsonTokenSequenceErr]:
+    if max_output_bytes < 0 or max_tokens < 0 or max_string_bytes < 0 or max_number_bytes < 0:
+        return Err(JsonTokenSequenceErr.InvalidLimit)
+    if len(values) > max_tokens:
+        return Err(JsonTokenSequenceErr.TokenCountLimit(max_tokens))
+    output := ""
+    previous_scalar := false
+    index := 0
+    for value in values:
+        token := prepare_token(value, previous_scalar, index, text:byte_len(output), max_output_bytes, max_string_bytes, max_number_bytes)?
+        append_prepared(output!mut, token)?
+        previous_scalar = token.scalar
+        index += 1
+    return output!take

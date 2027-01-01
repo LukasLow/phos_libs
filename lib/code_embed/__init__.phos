@@ -1,0 +1,103 @@
+api module:
+    docs:
+        summary "Eingebettete Dateien über virtuelle Pfade lesen und serialisieren"
+        description """
+            Lege neben `main.phos` eine Datei `hilfe.txt` mit dem Inhalt `Hallo` an.
+
+            ```phos
+            import "phos_libs":code_embed as embed
+            from "phos_libs":code_embed import EmbedErr
+
+            def main() -> Result[None, EmbedErr]:
+                help := embed:resource("de/hilfe", @embed("hilfe.txt"), "text/plain")
+                files := embed:filesystem([help!take])?
+                print(embed:assets(files))
+                print(embed:read_range(files, "de/hilfe", 0, 3))
+                print(embed:read(files, "../hilfe"))
+                return None
+            ```
+
+            ```text
+            ["de/hilfe"]
+            Ok([72, 97, 108])
+            Err(InvalidName)
+            ```
+
+            ## Welche Dateien enthält das Programm?
+
+            `@embed` liest beim Übersetzen genau das angegebene relative Dateiliteral
+            unterhalb des Modulordners. Das bisherige Limit von zusammen 16 MiB je
+            Modul und die Prüfung auf Symlinks gelten weiter. Die Rückgabe ist eine
+            eigene `List[U8]`. `embed:resource(name, bytes!take, media)` übernimmt diese
+            Liste. `embed:string_resource(name, text, media)` erzeugt UTF-8-Bytes aus
+            Text. `media` ist eine frei gewählte Beschreibung wie `text/plain`.
+
+            `embed:filesystem(entries!take)` übernimmt eine Liste solcher Einträge,
+            sortiert und prüft sie und liefert ein schreibgeschütztes `Filesystem`.
+            Nur die übergebenen Einträge sind sichtbar. Das Programm durchsucht weder
+            das Arbeitsverzeichnis noch die ausführbare Datei. Die folgenden Beispiele
+            verwenden die Variable `files` aus dem Programm oben.
+
+            - `embed:assets(files)` liefert alle vollständigen Dateinamen.
+            - `embed:read_dir(files, ".")` liefert hier `Ok(["de"])`. Unter `"de"`
+              steht `"hilfe"`. Die Liste enthält jeden direkten Kindnamen genau einmal.
+              Beide Listen sind nach UTF-8-Bytes sortiert.
+            - `embed:metadata(files, "de/hilfe")` liefert den vollständigen Namen
+              (`name`), die Verzeichniskennung (`directory`), die Bytezahl (`size`)
+              und `media`. Verzeichnisse entstehen aus den Namenspräfixen. Ihre
+              Größe ist 0 und ihre Beschreibung leer. Die Wurzel `"."` existiert immer.
+            - `embed:read(files, "de/hilfe")` liefert eine eigene Byte-Liste.
+              `embed:read_range(files, "de/hilfe", begin, end)` kopiert nur die Bytes
+              ab `begin` bis ausschließlich `end`. Leere Bereiche bis zum Dateiende sind
+              gültig. Negative, umgekehrte oder zu große Grenzen ergeben `InvalidRange`.
+
+            Für einen Lesezugriff ohne weitere Datenkopie liefert `open` den Index im
+            selben unveränderlichen Verzeichnis. Den Ausschnitt kannst du innerhalb
+            der Ausleihe verwenden. Füge diese Zeilen vor `return None` ein.
+
+            ```phos
+                index := embed:open(files, "de/hilfe")?
+                entries := files.value!read
+                if index in 0..len(entries):
+                    raw Slice[U8] := entries[index].raw()
+                    print(raw)
+            ```
+
+            ## Namen und Fehler
+
+            Namen sind relative, durch einzelne `/` getrennte UTF-8-Komponenten.
+            Großschreibung und Unicode-Schreibweise bleiben erhalten. Leere Namen,
+            Wurzeln, `.` und `..` als Komponenten, abschließende Trenner, Backslashes,
+            Laufwerke, NUL und nach `path:lexical_safe_relative` unter Windows
+            mehrdeutige Komponenten wie `NUL.txt` ergeben `InvalidName`. Das gilt
+            auf allen Plattformen. Der Verzeichnisname `"."` ist nur bei Abfragen
+            zulässig. Diese Regeln betreffen virtuelle Schlüssel. Sie prüfen keine
+            Dateisystemrechte, Links oder URLs.
+
+            `Conflict` bezeichnet einen doppelten Namen oder eine Datei, die zugleich
+            Verzeichnis wäre. Ein Fehler verwirft den gesamten Aufbau. Bei Abfragen
+            unterscheidet `EmbedErr` zwischen `Missing`, `IsDirectory` und `NotDirectory`.
+            Bereiche werden erst nach dem Namen geprüft.
+
+            ## Eine Sammlung ausgeben
+
+            `embed:write_resources(files, limit)` liefert eine unabhängige Byte-Liste
+            in der Reihenfolge von `assets`. Das Limit zählt die gesamte Ausgabe in
+            Bytes. Bei zu kleinem oder negativem Limit und bei fehlgeschlagener
+            Reservierung liefert die Funktion `TooLarge`. Es gibt keine Teilausgabe.
+
+            Das Alpha-Format beginnt mit den vier ASCII-Bytes `HEM1` und der Anzahl
+            der Dateien. Pro Datei folgen Name (UTF-8), Beschreibung (UTF-8) und
+            Nutzdaten. Vor jedem Feld steht seine Bytezahl. Anzahl und Längen sind
+            jeweils acht Byte Little Endian im nichtnegativen `Int`-Bereich. Text und
+            binäre Daten dürfen Nullbytes enthalten. Verzeichnisse haben keine eigenen
+            Datensätze. Das Format ist ein Entwurf für Phos. Es enthält keine
+            Kompression, Zeitstempel oder plattformspezifischen Ressourcen.
+        """
+
+from .resource include Resource, EmbedErr, resource, string_resource
+from .filesystem include Filesystem, filesystem, open
+from .assets include assets, read_dir
+from .metadata include Metadata, metadata
+from .write_resources include write_resources
+from .read include read, read_range

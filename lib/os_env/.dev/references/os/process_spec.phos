@@ -1,0 +1,66 @@
+import "phos_libs":os_env as os
+from "phos_libs":prim_core import text_from_bytes, text_byte
+
+def main():
+    host := os:platform()
+    program := "/synthetic/missing helper"
+    cwd := "/synthetic/path space"
+    if host.family == "windows":
+        program = "C:/synthetic/missing helper.EXE"
+        cwd = "C:/synthetic/path space"
+    nul := text_from_bytes([65, 0, 66]) || ""
+    middle := text_byte(nul, 1) || -1
+    if middle != 0:
+        print("fixture NUL reconstruction error")
+        return
+    spec := os:ProcessSpec(program!copy, ["", "a b", "$HOME", "; literal", "ä😀"], [os:EnvEntry("A", ""), os:EnvEntry("Z", "ä😀=value")], cwd!copy, [0, 255], 0, 9223372036854775807)
+    print(os:validate_process(spec))
+    print(len(spec.arguments), len(spec.environment), len(spec.stdin_bytes), spec.stdout_limit, spec.stderr_limit)
+    spec.program = "worker"
+    print(os:validate_process(spec))
+    spec.program = ""
+    print(os:validate_process(spec))
+    spec.program = f"{program}{nul}"
+    print(os:validate_process(spec))
+    spec.program = program!copy
+    spec.cwd = "relative"
+    print(os:validate_process(spec))
+    spec.cwd = ""
+    print(os:validate_process(spec))
+    spec.cwd = f"{cwd}{nul}"
+    print(os:validate_process(spec))
+    spec.cwd = cwd!copy
+    spec.arguments = [nul!copy]
+    print(os:validate_process(spec))
+    spec.arguments = []
+    spec.environment = [os:EnvEntry("", "secret fixture")]
+    print(os:validate_process(spec))
+    spec.environment = [os:EnvEntry("A=B", "secret fixture")]
+    print(os:validate_process(spec))
+    spec.environment = [os:EnvEntry(nul!copy, "secret fixture")]
+    print(os:validate_process(spec))
+    spec.environment = [os:EnvEntry("A", nul!copy)]
+    print(os:validate_process(spec))
+    spec.environment = [os:EnvEntry("A", "1"), os:EnvEntry("A", "2")]
+    print(os:validate_process(spec))
+    spec.environment = []
+    spec.stdout_limit = -1
+    print(os:validate_process(spec))
+    spec.stdout_limit = 0
+    spec.stderr_limit = -1
+    print(os:validate_process(spec))
+    spec.stderr_limit = 0
+    print(os:validate_process(spec))
+    empty List[os:EnvEntry] := []
+    print(os:validate_child_environment(empty, "unix"))
+    print(os:validate_child_environment(empty, "windows"))
+    print(os:validate_child_environment(empty, "unknown"))
+    entries := [os:EnvEntry("Path", "a"), os:EnvEntry("PATH", "b")]
+    print(os:validate_child_environment(entries, "unix"))
+    print(os:validate_child_environment(entries, "windows"))
+    print(os:validate_child_environment([os:EnvEntry("ä", "unicode")], "unix"))
+    print(os:validate_child_environment([os:EnvEntry("ä", "unicode")], "windows"))
+    print(os:validate_child_environment([os:EnvEntry("PATH", ""), os:EnvEntry("PATHEXT", "a=b")], "windows"))
+    print(os:validate_child_environment([os:EnvEntry("=C:", "not inherited")], "windows"))
+    print(os:validate_child_environment([os:EnvEntry("A", nul!copy)], "windows"))
+    print(os:get_env("A"))

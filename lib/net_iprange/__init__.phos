@@ -1,0 +1,84 @@
+api module:
+    docs:
+        summary "Netzpräfixe und Adressbereiche"
+        description """
+            `import "phos_libs":net_iprange as iprange` arbeitet rein numerisch mit den bestehenden IPv4-/IPv6-
+            Typen aus `net`. Keine DNS-Abfrage, Schnittstellen-, Routing-, Zugriffs- oder
+            Erreichbarkeitsaussage. IPv6-Zonen sind Teil einer getrennten `net`-API und
+            keine Eigenschaft eines Präfixes. IPv4-gemappte IPv6-Adressen bleiben IPv6.
+
+            ```phos
+            import "phos_libs":net_iprange as iprange
+            import "phos_libs":net_ip as net
+
+            def main() -> Result[None, iprange:IpRangeErr]:
+                value := iprange:parse_prefix("192.0.2.123/24")?
+                bounds := iprange:prefix_range(value)?
+                print(iprange:prefix_text(value)?)
+                print(net:address_text(bounds.first), net:address_text(bounds.last))
+                point := iprange:parse_range("192.0.2.99", "192.0.2.99")?
+                print(iprange:prefix_contains(value,point.first)?)
+                common := iprange:range_intersection(bounds,point)?
+                if common != None:
+                    print(net:address_text(common.first),net:address_text(common.last))
+                print(iprange:prefix_size(iprange:parse_prefix("::/0")?)?)
+                return None
+            ```
+
+            Die Ausgabe lautet zeilenweise `192.0.2.0/24`, `192.0.2.0 192.0.2.255`,
+            `true`, `192.0.2.99 192.0.2.99` und `FullIpv6`.
+
+            - `prefix(address net:IpAddr,length Int)` prüft 0–32 für IPv4 bzw. 0–128
+              für IPv6 und löscht Hostbits. `Prefix(network,length)` enthält die
+              kanonische Netzadresse, nicht die ursprüngliche Hostadresse. Alle
+              Präfixoperationen prüfen direkt konstruierte öffentliche Records erneut;
+              nichtkanonische direkte Werte ergeben `NonCanonical`.
+            - `parse_prefix(text)` und `parse_prefix_ascii(data Slice[U8])` erwarten
+              eine numerische Adresse, genau einen `/` und eine unsigned dezimale
+              Länge (keine führenden Nullen außer `0`) oder eine numerische zusammen-
+              hängende Netzmaske derselben Familie. `prefix_from_mask(address, mask)`
+              prüft Netzmasken explizit: zusammenhängende führende Einsen gefolgt von
+              Nullen; `/0` ist die Nullmaske. Keine Interpretation nichtzusammenhängender
+              Masken oder Hostmasken als inverse Netzmaske. Kein Whitespace, DNS,
+              Port, Klammer- oder Zonenliteral. CIDR-Präfixformat kanonisiert Hostbits.
+            - `prefix_text` liefert kanonische CIDR-Notation; `prefix_mask` und
+              `prefix_hostmask` liefern numerische `net:IpAddr`-Werte derselben Familie.
+              `prefix_range` liefert `Range(first,last)` einschließlich der Grenzwerte
+              (bei IPv4 einschließlich Broadcast). `prefix_size` liefert
+              `AddressCount.Finite(U128)` oder `AddressCount.FullIpv6` für exakt
+              2^128 Adressen (kein Wrap auf 0). Dies zählt alle Adressen, nicht
+              ausschließlich verwendbare Hosts.
+            - `prefix_contains(prefix,address)`, `prefix_contains_prefix(prefix,other)`
+              und `prefix_overlaps(left,right)` prüfen rein numerische Mengenbeziehungen.
+              Bei gültigen unterschiedlichen Familien ist das Ergebnis `false`, auch
+              bei IPv4 und entsprechend gemapptem IPv6.
+            - `address_range(first,last)` und `parse_range(first Str,last Str)` nehmen
+              zwei geordnete inklusive Grenzen derselben Familie. `range_contains`
+              und `range_overlaps` validieren direkte Records und schließen beide
+              Endpunkte ein; verschiedene gültige Familien überlappen nicht.
+            - `range_intersection(left Range, right Range) -> Result[Range?, IpRangeErr]`
+              liefert den späteren Anfang und das frühere Ende als inklusive Schnittmenge.
+              Ein gemeinsamer Endpunkt zählt als Einzeladresse. Getrennte Bereiche und
+              verschiedene gültige Familien ergeben `Ok(None)`. Gemischte Familien
+              innerhalb eines Bereichs ergeben `FamilyMismatch`, vertauschte Grenzen
+              `ReversedRange`. Beide Eingaben werden vor der Prüfung auf Überlappung validiert.
+
+            `IpRangeErr`: `InvalidSyntax` (fehlender/doppelter Slash, leere Teile,
+            überlange Eingabe), `InvalidAddress`, `InvalidLength`, `InvalidMask`,
+            `FamilyMismatch`, `NonCanonical`, `ReversedRange`. Fehler vor Ergebnissen;
+            keine Saturation oder Rundung. Numerische Parsing-Regeln aus `net` gelten.
+            Alpha-Records sind nicht opak; die Funktionen prüfen aber die darstellbaren
+            Prefix-/Range-Invarianten bei jedem Gebrauch.
+
+            Host-Iteration, Aufteilung (Split), Subnetze/Supernetze, minimale Bereichsabdeckung,
+            Collapse, Exclude, Nachbarpräfixe, Präfix-Mapping, InterfaceAddress und
+            Routing-/DNS-/Socket-API bleiben offene bzw. getrennte Aufgaben. Keine
+            ACL- oder Sicherheitsgrenze.
+        """
+
+from .ip_range_types include Prefix, Range, AddressCount, IpRangeErr
+from .prefix include prefix, prefix_text, prefix_mask, prefix_hostmask, prefix_range, prefix_size, prefix_contains, prefix_contains_prefix, prefix_overlaps
+from .prefix_from_mask include prefix_from_mask
+from .parse_prefix include parse_prefix, parse_prefix_ascii
+from .address_range include address_range, parse_range, range_contains, range_overlaps
+from .range_intersection include range_intersection

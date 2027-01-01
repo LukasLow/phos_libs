@@ -1,0 +1,4 @@
+name = "algo_sort_probe"
+
+[deps]
+phos_libs = { path = "../../../.." }

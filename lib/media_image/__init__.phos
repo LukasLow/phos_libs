@@ -1,0 +1,19 @@
+api module:
+    docs:
+        summary "Begrenzte RGB8-Bilder und pixelgenaue PPM-Ausgabe"
+        description """
+            Experimentelles Paket für kleine Rastergrafiken. RgbImage besitzt
+            RGB8-Bytes in Zeilenreihenfolge (links oben zuerst, ohne Alpha).
+            Die Konstruktoren erlauben positive Abmessungen bis 4096 je Achse
+            und höchstens 1048576 Pixel insgesamt. Öffentliche Felder sind
+            interner Zustand; Zugriffe prüfen Abmessungen und Datengröße erneut.
+            set_pixel und pixel erwarten Koordinaten innerhalb des Bildes.
+            encode_ppm erzeugt ein eigenständiges binäres P6-Netpbm-Bild,
+            ohne Dateizugriff. Kein Decoder, keine Farbprofil- oder
+            Speicherverfügbarkeitsgarantie. Für experimentelle lokale Nutzung.
+        """
+        example:
+            print(new_image(2, 2, Rgb(0, 0, 0)))
+
+from .rgb include Rgb, RgbImage, new_image, from_rgb_bytes, set_pixel, pixel
+from .ppm include encode_ppm

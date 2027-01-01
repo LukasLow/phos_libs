@@ -1,0 +1,5 @@
+import "phos_libs":math_numerics as math
+from .number import Complex
+
+def magnitude(value Complex) -> Result[Float, Str]:
+    return math:hypot(value.real, value.imaginary)?

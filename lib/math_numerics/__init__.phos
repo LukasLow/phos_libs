@@ -1,0 +1,165 @@
+api module:
+    docs:
+        summary "Ganzzahlen und Gleitkommazahlen runden, begrenzen und umrechnen"
+        description """
+            ```phos
+            import "phos_libs":math_numerics as math
+            import "phos_libs":prim_bit as bit
+
+            def main():
+                angle := math:radians(30.0)
+                sine := math:sin(angle) || 0.0
+                print(math:round_even(2.5), math:round(2.5), sine)
+
+                word U64 := 225
+                field := bit:extract(word, 5, 3) || 0
+                print(field)
+            ```
+
+            Die Rundungen ergeben 2 und 3. Der Sinus ist ungefähr 0,5. Die drei Bits ab Position 5 ergeben 7.
+            Ein Fallback mit `||` ersetzt einen Fehler durch einen Wert. In einer Funktion mit passendem
+            `Result` kann man den Fehler mit `?` weiterreichen, etwa mit `root := math:sqrt(value)?`.
+
+            ## math
+
+            `Int` und `Float` haben hier jeweils 64 Bit. Funktionen mit prüfbaren Bereichsfehlern liefern
+            `Result[T, Str]`. Dazu gehören auch Sinus und Kosinus, die nur endliche Winkel annehmen.
+            Winkel sind im Bogenmaß angegeben. `atan2(vertical, horizontal)` lehnt den Ursprung ab.
+
+            | Bereich | Funktionen |
+            | --- | --- |
+            | Konstanten als Funktionen ohne Argumente | `pi`, `tau`, `euler`, `ln2`, `sqrt2` |
+            | Vergleiche und Vorzeichen | `min`, `max`, `clamp`, `sign`, `abs`, `fabs`, `copysign`, `signbit` |
+            | Ganze Zahlen | `gcd`, `lcm`, `isqrt`, `pow_int`, `factorial`, `comb`, `perm`, `fast_sum` |
+            | Rundung | `floor`, `ceil`, `trunc`, `fract`, `round`, `round_even`, `round_digits` |
+            | Winkel | `degrees`, `radians`, `sin`, `cos`, `tan`, `sincos`, `asin`, `acos`, `atan`, `atan2` |
+            | Hyperbelfunktionen | `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` |
+            | Wurzeln und Potenzen | `sqrt`, `cbrt`, `hypot`, `pow`, `exp`, `exp2`, `expm1` |
+            | Logarithmen | `log` (natürlich), `log2`, `log10`, `log1p`, `log_base(value, base)`, `logaddexp` |
+            | Gleitkomma | `is_finite`, `is_inf`, `is_nan`, `is_normal`, `is_close`, `ulp`, `nextafter`, `frexp`, `ldexp`, `modf`, `fma`, `fmod`, `remainder` |
+            | Listen und Interpolation | `prod`, `fsum`, `sumprod`, `dist`, `lerp` |
+            | Spezialfunktionen | `sigmoid`, `softplus`, `erf`, `erfc`, `erf_inv`, `erfc_inv`, `gamma`, `lgamma`, `j0`, `j1`, `jn`, `y0`, `y1`, `yn` |
+
+            - `round` rundet halbe Werte von null weg. `round_even` wählt bei Gleichstand die gerade Zahl.
+              `round_digits(value, places)` verwendet dieselbe Regel nach Skalierung um eine Zehnerpotenz.
+              Zulässig sind −15 bis 15 Stellen. Bei −2 wird auf Hunderter gerundet. Es gilt binäre Float-Präzision.
+            - `is_close(left, right, relative, absolute)` akzeptiert endliche, nichtnegative Toleranzen.
+              `fmod` verwendet den zur Null gekürzten Quotienten, `remainder` den zur nächsten geraden Zahl gerundeten Quotienten bei Gleichstand.
+            - `frexp` liefert `BinaryParts` mit `mantissa` und `exponent`, `modf` liefert `FractionParts` mit
+              `whole` und `fraction`, `sincos` liefert `SinCos` mit `sine` und `cosine`. Alle drei Ergebnisse sind in `Result` verpackt.
+            - `sumprod` und `dist` erwarten gleich lange `List[Float]`. `lerp(left, right, weight)` akzeptiert Gewichte von 0 bis 1.
+            - `abs` prüft den kleinsten `Int` auf Überlauf. Für `Float` gibt es `fabs`. `factorial` akzeptiert 0 bis 20.
+              Bei `jn(order, value)` und `yn(order, value)` liegt die Ordnung zwischen −10000 und 10000.
+
+            ### Funktionsnamen und Typen
+
+            Die Funktion `euler()` liefert die Eulersche Zahl.
+            `min` und `max` übernehmen zwei Werte desselben Typs mit `Ord`. Das schließt `Float` aus.
+            `sign` arbeitet auf `Int`. Die vorhandene Funktion `clamp(value, low, high) -> Int` setzt
+            geordnete Grenzen voraus und hat keinen Fehlerkanal. `fast_sum` und das separat importierbare
+            `units_si` bleiben erhalten.
+
+            Die Hilfsfunktionen für Reihen,
+            Winkelreduktion und Spezialfunktionen sind über die Importliste des Pakets sichtbar.
+            Nur `sqrt`, `fma`, `copysign`, `signbit`, `is_normal`, `nextafter` und `ulp` verwenden Rust-Primitive.
+        """
+
+from .clamp include clamp
+from .fast_sum include fast_sum
+from .abs include abs
+from .fma include fma
+from .is_finite include is_finite
+from .sqrt include sqrt
+from .inverse_circle include inverse_circle
+from .acos include acos
+from .log_scaled include log_scaled
+from .log include log
+from .log1p include log1p
+from .acosh include acosh
+from .asin include asin
+from .asinh include asinh
+from .atan include atan
+from .signbit include signbit
+from .atan2 include atan2
+from .atanh include atanh
+from .trunc include trunc
+from .circle_parts include CircleParts, circle_parts
+from .cos include cos
+from .sin include sin
+from .bessel include bessel
+from .cbrt include cbrt
+from .ceil include ceil
+from .comb include comb
+from .copysign include copysign
+from .exp_series include ExpParts, exp_series
+from .exponential include exponential
+from .hyperbolic include hyperbolic
+from .cosh include cosh
+from .degrees include degrees
+from .dist include dist
+from .gaussian include gaussian
+from .erf include erf
+from .erf_inv include erf_inv
+from .erfc include erfc
+from .erfc_inv include erfc_inv
+from .euler include euler
+from .exp include exp
+from .exp2 include exp2
+from .expm1 include expm1
+from .fabs include fabs
+from .factorial include factorial
+from .floor include floor
+from .fmod include fmod
+from .fract include fract
+from .frexp include BinaryParts, frexp
+from .fsum include fsum
+from .log_gamma include log_gamma
+from .positive_gamma include positive_gamma
+from .gamma include gamma
+from .gcd include gcd
+from .hypot include hypot
+from .is_close include is_close
+from .is_inf include is_inf
+from .is_nan include is_nan
+from .is_normal include is_normal
+from .isqrt include isqrt
+from .j0 include j0
+from .j1 include j1
+from .jn include jn
+from .lcm include lcm
+from .ldexp include ldexp
+from .lerp include lerp
+from .lgamma include lgamma
+from .ln2 include ln2
+from .log10 include log10
+from .log2 include log2
+from .log_base include log_base
+from .logaddexp include logaddexp
+from .max include max
+from .min include min
+from .modf include FractionParts, modf
+from .nextafter include nextafter
+from .perm include perm
+from .pi include pi
+from .pow include pow
+from .pow_int include pow_int
+from .prod include prod
+from .radians include radians
+from .remainder include remainder
+from .round include round
+from .round_even include round_even
+from .round_digits include round_digits
+from .sigmoid include sigmoid
+from .sign include sign
+from .sincos include SinCos, sincos
+from .sinh include sinh
+from .softplus include softplus
+from .sqrt2 include sqrt2
+from .sumprod include sumprod
+from .tan include tan
+from .tanh include tanh
+from .tau include tau
+from .ulp include ulp
+from .y0 include y0
+from .y1 include y1
+from .yn include yn

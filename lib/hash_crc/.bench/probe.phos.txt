@@ -1,0 +1,6 @@
+import "phos_libs":hash_crc as checksum
+
+def main():
+    data List[U8] := [49, 50, 51, 52, 53, 54, 55, 56, 57]
+    print(checksum:crc32(data))
+    print(checksum:crc32_update(checksum:crc32(data[0..4]), data[4..9]))

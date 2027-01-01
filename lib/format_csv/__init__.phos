@@ -1,0 +1,367 @@
+api module:
+    docs:
+        summary "Lesen und Schreiben von CSV-Datensätzen"
+        description """
+            ## Einen Datensatz lesen
+
+            `csv:parse_record(value Str) -> Result[List[Str], CsvErr]` liest einen
+            Datensatz mit Komma als Feldtrenner. Anführungszeichen am Feldanfang
+            schließen ein Feld ein; darin steht `""` für ein einzelnes Anführungszeichen.
+            Kommas, LF und CRLF innerhalb solcher Felder bleiben unverändert erhalten.
+
+            Ein abschließendes LF oder CRLF ist optional. Eine leere Eingabe ist
+            hier ein Datensatz mit einem leeren Feld; führende, mittlere und letzte
+            leere Felder bleiben erhalten. Leerzeichen werden nicht entfernt.
+            Es gibt keine automatische Normalisierung von Unicode oder Zeilenenden,
+            keine Überspringung leerer Zeilen und keine Prüfung einer festen Spaltenzahl.
+
+            ```phos
+            import "phos_libs":format_csv as csv
+
+            def main():
+                print(csv:parse_record("a,\"b,c\",\"d\"\"e\",\"f\r\ng\",h\r\n"))
+                print(csv:parse_record(""))
+                print(csv:parse_record("\"offen"))
+                print(csv:parse_record("a\r\nb"))
+            ```
+
+            Die Ausgabe ist:
+
+            ```text
+            Ok(["a", "b,c", "d\"e", "f\r\ng", "h"])
+            Ok([""])
+            Err(UnclosedQuote(0))
+            Err(TrailingData(3))
+            ```
+
+            `CsvErr` enthält die Varianten `UnexpectedQuote` (Zitat in einem
+            unmaskierten Feld), `UnclosedQuote` (Position des öffnenden Zitats),
+            `AfterQuote` (unerwartetes Zeichen nach dem schließenden Zitat),
+            `BareCarriageReturn` (ein CR ohne nachfolgendes LF außerhalb eines
+            Zitats) und `TrailingData` (weitere Daten hinter dem Datensatz).
+            Alle Positionen zählen Unicode-Skalare ab null, nicht UTF-8-Bytes,
+            Grapheme oder sichtbare Spalten. Es gibt keine Teilergebnisse bei Fehlern.
+
+            Die Berechnung ist linear in der Eingabelänge. Ein Bytecursor liest jeweils
+            einen Unicode-Skalar aus der geliehenen UTF-8-Eingabe und zählt ihn separat
+            für Fehlerpositionen. Die kurze Vorschau nach ASCII-Zitat oder CR liest ein
+            Byte, nicht einen neuen String. Die Feldtexte werden direkt als eigene
+            UTF-8-Strings aufgebaut und in die Ergebnisliste verschoben; es gibt keine
+            vollständige List[Int]-Kopie der Eingabe oder Felder mehr. Zusätzlich zum
+            gewünschten Ergebnis benötigt der Parser nur konstanten Cursor-/Parserzustand
+            und den gerade aufgebauten Ergebnisstring. Die weiteren APIs unterstützen mehrere
+            Datensätze, andere Dialekte und Datenströme.
+
+            Anders als Go encoding/csv normalisiert `parse_record` eingebettetes CRLF nicht zu
+            LF, überspringt keine leeren Zeilen und liest nicht mehrere Datensätze.
+            Ein einzelnes leeres Feld bleibt auch ohne umschließende Anführungszeichen
+            ein Datensatz. Ein unmaskiertes, alleinstehendes CR ist ungültig (Go nimmt
+            es innerhalb eines Felds als Daten und entfernt am Dateiende ein letztes CR).
+            Leerzeichen bleiben bei beiden im Standardverhalten Feldinhalt.
+
+            ## Begrenzter Mehrdatensatz-Reader
+
+            `csv_reader()` erzeugt einen Koordinaten-Cursor, der zu derselben
+            unveränderten, bei jedem Zugriff geliehenen `Str`-Quelle gehört.
+            `next_record(source, state!mut, dialect, limits, expected_columns)`
+            liefert `CsvReadOutcome.Record(List[Str])` oder `EndOfInput`.
+            `read_all(source, dialect, limits, expected_columns)` liest eine
+            eigene Liste von Records; bei Fehler kein Teilergebnis. Ein leerer
+            Mehrdatensatz-Text bedeutet null Records, eine leere physische Zeile
+            einen Record mit einem leeren Feld. Kein künstlicher leerer Record
+            nach abschließendem Zeilentrenner. Die bisherige strikte
+            `parse_record("")` liefert weiterhin `[""]`.
+
+            `CsvDialect(delimiter U32, quote U32)` akzeptiert zwei verschiedene
+            Unicode-Skalare, außer NUL, LF und CR. Standard `csv_dialect()` ist
+            Komma und doppeltes Anführungszeichen. Ein maskierter Quote wird
+            durch Verdopplung dargestellt. LF und CRLF trennen Records; innerhalb
+            eines zitierten Felds bleiben auch CR/LF und Unicode unverändert.
+            Bare CR außerhalb von Zitaten bleibt ein Syntaxfehler. Keine
+            Trim-, Normalisierungs-, Formel- oder Spreadsheet-Sonderbehandlung.
+
+            `CsvLimits(field_bytes, record_bytes, columns, total_bytes, records)`
+            enthält fünf nichtnegative Grenzen. Feldbytes sind dekodierte UTF-8-
+            Bytes je Feld; Recordbytes sind ursprüngliche Bytes inklusive
+            Trennzeichen, Quotes und optionalem LF/CRLF. Totalbytes begrenzt
+            die gesamte geliehene Quelle vor dem ersten Zugriff, Records und
+            Spalten die Anzahl. `expected_columns = -1` erlaubt variable Breite,
+            eine positive Zahl verlangt genau diese Breite. Andere Werte
+            sind ungültig. Leere Felder sind bei Feldlimit 0 möglich.
+
+            ```phos
+            import "phos_libs":format_csv as csv
+
+            def main():
+                source := "a,b\r\n\"c\r\nd\",é\n\n"
+                limits := csv:CsvLimits(8,20,2,100,10)
+                dialect := csv:csv_dialect()
+                state := csv:csv_reader()
+                print(csv:next_record(source, state!mut, dialect, limits, 2))
+                print(csv:next_record(source, state!mut, dialect, limits, 2))
+                print(csv:next_record(source, state!mut, dialect, limits, 2))
+                print(csv:csv_read_position(state, 0))
+                print(csv:read_all(source, dialect, limits, -1))
+                print(csv:read_all("", dialect, limits, -1))
+            ```
+
+            ```text
+            Ok(Record(["a", "b"]))
+            Ok(Record(["c\r\nd", "é"]))
+            Err(WrongColumnCount(2, 1, CsvPosition { byte_offset: 16, scalar_offset: 15, line: 5, column: 1, record: 2, field: 0 }))
+            CsvPosition { byte_offset: 15, scalar_offset: 14, line: 4, column: 1, record: 2, field: 0 }
+            Ok([["a", "b"], ["c\r\nd", "é"], [""]])
+            Ok([])
+            ```
+
+            `CsvReadErr` enthält `Syntax(CsvErr, CsvPosition)`, konkrete
+            `LimitExceeded(CsvLimitKind, CsvPosition, limit)`,
+            `WrongColumnCount(expected, actual, CsvPosition)` sowie
+            `InvalidDialect`, `InvalidLimits`, `InvalidPosition`,
+            `PositionOverflow`. Byte-/Skalaroffset, Record-/Feldindex zählen
+            ab null; Zeile/Skalarspalte ab eins. LF beginnt die nächste Zeile
+            (auch eingebettet), CR und Tab sind einzelne Skalare. UnclosedQuote
+            bezeichnet das öffnende Zitat; falsche Spaltenzahl die Endposition
+            des Records. Der Cursor bleibt bei Fehlern unverändert, auch nach
+            einem teilweise gelesenen Record. Grenzen beziehen sich auf das
+            logische Ergebnis, nicht Prozessspeicher oder Laufzeit; der Parser
+            prüft die Recordbreite vor der jeweiligen Ausgabeallokation, kann
+            einen weiteren Skalar als Vorschau ansehen.
+
+            Verwende den Konstruktor und dieselbe unveränderte Quelle: der Cursor
+            speichert keine Quellidentität oder geliehenen Typfelder. Öffentliche
+            manuell veränderte positive Koordinaten werden nicht rückwirkend
+            mit der Quelle abgeglichen. Der Reader liest geliehene UTF-8-Skalare,
+            baut eigene Feldstrings auf und verschiebt sie in die eigene Zeile.
+            Kein vollständiger Eingabe- oder Feld-List[Int]-Zwischenspeicher.
+            Kein Versprechen wiederverwendeter Allokationen oder geliehener
+            Feld-Views. Header-Zuordnung, Writer, expliziter Spreadsheet-Schutz
+            und wiederverwendbare Zeilen sind unten beschrieben.
+
+            ## Header-Namenszuordnung
+
+            ```phos
+            import "phos_libs":format_csv as csv
+
+            def main():
+                source := "Name,name\nA,B\n"
+                state := csv:csv_reader()
+                dialect := csv:csv_dialect()
+                limits := csv:CsvLimits(20,40,4,100,10)
+                result := csv:read_header(source, state!mut, dialect, limits)
+                match result!take:
+                    Ok(header):
+                        print(csv:header_index(header, "Name"))
+                        print(csv:header_index(header, "missing"))
+                        print(csv:next_header_record(source, state!mut, dialect, limits, header))
+                    Err(error): print(error)
+            ```
+
+            `read_header` liest den nächsten Record und prüft nichtleere, eindeutige
+            Namen. Vergleiche sind exakt, case-sensitive, keine Unicode-Normalisierung
+            oder Trim. Doppelte Namen melden ersten und doppelten Index ab null;
+            fehlender Record oder leere Namen sind eigene Fehler. Auch bei Header-
+            Validierungsfehler bleibt der Reader-Cursor unverändert. `header_from_record`
+            übernimmt eine bereits gelesene eigene Liste; `header_index` liefert
+            `Int?` (None bei fehlendem Namen), `next_header_record` verlangt automatisch
+            die Headerbreite. Header zählen zu Record-/Bytegrenzen. Die eindeutigen
+            Namen werden einmal paarweise geprüft (O(n²) in der Spaltenzahl), der
+            Lookup ist linear; die Records behalten ihre bisherige API. Den Header
+            nur aus dem Konstruktor verwenden; manuell veränderte Namen nicht unterstützt.
+
+            ## Begrenzter Writer
+
+            ```phos
+            import "phos_libs":format_csv as csv
+
+            def main():
+                options := csv:CsvWriteOptions(csv:csv_dialect(), csv:CsvLimits(20,100,4,200,10), csv:CsvQuoteMode.Minimal, csv:CsvLineEnding.CrLf, csv:CsvSpreadsheetMode.Preserve, -1)
+                print(csv:write_record(["a,b","x\"y",""], options))
+                print(csv:write_all([[""],["A","B"]], options))
+                print(csv:write_all([], options))
+            ```
+
+            `write_record(fields Slice[Str], options)` und
+            `write_all(rows Slice[List[Str]], options)` geben einen eigenen UTF-8-
+            String zurück, immer mit dem ausgewählten LF oder CRLF pro Record,
+            kein Terminator für null Records. Minimal zitiert Feldwerte mit
+            Delimiter, Quote, CR oder LF sowie das einzelne leere Feld; All
+            zitiert jedes Feld. Quote-Skalare im Feld werden verdoppelt, auch
+            Unicode-Dialekte. Inhalt inklusive eingebetteten CRLF bleibt exakt.
+            Null Records ergeben "", [""] ergibt einen gequoteten leeren Record,
+            ein unzulässiger Record ohne Felder ([] als einzelne Zeile) ergibt
+            EmptyRecord. Eine physische Leerzeile wird beim Lesen weiterhin zu [""];
+            der Writer verwendet hierfür die eindeutige kanonische Quoteform.
+            Keine Kommentar-/Leerzeilenüberspringung.
+
+            Alle fünf `CsvLimits` gelten analog zum Reader: Feldbytes der
+            dekodierten Eingabetexte, Recordbytes einschließlich Zitat, Trennzeichen
+            und Terminator, Gesamtbytes der Ausgabe, Spalten- und Recordzahl.
+            `expected_columns = -1` erlaubt variable Breite, positive Zahl erzwingt
+            Rechteck. Fehler enthalten den logischen Record-/Feldindex (ab null)
+            und den betroffenen Grenzwert, keine erfundenen Wire-Offsets für noch
+            nicht geschriebene Zeilen. Der Writer prüft exakt alle Größen und
+            Felder vor einer falliblen String-Reservierung; kein Fehler veröffentlicht
+            eine Teilzeile oder Teiltabelle. Kein Prozessspeicher-/Zeitlimit.
+
+            `CsvSpreadsheetMode.Preserve` ändert Feldinhalte nicht. Explizites
+            `RejectFormulaLike` lehnt Felder ab, deren erstes Zeichen nach optionalen
+            ASCII-Leerzeichen =, +, -, @, Tab, CR oder LF ist, mit SpreadsheetField.
+            Dies ist bewusst eine enge Vorsichtsregel, **keine universelle Formel-
+            oder Tabellenkalkulations-Sicherheitsgarantie** (z. B. andere Unicode-
+            Zeichen und Importkonfigurationen). Auch negative Zahlen können
+            abgelehnt werden; kein stilles Präfix, kein Datenverlust durch Umformung.
+
+
+            ## Kommentare und typisierte Spalten
+
+            `CsvReadOptions(dialect, limits, expected_columns, comment)` aktiviert mit
+            `comment = 35` das Zeichen #. Null schaltet Kommentare aus. Sonst gilt ein
+            Unicode-Skalar wie beim Delimiter, verschieden von Quote und Delimiter.
+            Nur das erste Zeichen eines neuen Datensatzes zählt. Leerzeichen davor,
+            ein # nach dem Trennzeichen und Zeilen in Zitaten bleiben Daten. Die
+            Kommentarzeile darf beliebige Quotes enthalten und endet mit LF, CRLF
+            oder EOF. UTF-8, Recordbytes pro Kommentar und Gesamtbytes werden geprüft.
+            Kommentare verbrauchen keine Datensätze oder Spalten. Beim Schreiben
+            werden keine Kommentare erzeugt. Wenn das erste Feld mit dem Lesemarker
+            beginnen kann, verwende `All` oder deaktiviere Kommentare beim Lesen.
+
+            ```phos
+            import "phos_libs":format_csv as csv
+
+            def main():
+                options := csv:CsvReadOptions(csv:CsvDialect(59,34), csv:CsvLimits(32,80,2,200,4), -1, 35)
+                schema := [csv:CsvColumn.Text, csv:CsvColumn.Integer]
+                print(csv:read_delimited("# Quelle\nName;Wert\nÄpfel;12", options, true, schema))
+                print(csv:read_delimited("Birnen;?", options, false, schema))
+            ```
+
+            Der erste Aufruf liefert die Namen und eine Zeile mit `Text("Äpfel")` und
+            `Integer(12)`. Der zweite meldet `Conversion` beim Fragezeichen (Byte 7,
+            Feld 1). Die Position zeigt auf den Feldanfang einschließlich einer
+            öffnenden Quote. `read_delimited` gibt bei Fehlern keine Teiltabelle zurück.
+
+            Bei `true` ist der erste Datensatz nach Kommentaren ein Pflichtheader.
+            Für ihn gelten die Regeln von `header_from_record`. Er zählt zum
+            Recordlimit und bestimmt die Breite. Bei `false` bleibt `table.header.names`
+            leer. Ein leeres Schema liefert Textfelder. Sonst legt das Schema die
+            Spaltenzahl fest und muss zu einer expliziten Breite passen. Ohne
+            Header und Schema erlaubt -1 verschiedene Breiten. Für einzelne Zeilen
+            steht `convert_row(buffer.row, schema)` zur Verfügung. Die Ergebniswerte
+            gehören dem Aufrufer. Leere numerische oder boolesche Felder sind Fehler.
+
+            - `Text` übernimmt den unveränderten Feldinhalt.
+            - `Integer` liest dezimale Int64 mit optionalem Vorzeichen.
+            - `Number` liest endliche Float64 einschließlich Exponenten mit Dezimalpunkt.
+              Es gelten die Rundungsregeln der Rust-Standardbibliothek.
+            - `Boolean` akzeptiert genau `true` oder `false`.
+
+            ## Wiederverwendung und kurze Übertragungen
+
+            Für Texte schreibt `next_into(source, cursor!mut, options, buffer!mut)`
+            in einen mit `csv_buffer()` erzeugten Doppelpuffer. `Ok(true)` ersetzt
+            `buffer.row.fields` und die zugehörigen Feldanfänge `buffer.row.starts`.
+            Bei `Ok(false)` ist das Ende erreicht, auch nach abschließenden Kommentaren.
+            EOF und Fehler lassen die letzte Zeile unverändert. Bei einem Fehler
+            bleibt auch der Textcursor unverändert. Kopiere benötigte Werte vor dem
+            nächsten Erfolg. Die internen Felder wie `pending` können Teildaten enthalten.
+            Bei wechselnden Breiten können Felder entfallen oder neu angelegt werden.
+            `write_into(text!mut, fields, options)` ersetzt nach erfolgreicher Vorprüfung
+            den Inhalt und liefert die Bytezahl. Bei Fehler bleibt der alte Text erhalten.
+
+            Der folgende Speicherpuffer begrenzt jeden Aufruf auf ein Byte. Dadurch
+            fällt die Grenze sowohl in das é als auch zwischen CR und LF.
+
+            ```phos
+            import "phos_libs":format_csv as csv
+            from "phos_libs":io_stream import IoErr, ReadOutcome
+
+            type Pipe all:
+                data List[U8]
+                offset Int
+                chunk Int
+
+            def Pipe.read(self!mut, buf Slice[U8]!mut) -> Result[ReadOutcome, IoErr]:
+                if self.offset == len(self.data):
+                    return ReadOutcome.Eof
+                data Slice[U8] := self.data[0..len(self.data)]
+                count := 0
+                while self.offset < len(data) and count < len(buf) and count < self.chunk:
+                    index := self.offset
+                    if index in 0..len(data):
+                        if count in 0..len(buf):
+                            buf[count] = data[index]
+                    self.offset += 1
+                    count += 1
+                return ReadOutcome.Data(count)
+
+            def Pipe.write(self!mut, buf Slice[U8]) -> Result[Int, IoErr]:
+                count := 0
+                while count < len(buf) and count < self.chunk:
+                    if count in 0..len(buf):
+                        self.data.append(buf[count])
+                    count += 1
+                return count
+
+            def main():
+                pipe := Pipe([], 0, 1)
+                dialect := csv:csv_dialect()
+                limits := csv:CsvLimits(8,16,2,64,3)
+                write := csv:CsvWriteOptions(dialect!copy, limits!copy, csv:CsvQuoteMode.Minimal, csv:CsvLineEnding.CrLf, csv:CsvSpreadsheetMode.Preserve, 2)
+                output := csv:csv_output()
+                print(csv:write_stream(pipe!mut, output!mut, ["é","a,b"], write))
+                print(csv:write_stream(pipe!mut, output!mut, ["kurz"], write))
+                read := csv:CsvReadOptions(dialect!copy, limits!copy, 2, 0)
+                input := csv:csv_input()
+                buffer := csv:csv_buffer()
+                print(csv:read_stream(pipe!mut, input!mut, read, buffer!mut))
+                print(buffer.row.fields)
+                print(csv:read_stream(pipe!mut, input!mut, read, buffer!mut))
+            ```
+
+            ```text
+            Ok(10)
+            Err(CsvWriteErr(WrongColumnCount(2, 1, 1)))
+            Ok(true)
+            ["é", "a,b"]
+            Ok(false)
+            ```
+
+            Pro Quelle bzw. Ziel die Konstruktoren einmal aufrufen und denselben
+            Zustand mit denselben Optionen weiterreichen. Zustandsfelder dienen der
+            Beobachtung, Änderungen durch den Aufrufer sind nicht unterstützt.
+            Die Quelle folgt `phos api docs '"phos_libs":io_stream'`. `read_stream` liest bis zu 4096 Bytes
+            voraus und behält den Rest für die nächste Zeile. Am Gesamtlimit prüft
+            ein zusätzliches Byte auf EOF. Das Limit greift beim Lesen am ersten
+            nicht mehr passenden Skalar. Die frühere Gesamtprüfung für `Str` bleibt
+            erhalten. `InvalidUtf8` und `IncompleteUtf8` zeigen auf den Beginn der
+            fehlerhaften Sequenz. Nach einem Lesefehler, Syntaxfehler oder einer
+            Grenzüberschreitung bleibt die letzte Zeile erhalten. Die Quelle kann
+            bereits weiter sein. Weitere Aufrufe melden `Stopped`.
+
+            `write_stream` prüft und puffert eine vollständige Zeile. Der Empfänger
+            leiht den Byteausschnitt nur für den Aufruf und bestätigt 1 bis
+            `len(buf)` Bytes. Ein Fehler bestätigt keine weiteren Bytes. Nach
+            Teilerfolg zunächst die Bytezahl zurückgeben und den Fehler beim
+            nächsten Aufruf melden. Ein kurzer Write darf UTF-8 teilen. Erfolg
+            liefert die Bytezahl dieser Zeile, `output.written` zählt alle bestätigten
+            Bytes. Bei ungültiger Zeile bleibt das Ziel unberührt und ein erneuter
+            Versuch ist möglich. `Io`, `NoProgress` und `InvalidCount` beenden den
+            Stream und melden Zeilenindex und bestätigte Gesamtbytes. Ein sichtbarer
+            Präfix kann nicht zurückgenommen werden. Flush und Schließen bleiben
+            Aufgabe des Zielbesitzers. Es gibt keine implizite Dateiverwaltung.
+        """
+
+from .csv_err include CsvErr
+from .parse_record include parse_record
+from .reader_types include CsvDialect, csv_dialect, CsvLimits, CsvReader, csv_reader, CsvPosition, CsvLimitKind, CsvReadErr, CsvReadOutcome
+from .reader_input include csv_read_position
+from .row include CsvRow, CsvBuffer, csv_buffer
+from .reader include next_record, read_all, next_into
+from .header include CsvHeader, CsvHeaderErr, header_from_record, read_header, header_index, next_header_record
+from .writer_types include CsvQuoteMode, CsvLineEnding, CsvSpreadsheetMode, CsvWriteOptions, CsvWriteErr
+from .writer include write_record, write_all, write_into
+from .scan include CsvReadOptions
+from .input include CsvInput, CsvInputErr, csv_input, read_stream
+from .output include CsvOutput, CsvOutputErr, csv_output, write_stream
+from .table include CsvColumn, CsvValue, CsvTable, CsvTableErr, convert_row, read_delimited

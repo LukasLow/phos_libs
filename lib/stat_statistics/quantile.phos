@@ -1,0 +1,36 @@
+from "phos_libs":math_numerics import is_finite, lerp
+from .stats_err import StatsErr
+
+def!rs ordered(data Slice[F64]) -> Result[List[F64], StatsErr]:
+    if len(data) == 0:
+        return Err(StatsErr.Empty)
+    for value in data:
+        if not is_finite(value):
+            return Err(StatsErr.NonFiniteInput)
+    # List.sort requires Ord. F64 has only PartialOrd. Sort one owned copy.
+    result := rs(data) -> List[F64] { data.to_vec() }
+    rs(result) { result.sort_unstable_by(f64::total_cmp); }
+    return result
+
+# Hyndman-Fan type 7, zero-based position p * (n - 1).
+def!rs interpolate(values Slice[F64], probability F64) -> Result[F64, StatsErr]:
+    last := len(values) - 1
+    span := rs(last) -> F64 { last as f64 }
+    position := probability * span
+    lower := rs(position) -> Int { position as i64 }
+    upper := lower + 1
+    base := rs(lower) -> F64 { lower as f64 }
+    if lower in 0..len(values):
+        if position == base:
+            return values[lower]
+        if upper in 0..len(values):
+            match lerp(values[lower], values[upper], position - base):
+                Ok(value): return value
+                Err(_error): return Err(StatsErr.NumericOverflow)
+    return Err(StatsErr.InvalidProbability)
+
+def quantile(data Slice[F64], probability F64) -> Result[F64, StatsErr]:
+    if not is_finite(probability) or probability < 0.0 or probability > 1.0:
+        return Err(StatsErr.InvalidProbability)
+    values := ordered(data)?
+    return interpolate(values, probability)?

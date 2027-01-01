@@ -1,0 +1,4 @@
+import "phos_libs":data_list as list
+
+def stable_sort[Item Ord](items List[Item]!mut):
+    list:sort(items!mut)

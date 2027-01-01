@@ -1,0 +1,21 @@
+from "phos_libs":math_numerics import exp, fabs, is_finite, log
+from .normal import NormalDist, standardize
+from .stats_err import StatsErr
+
+def pdf(dist NormalDist, value F64) -> Result[F64, StatsErr]:
+    score := standardize(dist, value)?
+    # Even divided by the smallest subnormal, this tail rounds to zero.
+    if fabs(score) > 55.0:
+        return 0.0
+    exponent := -0.5 * score * score
+    density := 0.0
+    if exponent < -700.0:
+        match log(dist.stddev):
+            Ok(scale): density = exp(exponent - scale - 0.9189385332046727) || -1.0
+            Err(_error): return Err(StatsErr.NumericOverflow)
+    else:
+        area := exp(exponent) || -1.0
+        density = (0.3989422804014327 * area) / dist.stddev
+    if density < 0.0 or not is_finite(density):
+        return Err(StatsErr.NumericOverflow)
+    return density

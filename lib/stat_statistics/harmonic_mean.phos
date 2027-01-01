@@ -1,0 +1,29 @@
+from "phos_libs":math_numerics import is_finite
+from .compensated import Total, add
+from .stats_err import StatsErr
+
+def!rs harmonic_mean(data Slice[F64]) -> Result[F64, StatsErr]:
+    count := len(data)
+    if count == 0:
+        return Err(StatsErr.Empty)
+    minimum := 0.0
+    for index in 0..len(data):
+        if index in 0..len(data):
+            value := data[index]
+            if not is_finite(value):
+                return Err(StatsErr.NonFiniteInput)
+            if value < 0.0:
+                return Err(StatsErr.InvalidDomain)
+            if index == 0 or value < minimum:
+                minimum = value
+    if minimum == 0.0:
+        return 0.0
+    # Ratios stay in [0,1] even for a subnormal minimum.
+    total := Total(0.0, 0.0)
+    for value in data:
+        add(total!mut, minimum / value)
+    size := rs(count) -> F64 { count as f64 }
+    result := minimum / ((total.high + total.low) / size)
+    if not is_finite(result):
+        return Err(StatsErr.NumericOverflow)
+    return result

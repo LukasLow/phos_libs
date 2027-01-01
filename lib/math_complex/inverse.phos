@@ -1,0 +1,7 @@
+import "phos_libs":math_numerics as math
+from .number import Complex
+from .div import div
+
+def inverse(value Complex) -> Result[Complex, Str]:
+    result := div(Complex(1.0, 0.0), value)?
+    return Complex(math:copysign(result.real, value.real), math:copysign(result.imaginary, -value.imaginary))
