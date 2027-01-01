@@ -9,7 +9,7 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = tomllib.loads((ROOT / "phos.workspace.toml").read_text())
+PACKAGES = tomllib.loads((ROOT / "phos.repo.toml").read_text())
 
 
 def stage(work, names):

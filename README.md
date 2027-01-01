@@ -2,7 +2,7 @@
 
 Experimentelle Pakete für Phos. Jedes Paket liegt direkt im Projektstamm,
 mit dem Namen `gruppe_modul`, zum Beispiel `web_http/`. Der Einstieg ist
-`__init__.phos`. Das Manifest `phos.workspace.toml` ordnet die Paketnamen den
+`__init__.phos`. Das Manifest `phos.repo.toml` ordnet die Paketnamen den
 Verzeichnissen zu.
 
 Für Abhängigkeiten im selben Workspace steht in der jeweiligen `phos.toml`

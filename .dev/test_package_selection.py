@@ -44,7 +44,7 @@ class Selection(unittest.TestCase):
                          ("all", sorted(self.packages)))
 
     def test_shared_missing_and_unknown_inputs_use_all_packages(self):
-        for paths in (None, [], ["phos.workspace.toml"], [".dev/check.py"], ["removed_lib/old.phos"]):
+        for paths in (None, [], ["phos.repo.toml"], [".dev/check.py"], ["removed_lib/old.phos"]):
             with self.subTest(paths=paths):
                 self.assertEqual(select(self.root, self.packages, paths), ("all", sorted(self.packages)))
         (self.root / "mid_lib/phos.toml").unlink()

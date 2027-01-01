@@ -13,7 +13,7 @@ ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"}
 
 
 def load_packages(root=ROOT):
-    return tomllib.loads((root / "phos.workspace.toml").read_text(encoding="utf-8"))
+    return tomllib.loads((root / "phos.repo.toml").read_text(encoding="utf-8"))
 
 
 def selected_packages(packages):
