@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs write_at(file File, data Slice[U8], offset Int) -> Result[Int, FileErr]:
+    result := rs(file, data, offset) -> Result[Int, FileErr] { file.write_at_offset(data, offset) }
+    return result?

@@ -1,0 +1,2 @@
+def!rs transfer_buffer() -> List[U8]:
+    return rs() -> List[U8] { vec![0; 16 * 1024] }

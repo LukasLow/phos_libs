@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs sync(file File, data_only Bool) -> Result[None, FileErr]:
+    result := rs(file, data_only) -> Result[None, FileErr] { file.sync_bytes(data_only) }
+    return result?

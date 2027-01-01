@@ -1,0 +1,16 @@
+from .handle import FileErr
+
+# Read the link target bytes, without following the final link.
+def!rs read_link(path Str) -> Result[List[U8], FileErr]:
+    if path == "":
+        return Err(FileErr.InvalidPath)
+    target := rs(path) -> Result[List[U8], FileErr] {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            Ok(std::fs::read_link(path)?.into_os_string().into_vec())
+        }
+        #[cfg(not(unix))]
+        { Err(FileErr::Unsupported) }
+    }
+    return target?

@@ -65,9 +65,11 @@ Weitere Module verwenden denselben Eintrag in `[deps]`.
 | [format_toml](lib/format_toml/__init__.phos) | TOML-Einträge mit Zeichenkettenwerten |
 | [format_yaml](lib/format_yaml/__init__.phos) | YAML verarbeiten |
 | [fs_file](lib/fs_file/__init__.phos) | Dateien lesen und Text schreiben |
+| [fs_handle](lib/fs_handle/__init__.phos) | Reguläre Dateien öffnen und besitzgebunden lesen oder schreiben |
 | [fs_path](lib/fs_path/__init__.phos) | Dateipfade verarbeiten |
 | [hash_crc](lib/hash_crc/__init__.phos) | CRC32 und inkrementelle Prüfsummen |
 | [io_buffered](lib/io_buffered/__init__.phos) | Zeilen mit begrenzter Länge lesen |
+| [io_file_stream](lib/io_file_stream/__init__.phos) | Begrenztes gepuffertes Lesen und Schreiben regulärer Dateien |
 | [io_stream](lib/io_stream/__init__.phos) | Fehler und Ergebnisse von Leseoperationen |
 | [markup_template](lib/markup_template/__init__.phos) | Vorlagen mit Platzhaltern |
 | [math_big_numbers](lib/math_big_numbers/__init__.phos) | Große Zahlen und Dezimalwerte |

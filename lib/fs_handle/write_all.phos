@@ -1,0 +1,19 @@
+from .handle import File, FileErr
+from .write import write
+
+def write_all(file File!mut, data Slice[U8]) -> Result[None, FileErr]:
+    if len(data) == 0:
+        _empty := write(file!mut, data)?
+        return None
+    offset := 0
+    while offset < len(data):
+        result := write(file!mut, data[offset..len(data)])
+        match result!take:
+            Ok(count):
+                if count == 0:
+                    return Err(FileErr.NoProgress)
+                offset += count
+            Err(error):
+                if error != FileErr.Interrupted:
+                    return Err(error!take)
+    return None

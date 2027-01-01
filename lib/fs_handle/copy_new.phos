@@ -1,0 +1,33 @@
+from .handle import File, FileErr, Mode, open, close
+from .read import read
+from .write_all import write_all
+from .transfer_buffer import transfer_buffer
+from .metadata import metadata
+from .set_times import set_times
+
+def transfer(source File!take, destination File!take, accessed_ns I128?, modified_ns I128?) -> Result[None, FileErr]:
+    buffer := transfer_buffer()
+    count := read(source!mut, buffer!mut)?
+    while count > 0:
+        write_all(destination!mut, buffer[0..count])?
+        count = read(source!mut, buffer!mut)?
+    if accessed_ns != None or modified_ns != None:
+        set_times(destination!mut, accessed_ns, modified_ns)?
+    return close(destination!take)?
+
+# Never delete a destination on failure; after creation a partial file may remain.
+def copy_to_new(reader File!take, destination Str, accessed_ns I128?, modified_ns I128?) -> Result[None, FileErr]:
+    writer := open(destination, Mode.CreateNew)?
+    return transfer(reader!take, writer!take, accessed_ns, modified_ns)?
+
+def copy_new(source Str, destination Str) -> Result[None, FileErr]:
+    reader := open(source, Mode.Read)?
+    return copy_to_new(reader!take, destination, None, None)?
+
+# Capture both timestamps before the first read can change the access time.
+def copy_with_times_new(source Str, destination Str) -> Result[None, FileErr]:
+    reader := open(source, Mode.Read)?
+    info := metadata(reader)?
+    if info.accessed_ns == None or info.modified_ns == None:
+        return Err(FileErr.Unsupported)
+    return copy_to_new(reader!take, destination, info.accessed_ns, info.modified_ns)?

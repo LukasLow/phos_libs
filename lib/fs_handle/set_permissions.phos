@@ -1,0 +1,6 @@
+from .handle import File, FileErr
+
+# Set only the ordinary Unix rwx bits on the opened file.
+def!rs set_permissions(file File!mut, bits Int) -> Result[None, FileErr]:
+    result := rs(file, bits) -> Result[None, FileErr] { file.set_permission_bits(bits) }
+    return result?

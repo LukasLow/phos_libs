@@ -1,0 +1,23 @@
+from .directory import DirectoryCursor, DirectoryEntry, next_entry
+from .handle import FileErr
+
+# Do not discard a valid prefix. The cursor retains a terminal iteration
+# error so the next call reports it before returning any more entries.
+def read_directory(cursor DirectoryCursor!mut, limit Int) -> Result[List[DirectoryEntry], FileErr]:
+    if limit < 1 or limit > 1024:
+        return Err(FileErr.InvalidInput)
+    entries List[DirectoryEntry] := []
+    while len(entries) < limit:
+        result := next_entry(cursor!mut)
+        match result!take:
+            Err(error):
+                if len(entries) == 0:
+                    return Err(error!take)
+                return entries!take
+            Ok(item):
+                match item!take:
+                    Some(entry):
+                        entries.append(entry!take)
+                    None:
+                        return entries!take
+    return entries!take

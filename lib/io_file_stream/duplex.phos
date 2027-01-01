@@ -1,0 +1,104 @@
+import "phos_libs":fs_handle as files
+from "phos_libs":fs_handle import FileErr, Mode
+from "phos_libs":io_buffered import LineBuffer, LineErr
+from .state import FileReader, FileStream, storage, validate, reset, close_file
+from .cursor import file_position, seek_file, offset
+from .read import StreamErr, peek, read_into, read_line
+from .writer import drain_buffer, admit_buffer
+
+# One owned file and buffer: unread bytes in read direction, otherwise
+# the unwritten suffix. Fields are internal state, not caller-settable.
+type FileDuplex all:
+    stream FileStream
+    writing Bool
+
+def open_duplex(path Str, capacity Int) -> Result[FileDuplex, FileErr]:
+    return open_duplex_mode(path, Mode.Update, capacity)?
+
+def open_duplex_mode(path Str, mode Mode!take, capacity Int) -> Result[FileDuplex, FileErr]:
+    if mode == Mode.Read or mode == Mode.Append:
+        return Err(FileErr.WrongMode)
+    # Validate and allocate storage before any creation or truncation.
+    data := storage(capacity)?
+    handle := files:open(path, mode!take)?
+    source := FileReader(handle!take, None)
+    buffer := LineBuffer(data!take, 0, 0, false, false)
+    stream := FileStream(source!take, buffer!take)
+    return FileDuplex(stream!take, false)
+
+def flush_duplex(port FileDuplex!mut) -> Result[None, FileErr]:
+    validate(port.stream)?
+    if port.writing:
+        drain_buffer(port.stream.source.handle!mut, port.stream.buffer!mut)?
+    return None
+
+def begin_read(port FileDuplex!mut) -> Result[None, FileErr]:
+    if port.writing:
+        flush_duplex(port!mut)?
+        reset(port.stream!mut)
+        port.writing = false
+    return None
+
+def begin_write(port FileDuplex!mut) -> Result[None, FileErr]:
+    if not port.writing:
+        if port.stream.buffer.offset < port.stream.buffer.end:
+            position := file_position(port.stream)?
+            _actual := files:seek(port.stream.source.handle!mut, position)?
+        reset(port.stream!mut)
+        port.writing = true
+    return None
+
+def duplex_position(port FileDuplex) -> Result[Int, FileErr]:
+    validate(port.stream)?
+    if not port.writing:
+        return file_position(port.stream)?
+    physical := files:position(port.stream.source.handle)?
+    position := offset(physical)?
+    pending := port.stream.buffer.end - port.stream.buffer.offset
+    if position > 9223372036854775807 - pending:
+        return Err(FileErr.InvalidOffset)
+    return position + pending
+
+def seek_duplex(port FileDuplex!mut, position Int) -> Result[U64, FileErr]:
+    if position < 0:
+        return Err(FileErr.InvalidOffset)
+    flush_duplex(port!mut)?
+    actual := seek_file(port.stream!mut, position)?
+    port.writing = false
+    return actual
+
+def peek_duplex(port FileDuplex!mut, target Slice[U8]!mut) -> Result[Int, FileErr]:
+    validate(port.stream)?
+    if len(target) == 0:
+        return 0
+    begin_read(port!mut)?
+    return peek(port.stream!mut, target!mut)?
+
+def read_duplex_into(port FileDuplex!mut, target Slice[U8]!mut) -> Result[Int, FileErr]:
+    validate(port.stream)?
+    if len(target) == 0:
+        return 0
+    begin_read(port!mut)?
+    return read_into(port.stream!mut, target!mut)?
+
+def read_duplex_line(port FileDuplex!mut, limit Int) -> Result[List[U8]?, StreamErr]:
+    if limit < 0:
+        return Err(LineErr.InvalidLimit)
+    validate(port.stream)?
+    begin_read(port!mut)?
+    return read_line(port.stream!mut, limit)?
+
+def write_duplex(port FileDuplex!mut, data Slice[U8]) -> Result[Int, FileErr]:
+    validate(port.stream)?
+    if len(data) == 0:
+        return 0
+    begin_write(port!mut)?
+    return admit_buffer(port.stream.source.handle!mut, port.stream.buffer!mut, data)?
+
+def sync_duplex(port FileDuplex!mut) -> Result[None, FileErr]:
+    flush_duplex(port!mut)?
+    return files:sync(port.stream.source.handle, false)?
+
+def close_duplex(port FileDuplex!take) -> Result[None, FileErr]:
+    flush_duplex(port!mut)?
+    return close_file(port.stream!take)?

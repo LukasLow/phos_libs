@@ -1,0 +1,5 @@
+from .handle import File, FileErr
+
+def!rs position(file File) -> Result[U64, FileErr]:
+    result := rs(file) -> Result[U64, FileErr] { file.current_position() }
+    return result?

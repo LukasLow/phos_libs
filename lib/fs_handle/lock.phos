@@ -1,0 +1,21 @@
+from .handle import File, FileErr
+
+# Try once; never wait for another file lock to become available.
+def!rs try_lock(file File!mut, exclusive Bool) -> Result[None, FileErr]:
+    result := rs(file, exclusive) -> Result[None, FileErr] { file.try_advisory_lock(exclusive) }
+    return result?
+
+def!rs unlock(file File!mut) -> Result[None, FileErr]:
+    result := rs(file) -> Result[None, FileErr] { file.unlock_advisory() }
+    return result?
+
+# Explicit opt-in to OS waiting. Without wait_for_lock, try only once.
+def!rs lock(file File!mut, exclusive Bool, wait_for_lock Bool) -> Result[None, FileErr]:
+    result := rs(file, exclusive, wait_for_lock) -> Result[None, FileErr] {
+        if wait_for_lock {
+            file.wait_advisory_lock(exclusive)
+        } else {
+            file.try_advisory_lock(exclusive)
+        }
+    }
+    return result?

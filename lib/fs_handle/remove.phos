@@ -1,0 +1,14 @@
+from .handle import FileErr
+
+# Symlinks are unlinked, never followed. Reject observed directories and special files.
+def!rs remove(path Str) -> Result[None, FileErr]:
+    if path == "":
+        return Err(FileErr.InvalidPath)
+    result := rs(path) -> Result[None, FileErr] {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_file() && !metadata.is_symlink() {
+            return Err(FileErr::NotRegular);
+        }
+        Ok(std::fs::remove_file(path)?)
+    }
+    return result?

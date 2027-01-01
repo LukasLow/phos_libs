@@ -17,9 +17,11 @@ include .lib:format_json
 include .lib:format_toml
 include .lib:format_yaml
 include .lib:fs_file
+include .lib:fs_handle
 include .lib:fs_path
 include .lib:hash_crc
 include .lib:io_buffered
+include .lib:io_file_stream
 include .lib:io_stream
 include .lib:markup_template
 include .lib:math_big_numbers

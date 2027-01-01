@@ -1,0 +1,105 @@
+type FileErr one:
+    InvalidPath
+    InvalidInput
+    Interrupted
+    InvalidOffset
+    NotFound
+    AlreadyExists
+    PermissionDenied
+    NotRegular
+    Symlink
+    Closed
+    WrongMode
+    Busy
+    NotLocked
+    Unsupported
+    NoProgress
+    CleanupFailed
+    Io(code Int)
+
+type Mode one:
+    Read
+    Update
+    CreateNew
+    Truncate
+    Append
+
+# A nonempty owned label gives each File a unique allocation. Its contents
+# are diagnostic only. The refinement prevents changes after registration.
+def valid_label(label Str) -> Bool:
+    return len(label) > 0
+
+type File Str where valid_label(self)
+
+def!rs File.__before_free__(self!mut):
+    extern "./handles.rs"
+    label := self.value!read
+    rs(label) { handles::release_label(label); }
+
+# Reject final symlinks, including dangling links. Parent directories must be stable.
+def!rs check_regular(path Str, allow_missing Bool) -> Result[None, FileErr]:
+    if path == "":
+        return Err(FileErr.InvalidPath)
+    result := rs(path, allow_missing) -> Result[None, FileErr] {
+        match std::fs::symlink_metadata(path) {
+            Ok(m) if m.is_symlink() => Err(FileErr::Symlink),
+            Ok(m) if !m.is_file() => Err(FileErr::NotRegular),
+            Err(e) if allow_missing && e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.into()),
+            Ok(_) => Ok(()),
+        }
+    }
+    return result?
+
+def!rs open(path Str, mode Mode!take) -> Result[File, FileErr]:
+    if path == "":
+        return Err(FileErr.InvalidPath)
+    create := mode == Mode.CreateNew
+    if not create:
+        check_regular(path, false)?
+    append_only := mode == Mode.Append
+    writable := mode != Mode.Read
+    truncate := mode == Mode.Truncate
+    reserved := rs() -> Result[Str, FileErr] { File::reserve_label() }
+    label := reserved?
+    if valid_label(label):
+        owner := File(label)
+        opened := rs(owner, path, create, append_only, writable, truncate) -> Result[None, FileErr] {
+            use std::fs::OpenOptions;
+            let mut options = OpenOptions::new();
+            options.read(!append_only).write(writable).append(append_only).create_new(create);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let file = options.open(path)?;
+            // No fallible work after successful exclusive creation.
+            if !create && !file.metadata()?.is_file() { return Err(FileErr::NotRegular); }
+            if truncate { file.set_len(0)?; }
+            owner.register(file, writable, append_only);
+            Ok(())
+        }
+        opened?
+        return owner!take
+    return Err(FileErr.InvalidInput)
+
+def!rs close(file File!take) -> Result[None, FileErr]:
+    result := rs(file) -> Result[None, FileErr] { file.sync_before_close() }
+    return result?
+
+test "Leerer Pfad scheitert vor dem Dateizugriff":
+    result := open("", Mode.CreateNew)
+    match result!take:
+        Ok(_unexpected):
+            assert false
+        Err(cause):
+            assert cause == FileErr.InvalidPath
+
+test "Ein frei konstruiertes Label besitzt keine Datei":
+    result := close(File("1"))
+    match result!take:
+        Ok(_unexpected):
+            assert false
+        Err(cause):
+            assert cause == FileErr.Closed

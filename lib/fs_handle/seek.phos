@@ -1,0 +1,8 @@
+from .handle import File, FileErr
+
+# Absolute offsets only. Seeking past EOF does not itself extend the file.
+def!rs seek(file File!mut, offset Int) -> Result[U64, FileErr]:
+    if offset < 0:
+        return Err(FileErr.InvalidOffset)
+    result := rs(file, offset) -> Result[U64, FileErr] { file.seek_absolute(offset) }
+    return result?

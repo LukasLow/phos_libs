@@ -1,0 +1,32 @@
+from .handle import File, FileErr, Mode, open, close, check_regular
+from .write_all import write_all
+from .rename_replace import rename_replace
+
+type ReplaceErr one:
+    from FileErr
+    StageFailed(stage Str, cause FileErr)
+
+def publish(file File!take, data Slice[U8], stage Str, path Str) -> Result[None, FileErr]:
+    write_all(file!mut, data)?
+    close(file!take)?
+    return rename_replace(stage, path)?
+
+# A stage is created exclusively. Failures after creation report its path;
+# this operation never attempts to unlink a stage or another entry.
+def replace_atomically(path Str, data Slice[U8]) -> Result[None, ReplaceErr]:
+    check_regular(path, true)?
+    for attempt in 0..16:
+        stage := f"{path}.replace-{attempt}"
+        opened := open(stage, Mode.CreateNew)
+        match opened!take:
+            Err(error):
+                if error != FileErr.AlreadyExists:
+                    return Err(error!take)
+            Ok(file):
+                result := publish(file!take, data, stage, path)
+                match result!take:
+                    Ok(_done):
+                        return None
+                    Err(cause):
+                        return Err(ReplaceErr.StageFailed(stage!take, cause!take))
+    return Err(FileErr.AlreadyExists)
