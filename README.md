@@ -108,6 +108,10 @@ Für ein öffentlich erreichbares System ist der Prototyp ungeeignet.
 
 ## Prüfen und weiterentwickeln
 
+Die [Bibliotheks-Roadmap](ROADMAP.md) sammelt mögliche nächste Module und
+offene Architekturentscheidungen. Die tatsächliche Stdlib-Aufnahme bleibt
+Teil der separaten Queue.
+
 [CONTRIBUTORS.md](CONTRIBUTORS.md) beschreibt die Modulstruktur, öffentliche
 Exporte und die lokalen Prüfungen.
 
