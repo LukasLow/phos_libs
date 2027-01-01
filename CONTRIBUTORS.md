@@ -36,3 +36,16 @@ Für alle Module einschließlich eines externen Beispielprojekts nutze
 prüfst du die CI-Auswahl offline. Änderungen an gemeinsamem Code können
 einen vollständigen Lauf auslösen. Öffne den PR als Draft und stelle ihn
 für die CI auf **Ready for review**.
+
+## CI für mehrere Module
+
+Die CI baut Phos einmal und gibt die Binary an bis zu drei Linux-Runner
+weiter. Die Auswahl berücksichtigt geänderte Module und ihre abhängigen
+Module. Jeder Runner führt Dev, Prod und die Rust-Regressionstests für
+seine Gruppe aus. Der erste Runner prüft außerdem alle ausgewählten Module
+gemeinsam in einem externen Projekt.
+
+Für die Verteilung schätzt die CI den Aufwand anhand der Phos-Dateien und
+der nativen Testfälle. Ein nativer Test zählt zunächst dreifach, weil viele
+davon eigene Programme kompilieren. Reine Änderungen an der Dokumentation
+im Stamm brauchen weder Compiler-Build noch Test-Runner.
