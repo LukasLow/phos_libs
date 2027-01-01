@@ -1,0 +1,104 @@
+api module:
+    docs:
+        summary "YAML-Dokumente lesen und schreiben"
+        description """
+            ```phos
+            import "phos_libs":format_yaml as yaml
+
+            def main():
+                source := "space:\n  - api\n  - 42\n---\ntrue"
+                docs := yaml:parse(source, yaml:Schema.Json) || []
+                print(len(docs))
+                output := yaml:encode(docs) || "error"
+                print(output)
+                print(yaml:parse("id: 1\nid: 2", yaml:Schema.Json))
+            ```
+
+            Das Beispiel liest zwei Dokumente. Die erste Ausgabe ist die Anzahl, danach
+            folgt der kompakte Text. Der zweite Schlüssel `id` im letzten Aufruf löst
+            `Duplicate` an Byte 6, Zeile 2, Spalte 1 aus. Im Anwendungscode den
+            `Result` mit `match` auswerten oder Fehler mit `?` weiterreichen. Der
+            Fallback auf eine leere Liste im Beispiel verdeckt sonst den Unterschied
+            zwischen einem Fehler und einem leeren Eingabestrom.
+
+            ## Datenmodell und Skalarregeln
+
+            `yaml:parse(source, schema)` liefert `Result[List[Node], YamlErr]`. Die Liste
+            enthält eine Wurzel je Dokument. Die Eingabe wird geliehen. Die Knoten
+            besitzen ihre Texte und geordneten Kinder und bleiben auch nach einer
+            Änderung der Quelle nutzbar. `yaml:encode(docs)` leiht die Liste, prüft auch
+            selbst gebaute Knoten und liefert `Result[Str, YamlErr]`. Es gibt bei Fehlern
+            keine Teilausgabe.
+
+            Ein `yaml:Node(key, kind, value, children)` enthält einen Schlüssel nur als
+            Kind eines Mappings. Bei Wurzeln und Sequenzelementen bleibt `key` leer.
+            Für `yaml:Kind.Mapping` und `yaml:Kind.Sequence` bleibt `value` leer.
+            Skalare besitzen keine Kinder. Schlüssel werden als Text verglichen, nach
+            dem Auflösen von Escapes, ohne Unicode-Normalisierung.
+
+            - `yaml:Schema.Json` erkennt unzitierte `null`, `true`, `false` sowie
+              Dezimalzahlen nach der JSON-Zahlengrammatik. Die Varianten `Null`,
+              `Boolean` und `Number` behalten ihren Text einschließlich Exponent und
+              Vorzeichen. Dadurch bleiben auch Zahlen jenseits der Maschinengröße exakt.
+              Andere Werte wie `01`, `yes`, `~` und Datumsangaben sind `String`.
+            - `yaml:Schema.Text` lässt alle Skalare als Text stehen. Leere Dokumente
+              mit `---` und leere Blockeinträge ergeben hier den leeren Text, unter
+              `Json` den Nullwert. Leerraum und Kommentare allein ergeben keine Dokumente.
+            - Der Encoder schreibt Flow-Syntax mit doppelt zitierten Schlüsseln und
+              Strings. Zwischen Dokumenten steht eine Zeile mit `---`. Reihenfolge
+              und Werte bleiben erhalten. Kommentare, ursprüngliche Einrückung und
+              Schreibweise der Strings gehen verloren.
+
+            ## Unterstützter Umfang in Alpha
+
+            Für UTF-8-Konfigurationen mit LF oder CRLF. Unterstützt sind `---` und
+            `...` am Zeilenanfang, Block- und Flow-Collections, einzeilige einfache
+            und doppelte Anführungszeichen, einzeilige unzitierte Werte sowie
+            eingerückte Textblöcke mit `|` und `>`. Ein Minus entfernt abschließende
+            Zeilenumbrüche, ein Plus erhält sie. Ohne Zusatz bleibt höchstens einer.
+            Eine Ziffer von 1 bis 9 gibt die zusätzliche Einrückung an.
+            Doppelte Anführungszeichen erlauben u. a. `\n`, `\x41`, `\u03bb` und
+            `\U0001F600`. Jeder Escape muss einen einzelnen Unicode-Skalar ergeben.
+
+            Zwischen zwei Dokumenten muss mindestens ein Marker stehen. Nach einem
+            expliziten Ende `...` darf das nächste Dokument ohne `---` beginnen.
+            Innerhalb einer Flow-Liste oder eines Flow-Mappings müssen Folgezeilen
+            mit Inhalt weiter eingerückt sein als der umgebende Block. An der
+            Dokumentwurzel genügen null Leerzeichen. Tabs dürfen Elemente trennen,
+            zählen aber nicht zur Einrückung. Ein Kommentar nach einem Token braucht
+            davor ein Leerzeichen oder einen Tab. Der Doppelpunkt eines Flow-Mappings
+            darf nach einem Kommentar auf der nächsten Zeile stehen. In doppelt
+            zitierten Werten ergeben `\t` und ein Backslash vor einem echten Tab
+            jeweils einen Tab.
+
+            Das Profil deckt einen Teil von YAML 1.2 ab. Keine BOM am Stromanfang,
+            Direktiven, Tags, Anker, Aliasse, komplexen Schlüssel, impliziten Paare
+            in Flow-Sequenzen oder mehrzeiligen zitierten bzw. einfachen Werten.
+            In Flow-Mappings sind Werte erforderlich. Anwendungsspezifische Vererbung
+            und die Interpretation von `<<` bleiben der Anwendung überlassen.
+
+            ## Grenzen und Fehler
+
+            | Grenze je Aufruf | Inklusive Höchstgröße |
+            | --- | ---: |
+            | Eingabe bzw. erzeugter Text | 1.048.576 UTF-8-Bytes |
+            | Dekodierter Skalar | 262.144 UTF-8-Bytes |
+            | Einfacher Schlüssel bis zum Doppelpunkt oder Zeilenkommentar bzw. Zeilenende | 1.024 Unicode-Skalare inklusive Anführungszeichen und Escapes |
+            | Dokumente | 1.024 |
+            | Knoten insgesamt, Schlüssel als Feld | 65.536 |
+            | Tiefe einschließlich Wurzel | 48 |
+
+            Durch Anführungszeichen und Escapes können beim Schreiben die Grenzen für
+            Schlüssel oder Gesamtgröße früher erreicht werden. `YamlErr.reason` benennt
+            die überschrittene Grenze oder `Syntax`, `Indentation`, `Duplicate`, `Escape`,
+            `Unsupported` bzw. `InvalidNode`. Beim Lesen zählt `offset` Bytes ab 0,
+            `line` und `column` ab 1 wie im UTF-8-Cursor von `scan`. Ein zu großer
+            Eingabestrom scheitert vor dem Lesen an Byte 0. Beim Schreiben sind Zeile
+            und Spalte 0. Der Offset zählt bereits intern erzeugte Bytes.
+        """
+
+from .node include Node
+from .reader include Reason, YamlErr
+from .parse include parse
+from .encode include encode
+from .scalar include Kind, Schema

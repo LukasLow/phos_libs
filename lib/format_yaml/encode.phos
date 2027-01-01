@@ -1,0 +1,139 @@
+from "phos_libs":text_scan import utf8_cursor, utf8_next
+from "phos_libs":text_string import Builder, builder, builder_finish, builder_append, builder_append_code_point, builder_byte_len, byte_len
+from "phos_libs":data_map import get, insert
+from .node import Node
+from .reader import Reason, YamlErr
+from .scalar import Kind, number
+
+type Output all:
+    buffer Builder
+    nodes Int
+
+# Encoder errors have no source coordinates. Offset is the byte size of
+# the uncommitted output prefix. No partial result escapes on error.
+def invalid(out Output, reason Reason!take) -> YamlErr:
+    return YamlErr(reason!take, builder_byte_len(out.buffer), 0, 0)
+
+def write(out Output!mut, value Str) -> Result[Bool, YamlErr]:
+    if byte_len(value) > 1048576 - builder_byte_len(out.buffer):
+        return Err(invalid(out, Reason.Bytes))
+    builder_append(out.buffer!mut, value)
+    return true
+
+# Single ASCII punctuation, without constructing temporary strings.
+def punctuation(out Output!mut, point U32) -> Result[Bool, YamlErr]:
+    if builder_byte_len(out.buffer) >= 1048576:
+        return Err(invalid(out, Reason.Bytes))
+    _ := builder_append_code_point(out.buffer!mut, point)
+    return true
+
+def hex_digit(code U32) -> U32:
+    if code < 10:
+        return code + 48
+    return code + 87
+
+def quote(out Output!mut, value Str, key Bool) -> Result[Bool, YamlErr]:
+    size := byte_len(value)
+    if size > 262144:
+        return Err(invalid(out, Reason.Scalar))
+    _ := punctuation(out!mut, 34)?
+    # Include both quotes when counting implicit-key source characters.
+    width := 2
+    pos := utf8_cursor()
+    while pos.byte_offset < size:
+        # Valid Str, always at a scalar boundary before EOF.
+        previous := pos.byte_offset + 0
+        point := utf8_next(value, pos!mut) || 0
+        width += 1
+        if point == 34 or point == 92:
+            width += 1
+            _ := punctuation(out!mut, 92)?
+        if point < 32 or (point >= 127 and point <= 159) or point == 65534 or point == 65535 or point == 8232 or point == 8233:
+            width += 5
+            if builder_byte_len(out.buffer) > 1048576 - 6:
+                return Err(invalid(out, Reason.Bytes))
+            _ := builder_append_code_point(out.buffer!mut, 92)
+            _ := builder_append_code_point(out.buffer!mut, 117)
+            _ := builder_append_code_point(out.buffer!mut, hex_digit(point // 4096))
+            _ := builder_append_code_point(out.buffer!mut, hex_digit((point // 256) % 16))
+            _ := builder_append_code_point(out.buffer!mut, hex_digit((point // 16) % 16))
+            _ := builder_append_code_point(out.buffer!mut, hex_digit(point % 16))
+        else:
+            if pos.byte_offset - previous > 1048576 - builder_byte_len(out.buffer):
+                return Err(invalid(out, Reason.Bytes))
+            _ := builder_append_code_point(out.buffer!mut, point)
+        if key and width > 1024:
+            return Err(invalid(out, Reason.Key))
+    return punctuation(out!mut, 34)?
+
+def emit_children(out Output!mut, node Node, depth Int, mapping Bool) -> Result[Bool, YamlErr]:
+    if node.value != "":
+        return Err(invalid(out, Reason.InvalidNode))
+    if mapping:
+        _ := punctuation(out!mut, 123)?
+    else:
+        _ := punctuation(out!mut, 91)?
+    keys Map[Str, Bool] := {}
+    first := true
+    for child in node.children:
+        if not first:
+            _ := punctuation(out!mut, 44)?
+        first = false
+        if mapping:
+            if byte_len(child.key) > 262144:
+                return Err(invalid(out, Reason.Scalar))
+            exists := get(keys, child.key) || false
+            if exists:
+                return Err(invalid(out, Reason.Duplicate))
+            insert(keys!mut, child.key!copy, true)
+            _ := quote(out!mut, child.key, true)?
+            _ := punctuation(out!mut, 58)?
+        elseif child.key != "":
+            return Err(invalid(out, Reason.InvalidNode))
+        _ := emit(out!mut, child, depth + 1)?
+    if mapping:
+        return punctuation(out!mut, 125)?
+    return punctuation(out!mut, 93)?
+
+def emit(out Output!mut, node Node, depth Int) -> Result[Bool, YamlErr]:
+    if depth > 48:
+        return Err(invalid(out, Reason.Depth))
+    if out.nodes >= 65536:
+        return Err(invalid(out, Reason.Nodes))
+    out.nodes += 1
+    if byte_len(node.value) > 262144:
+        return Err(invalid(out, Reason.Scalar))
+    match node.kind:
+        Kind.Mapping:
+            return emit_children(out!mut, node, depth, true)?
+        Kind.Sequence:
+            return emit_children(out!mut, node, depth, false)?
+        Kind.String:
+            if len(node.children) == 0:
+                return quote(out!mut, node.value, false)?
+        Kind.Number:
+            if not number(node.value):
+                return Err(invalid(out, Reason.InvalidNode))
+        Kind.Boolean:
+            if node.value != "true" and node.value != "false":
+                return Err(invalid(out, Reason.InvalidNode))
+        Kind.Null:
+            if node.value != "null":
+                return Err(invalid(out, Reason.InvalidNode))
+    if len(node.children) != 0:
+        return Err(invalid(out, Reason.InvalidNode))
+    return write(out!mut, node.value)?
+
+def encode(docs List[Node]) -> Result[Str, YamlErr]:
+    out := Output(builder(), 0)
+    if len(docs) > 1024:
+        return Err(invalid(out, Reason.Documents))
+    first := true
+    for doc in docs:
+        if doc.key != "":
+            return Err(invalid(out, Reason.InvalidNode))
+        if not first:
+            _ := write(out!mut, "\n---\n")?
+        first = false
+        _ := emit(out!mut, doc, 1)?
+    return builder_finish(out.buffer!mut)

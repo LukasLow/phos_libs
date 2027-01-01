@@ -1,0 +1,29 @@
+import "phos_libs":math_rational as rat
+import "phos_libs":prim_core as core
+
+def workload(mode Int) -> Result[Int, rat:RationalErr]:
+    total := 0
+    if mode == 0:
+        return total
+    for index in 0..100000:
+        if mode == 1:
+            left := rat:ratio(index % 201 - 100, index % 89 + 1)?
+            right := rat:ratio(index % 97 + 1, index % 53 + 1)?
+            plus := rat:add(left, right)?
+            minus := rat:subtract(left, right)?
+            product := rat:multiply(left, right)?
+            quotient := rat:divide(left, right)?
+            order := rat:compare(left, right)?
+            total += plus.numerator + minus.denominator + product.numerator + quotient.denominator + order
+        else:
+            top := 9223372036854775807 - index
+            left := rat:ratio(top, top - 1)?
+            right := rat:ratio(top - 1, top)?
+            product := rat:multiply(left, right)?
+            quotient := rat:divide(left, left)?
+            order := rat:compare(left, right)?
+            total += product.numerator + quotient.denominator + order
+    return total
+
+def main():
+    print(workload(core:argument_count()))

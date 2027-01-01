@@ -1,0 +1,77 @@
+import "phos_libs":codec_base85 as base85
+from "phos_libs":prim_core import read_file
+
+# This separate, single-threaded executable never times the instrumented code.
+# Count successful requests, including reallocations at the new size.
+def!rs meter(active Bool):
+    rs(active) {
+        use std::alloc::{GlobalAlloc, Layout, System};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+
+        static ON: AtomicBool = AtomicBool::new(false);
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        static BYTES: AtomicUsize = AtomicUsize::new(0);
+        static LIVE: AtomicUsize = AtomicUsize::new(0);
+        static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+        fn record(size: usize) {
+            CALLS.fetch_add(1, Relaxed);
+            BYTES.fetch_add(size, Relaxed);
+            PEAK.fetch_max(LIVE.fetch_add(size, Relaxed) + size, Relaxed);
+        }
+
+        struct Counter;
+        // SAFETY: all operations forward the original pointer and layout to
+        // System unchanged. The counters never allocate or inspect the data.
+        unsafe impl GlobalAlloc for Counter {
+            unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+                let ptr = unsafe { System.alloc(layout) };
+                if !ptr.is_null() && ON.load(Relaxed) { record(layout.size()); }
+                ptr
+            }
+
+            unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+                if ON.load(Relaxed) { LIVE.fetch_sub(layout.size(), Relaxed); }
+                unsafe { System.dealloc(ptr, layout) }
+            }
+
+            unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+                let new = unsafe { System.realloc(ptr, layout, size) };
+                if !new.is_null() && ON.load(Relaxed) {
+                    LIVE.fetch_sub(layout.size(), Relaxed);
+                    record(size);
+                }
+                new
+            }
+        }
+
+        #[global_allocator]
+        static ALLOCATOR: Counter = Counter;
+
+        if active {
+            CALLS.store(0, Relaxed);
+            BYTES.store(0, Relaxed);
+            LIVE.store(0, Relaxed);
+            PEAK.store(0, Relaxed);
+            ON.store(true, Relaxed);
+        } else {
+            ON.store(false, Relaxed);
+            println!("{} {} {}", CALLS.load(Relaxed), BYTES.load(Relaxed), PEAK.load(Relaxed));
+        }
+    }
+
+def measure(data List[U8], variant base85:Variant):
+    meter(true)
+    encoded := base85:encode(data, variant) || "error"
+    meter(false)
+    meter(true)
+    decoded := base85:decode(encoded, variant) || [0]
+    meter(false)
+    if decoded != data:
+        print("mismatch")
+
+def main():
+    data := read_file("input.bin") || [0]
+    measure(data, base85:Variant.Ascii85)
+    measure(data, base85:Variant.Base85)
+    measure(data, base85:Variant.ZeroMq85)

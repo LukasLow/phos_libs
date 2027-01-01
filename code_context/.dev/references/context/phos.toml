@@ -1,6 +1,0 @@
-name = "code_context_probe"
-
-[deps]
-code_context = { path = "../../.." }
-time_clock = { path = "../../../../time_clock" }
-time_deadline = { path = "../../../../time_deadline" }

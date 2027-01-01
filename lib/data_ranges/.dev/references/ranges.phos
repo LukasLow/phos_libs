@@ -1,0 +1,28 @@
+# Optional process benchmark. Select empty, ordinary or full Int by argument count.
+import "phos_libs":prim_core as core
+import "phos_libs":data_ranges as ranges
+from "phos_libs":data_ranges import Bound, Range
+
+def workload(span Range):
+    offsets I128 := 0
+    prefix := 0
+    for step in 0..1000000:
+        point := (step * 37) % 97 - 48
+        offset := ranges:index_offset(span, point) || 0
+        offsets = offsets ^ offset
+        overlap := ranges:intersect(span, ranges:inclusive(point, point + 15))
+        if overlap != None:
+            cursor := ranges:iter(overlap)
+            for _count in 0..4:
+                item := ranges:next(cursor!mut) || 0
+                prefix += item
+    print(offsets, prefix)
+
+def main():
+    mode := core:argument_count()
+    if mode == 0:
+        workload(ranges:half_open(0, 0))
+    elseif mode == 1:
+        workload(ranges:half_open(-16, 16))
+    else:
+        workload(ranges:bounds(Bound.Unbounded, Bound.Unbounded))

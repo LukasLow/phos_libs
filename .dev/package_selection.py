@@ -2,18 +2,21 @@
 import json
 import os
 from pathlib import Path, PurePosixPath
-import posixpath
 import re
 import subprocess
 import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"}
+ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CONTRIBUTORS.md", "CHANGELOG.md"}
 
 
 def load_packages(root=ROOT):
-    return tomllib.loads((root / "phos.mod.toml").read_text(encoding="utf-8"))
+    project = tomllib.loads((root / "phos.toml").read_text(encoding="utf-8"))
+    if project["package"]["name"] != "phos_libs":
+        raise ValueError("Expected phos_libs in lib/")
+    return {entry.parent.name: entry.parent.relative_to(root).as_posix()
+            for entry in sorted((root / "lib").glob("*/__init__.phos"))}
 
 
 def selected_packages(packages):
@@ -40,43 +43,50 @@ def changed_paths(root, base):
     return [os.fsdecode(path) for path in diff.split(b"\0") if path]
 
 
+def module_imports(folder, *, recursive=True):
+    deps = set()
+    for file in folder.glob("**/*.phos" if recursive else "*.phos"):
+        if any(part.startswith(".") for part in file.relative_to(folder).parts):
+            continue
+        text = file.read_text(encoding="utf-8")
+        deps.update(re.findall(r'"phos_libs"\s*:\s*(\w+)', text))
+        for names in re.findall(r'^\s*from\s+"phos_libs"\s+(?:import|include)\s+([^#\n]+)', text, re.M):
+            deps.update(item.split()[0] for item in names.split(",") if item.strip())
+        # Two dots from a module file reach lib/, one more per subfolder.
+        dots = "." * (2 + len(file.parent.relative_to(folder).parts))
+        deps.update(re.findall(r'(?<!\S)' + re.escape(dots) + r'(\w+)', text))
+    return deps
+
+
 def local_dependencies(root, packages):
     dependencies = {}
-    for name in packages:
-        folder = root / name
-        manifest = folder / "phos.toml"
-        if folder.is_symlink() or manifest.is_symlink():
-            raise ValueError(f"{name}: expected an ordinary package directory and manifest")
-        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        deps = set()
-        for alias, entry in data.get("deps", {}).items():
-            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
-                raise ValueError(f"{name}: cannot resolve dependency {alias}")
-            target = posixpath.normpath(posixpath.join(name, entry["path"]))
-            if target not in packages:
-                raise ValueError(f"{name}: dependency {alias} is outside the package registry")
-            deps.add(target)
-
-        # Regression fixtures can import siblings directly through their test
-        # project manifest, independently of the package's own dependencies.
-        for source in (folder / ".dev/tests").rglob("*.rs"):
-            identifiers = re.findall(r"\b[A-Za-z_][A-Za-z_0-9]*\b",
-                                     source.read_text(encoding="utf-8"))
-            deps.update(set(identifiers) & packages.keys())
+    for name, path in packages.items():
+        folder = root / path
+        if folder.is_symlink() or not (folder / "__init__.phos").is_file():
+            raise ValueError(f"{name}: missing module")
+        deps = module_imports(folder)
+        if deps - packages.keys():
+            raise ValueError(f"{name}: unknown module")
+        for area in (".tests", ".bench", ".dev"):
+            for source in (folder / area).rglob("*"):
+                if source.suffix in {".rs", ".phos", ".md"} and source.is_file():
+                    identifiers = re.findall(r"\b[A-Za-z_][A-Za-z_0-9]*\b",
+                                             source.read_text(encoding="utf-8"))
+                    deps.update(set(identifiers) & packages.keys())
         dependencies[name] = deps
     return dependencies
 
 
 def select(root, packages, paths):
     if not paths or any(not re.fullmatch(r"[a-z][a-z0-9_]*", name)
-                        or path not in {name, f"./{name}"} for name, path in packages.items()):
+                        or path != f"lib/{name}" for name, path in packages.items()):
         return "all", sorted(packages)
 
     changed = set()
     for path in paths:
         parts = PurePosixPath(path).parts
-        if len(parts) > 1 and parts[0] in packages:
-            changed.add(parts[0])
+        if len(parts) > 2 and parts[0] == "lib" and parts[1] in packages:
+            changed.add(parts[1])
         elif path not in ROOT_DOCS:
             return "all", sorted(packages)
     if not changed:

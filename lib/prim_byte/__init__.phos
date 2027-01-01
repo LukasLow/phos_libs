@@ -1,0 +1,150 @@
+api module:
+    docs:
+        summary "Bytepuffer, Bitströme und Binärkodierungen"
+        description """
+            `import "phos_libs":prim_byte as byte`
+
+            Für `List[U8]` zählen Offsets ab null. `find` und `rfind` liefern `Int?`.
+            Ein leeres Muster trifft vorne bzw. hinten. `count`, `split` und `replace`
+            verarbeiten Treffer ohne Überlappung und lehnen leere Muster ab.
+            `compare` liefert −1, 0 oder 1 nach lexikografischer Ordnung.
+            `common_prefix_len` und `common_suffix_len` zählen gemeinsame Bytes.
+            `copy_range(data, begin, end)` kopiert einen geprüften Bereich.
+
+            ## Binärformate
+
+            `byte:read_u16_be(data, offset)` liest zwei Bytes in Big Endian.
+            `byte:write_u16_le(data, offset, value)` schreibt in Little Endian in
+            eine Kopie. Beide liefern ein `Result` und verlangen Platz für das ganze
+            Feld. Die Endungen `_be` und `_le` gibt es für `u16`, `u32`, `u64`,
+            `u128`, `i16`, `i32`, `i64`, `i128`, `f32` und `f64`.
+
+            `encode_varuint(value)` kodiert ein `U64` als kanonisches LEB128.
+            `read_varuint(data, offset)` liefert `VarUInt` mit `value` und `size`
+            oder einen Fehler bei Abbruch, Überlänge oder Überlauf.
+
+            ## Puffer, Sichten und Cursor
+
+            Die Operationen stehen als freie Funktionen in einzelnen Modulen.
+            Der Name beginnt mit dem Konstruktor und einem Unterstrich. Übergib
+            den Zustand als erstes Argument, bei Änderungen mit `!mut`. Verwende
+            die Konstruktoren, da die Felder in Phos öffentlich sind.
+
+            - `text:builder()` unterstützt `builder_byte_len`, `builder_append`,
+              `builder_append_code_point`, `builder_reserve`, `builder_clear` und
+              `builder_finish`. Ungültige Skalarwerte bleiben draußen.
+            - `byte:buffer()` unterstützt `buffer_size`, `buffer_append`, `buffer_extend`,
+              `buffer_reserve`, `buffer_truncate`, `buffer_clear` und `buffer_freeze`.
+              Reserviert wird die Gesamtkapazität. Finish und Freeze leeren den Puffer.
+            - `text:view(value)` und `byte:view(data)` besitzen eine Kopie.
+              `view_size`, `view_get` und `view_slice` arbeiten in relativen Byteoffsets.
+              Eine Teilsicht kopiert den Bereich. Erst `text:view_to_text` prüft UTF-8.
+              `byte:view_copy_bytes` liefert eine eigenständige Liste.
+            - `cursor := byte:reader(data)` kopiert die Eingabe.
+              `byte:reader_read_exact(cursor!mut, 4)` liest vier Bytes oder lässt
+              die Position unverändert. Auch `reader_skip` und `reader_read_until`
+              verändern sie nur bei Erfolg. Das Trennbyte wird verbraucht und fehlt im
+              Ergebnis. `reader_position`, `reader_remaining` und `reader_peek` lesen
+              den Zustand.
+            - `bit_reader(data, msb_first)` und `bit_writer(msb_first)` arbeiten mit
+              Breiten von 0 bis 64 Bit. Bei `true` kommt das höchstwertige Bit zuerst.
+              `bit_reader_limit` verkürzt die verbleibende Länge. `bit_reader_read`
+              und `bit_writer_write` prüfen vor der Änderung. `bit_reader_position`,
+              `bit_writer_position` und `bit_reader_remaining` zählen Bits.
+              `bit_writer_finish` füllt das letzte Byte mit Nullbits und setzt zurück.
+        """
+        example:
+            data List[U8] := [1, 2]
+            print(byte:read_u16_be(data, 0))
+
+from .copy_bytes include copy_bytes
+from .matches_at include matches_at
+from .starts_with include starts_with
+from .ends_with include ends_with
+from .find include find
+from .rfind include rfind
+from .common_prefix_len include common_prefix_len
+from .compare include compare
+from .common_suffix_len include common_suffix_len
+from .copy_range include copy_range
+from .count include count
+from .split include split
+from .join include join
+from .replace include replace
+from .read_u16_be include read_u16_be
+from .write_u16_be include write_u16_be
+from .read_u16_le include read_u16_le
+from .write_u16_le include write_u16_le
+from .read_u32_be include read_u32_be
+from .write_u32_be include write_u32_be
+from .read_u32_le include read_u32_le
+from .write_u32_le include write_u32_le
+from .read_u64_be include read_u64_be
+from .write_u64_be include write_u64_be
+from .read_u64_le include read_u64_le
+from .write_u64_le include write_u64_le
+from .read_u128_be include read_u128_be
+from .write_u128_be include write_u128_be
+from .read_u128_le include read_u128_le
+from .write_u128_le include write_u128_le
+from .read_i16_be include read_i16_be
+from .write_i16_be include write_i16_be
+from .read_i16_le include read_i16_le
+from .write_i16_le include write_i16_le
+from .read_i32_be include read_i32_be
+from .write_i32_be include write_i32_be
+from .read_i32_le include read_i32_le
+from .write_i32_le include write_i32_le
+from .read_i64_be include read_i64_be
+from .write_i64_be include write_i64_be
+from .read_i64_le include read_i64_le
+from .write_i64_le include write_i64_le
+from .read_i128_be include read_i128_be
+from .write_i128_be include write_i128_be
+from .read_i128_le include read_i128_le
+from .write_i128_le include write_i128_le
+from .read_f32_be include read_f32_be
+from .write_f32_be include write_f32_be
+from .read_f32_le include read_f32_le
+from .write_f32_le include write_f32_le
+from .read_f64_be include read_f64_be
+from .write_f64_be include write_f64_be
+from .read_f64_le include read_f64_le
+from .write_f64_le include write_f64_le
+from .read_varuint include read_varuint
+from .read_varuint include VarUInt
+from .encode_varuint include encode_varuint
+from .reader include reader
+from .reader include Reader
+from .reader_position include reader_position
+from .reader_remaining include reader_remaining
+from .reader_peek include reader_peek
+from .reader_skip include reader_skip
+from .reader_read_exact include reader_read_exact
+from .reader_read_until include reader_read_until
+from .buffer include buffer
+from .buffer include Buffer
+from .buffer_size include buffer_size
+from .buffer_append include buffer_append
+from .buffer_reserve include buffer_reserve
+from .buffer_clear include buffer_clear
+from .buffer_freeze include buffer_freeze
+from .buffer_extend include buffer_extend
+from .buffer_truncate include buffer_truncate
+from .view include view
+from .view include View
+from .view_size include view_size
+from .view_get include view_get
+from .view_slice include view_slice
+from .view_copy_bytes include view_copy_bytes
+from .bit_reader include bit_reader
+from .bit_reader include BitReader
+from .bit_reader_position include bit_reader_position
+from .bit_reader_remaining include bit_reader_remaining
+from .bit_reader_limit include bit_reader_limit
+from .bit_reader_read include bit_reader_read
+from .bit_writer include bit_writer
+from .bit_writer include BitWriter
+from .bit_writer_position include bit_writer_position
+from .bit_writer_write include bit_writer_write
+from .bit_writer_finish include bit_writer_finish

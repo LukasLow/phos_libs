@@ -1,0 +1,395 @@
+api module:
+    docs:
+        summary "IP-Adressen und Netzwerkadressen"
+        description """
+            ```phos
+            import "phos_libs":net_ip as net
+
+            def main():
+                address := net:parse_ipv4("192.0.2.255") || net:Ipv4Addr(0, 0, 0, 0)
+                print(address.text())
+                print(net:parse_ipv4("192.0.2.256"))
+            ```
+
+            Die Ausgaben sind `192.0.2.255` und `Err(OctetOutOfRange)`.
+
+            `parse_ipv4` liest genau vier nichtleere ASCII-Dezimaloktette von 0 bis 255,
+            getrennt durch Punkte. Führende Nullen (außer der einzelnen Null), Leerzeichen,
+            Vorzeichen, andere Unicode-Ziffern, fehlende oder zusätzliche Oktette werden
+            abgelehnt. `Ipv4ParseErr` unterscheidet `InvalidSyntax` und
+            `OctetOutOfRange` (ein bereits gelesenes Oktett überschreitet 255).
+
+            `Ipv4Addr` besitzt vier `U8`-Felder (`first`, `second`, `third`, `fourth`).
+            `Ipv4Addr.text()` erzeugt die kanonische Darstellung ohne führende Nullen.
+            Auch direkt aus vier Oktetten konstruierte Adressen sind gültig; die Syntax
+            legt keine Routing- oder Nutzbarkeitsregeln für Adressen fest.
+
+            Der Parser liest den geliehenen String byteweise, ohne die Eingabe zu kopieren,
+            und benötigt nur eine konstante Menge zusätzlichen Speichers. IPv6 wird
+            über die getrennte gemeinsame Adress-API unten unterstützt.
+            Im Unterschied zu Go `netip.ParseAddr` akzeptiert `parse_ipv4` ausschließlich
+            IPv4-Schreibweisen: Auch gültiges IPv6 wie `::1`, IPv4-gemappte IPv6-Adressen
+            wie `::ffff:192.0.2.1` und IPv6-Zonenkennungen werden abgelehnt. Der konkrete
+            Fehlertyp hängt vom zuerst erkannten Fehler ab: `::1` liefert `InvalidSyntax`,
+            `2001:db8::1` bereits `OctetOutOfRange` wegen des Präfixes 2001.
+            Namensauflösung und IP-Präfixe sind getrennte Module; hier erfolgt
+            keine Namensauflösung oder Socket-I/O.
+
+            ## Gemeinsame numerische Adresse
+
+            `IpAddr` ist eine Variante `Ipv4(Ipv4Addr)` oder
+            `Ipv6(Ipv6Addr)`. Die IPv6-Adresse besitzt acht U16-Wörter
+            (`first` bis `eighth`) in Netzwerkreihenfolge; jeder Wert ist
+            gültig. `parse_ip(Str)` erkennt beide Familien, ohne
+            Namensauflösung, Port, Präfix oder Zone. `parse_ipv6(Str)`
+            akzeptiert ausschließlich IPv6, auch mit abschließend eingebettetem
+            IPv4. Keine Kürzung oder automatische Umdeutung einer Familie.
+            `IpParseErr` unterscheidet `InvalidSyntax`, `OctetOutOfRange` und
+            `InvalidByteLength`. Der gemeinsame Parser verwirft mehr als 45
+            Bytes früh; ein gültiges IPv6-Literal ist nie länger. Die alte
+            `parse_ipv4`-API bleibt strikt mit ihren bisherigen Fehlern.
+
+            `address_text(IpAddr)` erzeugt kanonische Ausgabe, `ipv6_text(Ipv6Addr)`
+            die IPv6-Variante: Kleinschreibung, keine führenden Nullen, längste
+            Nullfolge ab zwei Wörtern, bei Gleichstand die erste (RFC 5952).
+            Gemappte IPv6-Adressen genau `::ffff:0:0/96` werden als
+            `::ffff:d.d.d.d` formatiert; andere eingebettete IPv4-Tails
+            kanonisch als hexadezimale IPv6-Wörter. `address_bytes` liefert
+            vier oder 16 Bytes in Netzwerkreihenfolge, `address_from_bytes`
+            rekonstruiert ausschließlich diese Längen. `compare_addresses`
+            liefert -1/0/1, IPv4 vor IPv6, innerhalb einer Familie numerisch
+            und damit in Netzwerkbyte-Reihenfolge.
+
+            ```phos
+            import "phos_libs":net_ip as net
+
+            def main():
+                addr := net:parse_ip("2001:0DB8:0:0:1:0:0:1") || net:IpAddr.Ipv4(net:Ipv4Addr(0,0,0,0))
+                print(net:address_text(addr))
+                bytes := net:address_bytes(addr)
+                print(bytes)
+                mapped := net:parse_ip("::FFFF:C000:0201") || net:IpAddr.Ipv4(net:Ipv4Addr(0,0,0,0))
+                print(net:address_text(mapped))
+                flags := net:classify_address(mapped)
+                print(flags.mapped)
+                print(net:compare_addresses(addr, mapped))
+                print(net:parse_ip("1::2::3"))
+            ```
+
+            ```text
+            2001:db8::1:0:0:1
+            [32, 1, 13, 184, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]
+            ::ffff:192.0.2.1
+            true
+            1
+            Err(InvalidSyntax)
+            ```
+
+            `classify_address` liefert sechs konkrete Flags für die
+            **tatsächliche** Adressfamilie:
+
+            - unspecified: 0.0.0.0 oder ::;
+            - loopback: 127/8 oder ::1;
+            - private: RFC 1918 (10/8, 172.16/12, 192.168/16) oder IPv6-ULA
+              fc00::/7, keine allgemeine „nicht global“ Aussage;
+            - link_local: 169.254/16 beziehungsweise fe80::/10 (unicast);
+            - multicast: 224/4 beziehungsweise ff00::/8;
+            - mapped: ausschließlich IPv6 ::ffff:0:0/96.
+
+            `mapped_ipv4(IpAddr) -> Ipv4Addr?` extrahiert nur explizit die
+            eingebettete IPv4-Adresse, ansonsten None. Zum Beispiel bleibt eine
+            gemappte Loopback-Adresse IPv6, hat mapped=true und loopback=false;
+            der Aufrufer kann die extrahierte IPv4 separat klassifizieren.
+            Diese Flags sind keine Routing-, Sicherheits- oder Zugriffsentscheidung.
+
+            ## Numerische Socket-Adressen und Host/Port
+
+            `SocketAddress` unterscheidet `Ipv4(Ipv4Addr, U16)` und
+            `Ipv6(Ipv6Addr, U16, Str)`. Die IPv6-Zone ist eine opake, rohe
+            Kennung (leerer String = keine Zone). `socket_address` übernimmt
+            den numerischen IP-Wert und prüft die Zone; `parse_socket_address`
+            akzeptiert ausschließlich numerische Adressen, weder Hostnamen
+            noch einen leeren Bind-Host. `socket_address_text` formatiert
+            kanonische IP-Ausgabe, Port und gegebenenfalls Zone; auch direkt
+            konstruierte Varianten werden auf gültige Zonen geprüft.
+
+            `split_host_port(Str) -> Result[HostPort, SocketAddressErr]` trennt
+            einen numerischen oder rein lexikalischen Host und einen Port.
+            IPv6 muss dabei in eckigen Klammern stehen; die zurückgegebene
+            Host-Zeichenfolge hat keine Klammern. `join_host_port(Str, U16)`
+            nimmt einen unklammerten Host und erzeugt bei IPv6 Klammern.
+            Hostnamen bleiben unverändert, auch Großschreibung und abschließender
+            Punkt. Erlaubt sind gewöhnliche ASCII-Labels bis 63 Bytes (Buchstaben,
+            Ziffern, innere Bindestriche) und insgesamt bis 254 Bytes; kein IDNA
+            oder DNS. Der leere Host ist nur für diese beiden lexikalischen
+            Funktionen als Bind-Wildcard erlaubt. Ein numerisch aussehender Host
+            ist noch keine geprüfte IP-Adresse; dafür ist die numerische API nötig.
+
+            Ports sind 1–5 ASCII-Dezimalziffern (führende Nullen zulässig),
+            0 bis 65535; die Ausgabe ist dezimal ohne führende Nullen.
+            Zonen sind 1–64 ASCII-Bytes aus Buchstaben, Ziffern, `-._~`.
+            `%` ist nur der rohe IPv6-Zonentrenner, keine URI-Prozentdekodierung;
+            keine Auflösung eines Interface-Namens in eine native Scope-ID.
+            IPv4-Zonen sind nicht zulässig. Keine Flow-Labels, Systemabfragen,
+            DNS, Verbindung oder Socket-I/O.
+
+            ```phos
+            from "phos_libs":net_ip import parse_socket_address, socket_address_text, SocketAddressErr, split_host_port, join_host_port
+
+            def canonical(input Str) -> Result[Str, SocketAddressErr]:
+                address := parse_socket_address(input)?
+                return socket_address_text(address)?
+
+            def main():
+                print(canonical("[FE80::1%eth0]:00080"))
+                print(canonical("127.0.0.1:65536"))
+                print(canonical("example.test:443"))
+                print(split_host_port("example.test:443"))
+                print(join_host_port("::1", 42))
+            ```
+
+            ```text
+            Ok("[fe80::1%eth0]:80")
+            Err(PortOutOfRange)
+            Err(InvalidAddress)
+            Ok(HostPort { host: "example.test", port: 443 })
+            Ok("[::1]:42")
+            ```
+
+            `SocketAddressErr` unterscheidet `InvalidHostPort`, `InvalidPort`,
+            `PortOutOfRange`, `InvalidAddress`, `InvalidZone`. Der zuerst
+            erkannte Fehler wird gemeldet. DNS (#27), Präfixrechnung (#30),
+            native Socketoperationen (#32) und Auflösung von Zonen bleiben getrennt.
+
+            ## Adressen ohne Port: ASCII, Zone, Ganzzahl und Nachbarn
+
+            `parse_ip` und `parse_ip_ascii(input Slice[U8])` verwenden dieselbe
+            strikte numerische Grammatik für IPv4 und IPv6. Der ASCII-Einstieg
+            liest geliehene Bytes direkt (auch Ausschnitte); kein String-Aufbau,
+            keine Dekodierung oder Namensauflösung. Nicht-ASCII-Bytes, Ports,
+            Zonen und Präfixe bleiben dort Fehler. `IpAddr` bleibt der alte
+            numerische Wert ohne Zone und ohne Heap-Feld.
+
+            `parse_scoped_address(text Str)` ist der ausdrückliche Adress-Einstieg
+            mit optionalem IPv6-Zonenlabel; er liefert `ScopedAddress` mit
+            `address IpAddr` und `zone Str`. Leere Zone bedeutet keine Scope-Angabe.
+            Eine vorhandene Zone nach `%` muss 1–64 ASCII-Zeichen aus
+            Buchstaben, Ziffern, `-._~` enthalten. Groß-/Kleinschreibung bleibt
+            unverändert, kein URI-Percent-Decoding (`%25en0` bezeichnet roh
+            `25en0`), kein OS-Interface-Lookup. IPv4 darf keine Zone haben.
+            Der Gesamteingang ist auf 110 Bytes begrenzt. `scoped_address` erzeugt
+            geprüfte Werte; `with_zone(value, zone)` setzt oder löscht die Zone
+            ohne Änderung der numerischen Adresse. `scoped_address_text` und
+            `scoped_address_expanded_text` prüfen auch direkt konstruierte Werte.
+
+            `address_expanded_text(IpAddr)` beziehungsweise `ipv6_expanded_text`
+            geben IPv6 in acht vierstelligen kleingeschriebenen Hex-Gruppen aus,
+            auch IPv4-gemappte IPv6-Adressen. IPv4 bleibt kanonisch. Die vorhandene
+            RFC-5952-Ausgabe `address_text` wird nicht geändert.
+
+            `ipv4_integer(Ipv4Addr)` / `ipv4_from_integer(U32)` sowie
+            `ipv6_integer(Ipv6Addr)` / `ipv6_from_integer(U128)` konvertieren
+            verlustfrei in/aus vorzeichenlosen Ganzzahlen in Netzwerkbyteordnung.
+            `next_address(IpAddr)` und `previous_address(IpAddr)` liefern optional
+            `IpAddr` derselben Familie, am jeweiligen Maximum/Minimum `None`,
+            niemals Wraparound oder implizites Unmap. Für Adressen mit Zone gibt es die unten
+            beschriebenen geprüften Nachbarfunktionen.
+
+            ```phos
+            import "phos_libs":net_ip as net
+
+            def main():
+                input List[U8] := [49, 50, 55, 46, 48, 46, 48, 46, 49]
+                address := net:parse_ip_ascii(input) || net:IpAddr.Ipv4(net:Ipv4Addr(0,0,0,0))
+                print(net:address_text(address))
+                scoped := net:parse_scoped_address("FE80::1%en0") || net:ScopedAddress(address!copy, "")
+                print(net:scoped_address_text(scoped))
+                print(net:scoped_address_expanded_text(scoped))
+                print(net:ipv4_integer(net:ipv4_from_integer(4294967295)))
+                print(net:next_address(net:IpAddr.Ipv4(net:Ipv4Addr(255,255,255,255))))
+            ```
+
+            ```text
+            127.0.0.1
+            Ok("fe80::1%en0")
+            Ok("fe80:0000:0000:0000:0000:0000:0000:0001%en0")
+            4294967295
+            None
+            ```
+
+            `ScopedAddressErr` enthält die bisherigen numerischen `IpParseErr`
+            als Ursache und den getrennten `InvalidZone`-Fehler. Bei mehreren
+            Defekten gilt der zuerst erkannte Fehler. Kein Präfix-, DNS-, Ping-,
+            Socket- oder Scope-ID-Resolver-Vertrag ist damit verbunden.
+
+            ## Familien, Segmente, Reverse-Namen und ausgewählte Adressbereiche
+
+            `address_family(IpAddr)` liefert `AddressFamily.Ipv4` oder `.Ipv6`,
+            `address_bit_width(family)` die Breite 32 oder 128. `is_valid_ip(text,
+            family)` benutzt exakt den vorhandenen strikten numerischen Parser der
+            gewählten Familie; Zonen und Ports gehören nicht zu diesem Vertrag.
+            `ipv6_segments(Ipv6Addr)` liest acht U16-Wörter in Netzwerkreihenfolge,
+            `ipv6_from_segments(parts Slice[U16])` baut daraus eine IPv6-Adresse,
+            bei anderer Länge `Err(InvalidCount(actual))`. Die festen Felder und die
+            bisherigen Konstruktoren bleiben bestehen.
+
+            `reverse_pointer(IpAddr)` erstellt lediglich den DNS-Namen: umgekehrte
+            IPv4-Oktette unter `in-addr.arpa`, 32 umgekehrte Hex-Nibbles unter
+            `ip6.arpa`, jeweils ohne Schluss-Punkt. Kein DNS-Lookup. IPv4-gemappte
+            IPv6 bleiben IPv6; eine numerische Projektion aus `ScopedAddress` ist
+            explizit, kein automatisches Entfernen der Zone.
+
+            `compare_scoped_addresses(left, right)` liefert `Result[Int,
+            ScopedAddressErr]`, prüft beide Zonen einschließlich direkt konstruierter
+            Werte, ordnet zuerst numerisch wie `compare_addresses`, bei Gleichheit
+            dann nach den rohen ASCII-Zonenbytes (leer zuerst, Groß-/Kleinschreibung
+            unterschieden). Gleiche lokale Zonenlabels auf verschiedenen Rechnern
+            beweisen keine gleiche OS-Schnittstelle. Die Nachbarfunktionen behalten
+            das Label ohne Prüfung der lokalen Schnittstellen bei.
+
+            `ipv4_to_mapped(Ipv4Addr)` konstruiert `::ffff:0:0/96` mit den vier
+            IPv4-Oktetten, `mapped_ipv4(IpAddr)` ist die bestehende ausdrückliche
+            Gegenoperation. `ipv4_compatible_bits` liefert nur die historische
+            `::/96` Bitform, als Übergangsverfahren veraltet (`0.0.0.0` und
+            `0.0.0.1` ergeben `::` und `::1`). `six_to_four_ipv4(IpAddr)` liest
+            bei `2002::/16` die eingebetteten IPv4-Bits; `teredo_fields(IpAddr)`
+            entpackt bei `2001::/32` Server- und komplementierte Client-IPv4,
+            Flags und komplementierten U16-Port. Andere Adressen ergeben `None`.
+            Hier werden Bitfelder gelesen, keine Tunnel gestartet, kein NAT-
+            oder Erreichbarkeitsnachweis und keine Autorisierungsentscheidung.
+
+            `special_use(IpAddr)` liefert positive Mitgliedschaften in **ausgewählten**
+            festen Bereichen, ergänzend zur unveränderten `classify_address`:
+            Dokumentation (IPv4 TEST-NET-1/2/3, IPv6 `2001:db8::/32`, `3fff::/20`),
+            Benchmark (`198.18.0.0/15`, `2001:2::/48`), Shared Address Space
+            (`100.64.0.0/10`), beschränkter IPv4-Broadcast (`255.255.255.255`),
+            oberer reservierter IPv4-Bereich (`240.0.0.0/4`, einschließlich des
+            Broadcast-Bitwerts), veraltetes IPv6 Site-Local (`fec0::/10`) und
+            6to4/Teredo. Mehrere Flags können zugleich gelten. Mapped-Adressen
+            bleiben IPv6. `ipv6_multicast_scope(Ipv6Addr)` gibt das rohe Vierbit-
+            Scopefeld (auch reservierte Werte) bei `ff00::/8`, sonst `None`.
+            Keine vollständige IANA-Klassifikation: alle Flags false bedeutet
+            weder global erreichbar noch sicher, und eine Scope-/Präfixbezeichnung
+            ist keine Zugriffs- oder Routingentscheidung.
+
+            ```phos
+            import "phos_libs":net_ip as net
+
+            def main():
+                value := net:parse_ip("192.0.2.45") || net:IpAddr.Ipv4(net:Ipv4Addr(0,0,0,0))
+                family := net:address_family(value)
+                print(family, net:address_bit_width(family))
+                print(net:is_valid_ip("::1", family))
+                print(net:reverse_pointer(value))
+                print(net:ipv6_text(net:ipv4_to_mapped(net:Ipv4Addr(192,0,2,45))))
+                special := net:special_use(value)
+                print(special.documentation, special.shared)
+            ```
+
+            ```text
+            Ipv4 32
+            false
+            45.2.0.192.in-addr.arpa
+            ::ffff:192.0.2.45
+            true false
+            ```
+
+            ## Zonen und eigene Ausgabepuffer
+
+            `parse_scoped_address_ascii` und `parse_socket_address_ascii` leihen
+            `Slice[U8]` aus und prüfen dieselbe Grammatik wie die String-Varianten.
+            Nur eine zurückgegebene Zone braucht eigenen Textspeicher.
+            `next_scoped_address` und `previous_scoped_address` liefern
+            `Result[ScopedAddress?, ScopedAddressErr]`. Eine ungültige Zone ergibt
+            `Err(InvalidZone)`, eine überschrittene Familiengrenze `Ok(None)`.
+            `with_port(endpoint, port)` erhält die Adresse samt Zone.
+            `with_address(endpoint, replacement)` übernimmt die komplette neue
+            `ScopedAddress` und behält den Port. Beide liefern einen neuen Endpunkt.
+
+            `append_address_text` und `append_address_bytes` hängen an eine
+            `List[U8]!mut` den kanonischen ASCII-Text bzw. die vier oder sechzehn
+            Netzwerkbytes einer `IpAddr` an. Ein Abschlussbyte wird nicht ergänzt.
+            `append_scoped_address_text` prüft zuerst die Zone und gibt die Anzahl
+            angehängter Bytes zurück. Bei einem Fehler bleibt die Liste unverändert.
+            Für reine Netzwerkbytes muss man die numerische Adresse ausdrücklich
+            über das Feld `address` auswählen.
+
+            ```phos
+            import "phos_libs":net_ip as net
+
+            def main():
+                data List[U8] := [58, 58, 49, 37, 97]
+                local := net:parse_scoped_address_ascii(data) || net:ScopedAddress(net:broadcast(), "")
+                buffer List[U8] := [35]
+                print(net:append_scoped_address_text(buffer!mut, local))
+                bad := net:ScopedAddress(net:broadcast(), "en0")
+                print(net:append_scoped_address_text(buffer!mut, bad))
+                print(buffer)
+                print(net:next_scoped_address(net:ScopedAddress(net:broadcast(), "")))
+                flags := net:address_scope(net:all_nodes())
+                print(flags.multicast, flags.link_local, flags.global_unicast)
+            ```
+
+            ```text
+            Ok(5)
+            Err(InvalidZone)
+            [35, 58, 58, 49, 37, 97]
+            Ok(None)
+            true true false
+            ```
+
+            ## Benannte Adressen und Reichweite
+
+            `unspecified(family)` gibt `0.0.0.0` bzw. `::` zurück, `loopback(family)`
+            gibt `127.0.0.1` bzw. `::1` zurück. Die Familie ist `AddressFamily.Ipv4`
+            oder `AddressFamily.Ipv6`. `broadcast()`, `all_nodes()` und `all_routers()`
+            liefern `255.255.255.255`, `ff02::1` und `ff02::2`. Jedes Ergebnis ist
+            eine eigene `IpAddr`.
+
+            `address_scope(value)` prüft die Adressbits der ursprünglichen Familie.
+            Die folgenden Merkmale können sich überschneiden.
+
+            - `broadcast` bezeichnet den begrenzten IPv4-Broadcast. Ein gerichteter
+              Broadcast erfordert zusätzlich eine Netzmaske und wird hier nicht bestimmt.
+            - `multicast` umfasst IPv4 224/4 und IPv6 ff00::/8. `unicast` schließt
+              Multicast, begrenzten Broadcast und die beiden unspezifizierten Werte aus.
+            - `interface_local`, `link_local` und `site_local` erkennen bei IPv6-Multicast
+              die Scope-Werte 1, 2 und 5 unabhängig von den Flagbits. Link-Local umfasst
+              auch IPv4 224.0.0.0/24 und die Link-Local-Unicast-Bereiche. Site-Local
+              schließt den veralteten Bereich fec0::/10 ein.
+            - `global_unicast` folgt der strukturellen Go-Definition für Unicast ohne
+              Loopback und Link-Local. Beispielsweise hat `10.0.0.1` zugleich
+              `private` und `global_unicast`. Mapped-IPv6 bleibt auch hier IPv6.
+            - `reserved` umfasst IPv4 240/4 und bei IPv6 die festen Blöcke ::/3,
+              4000:: bis einschließlich fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff und
+              fe00::/9. Diese Einordnung kann sich mit Spezialzwecken überschneiden.
+
+            Aus diesen Merkmalen folgt weder öffentliche Erreichbarkeit noch eine
+            Zugriffserlaubnis.
+        """
+
+from .ipv4_addr include Ipv4Addr
+from .ipv4_parse_err include Ipv4ParseErr
+from .parse_ipv4 include parse_ipv4
+from .ip_parse_err include IpParseErr
+from .ipv6_addr include Ipv6Addr
+from .parse_ipv6 include parse_ipv6
+from .ip_addr include IpAddr
+from .parse_ip include parse_ip, parse_ip_ascii
+from .address_text include address_text, ipv6_text, ipv6_expanded_text, address_expanded_text, append_address_text
+from .address_bytes include address_bytes, address_from_bytes, append_address_bytes
+from .compare_addresses include compare_addresses
+from .classify_address include AddressClass, classify_address, mapped_ipv4
+from .socket_address include SocketAddress, HostPort, SocketAddressErr
+from .host_port include split_host_port, join_host_port
+from .scoped_address include ScopedAddress, ScopedAddressErr, scoped_address, with_zone, parse_scoped_address, parse_scoped_address_ascii, scoped_address_text, append_scoped_address_text, scoped_address_expanded_text, compare_scoped_addresses, next_scoped_address, previous_scoped_address
+from .address_integer include ipv4_integer, ipv4_from_integer, ipv6_integer, ipv6_from_integer
+from .address_neighbor include next_address, previous_address
+from .address_family include AddressFamily, address_family, address_bit_width, is_valid_ip
+from .ipv6_segments include Ipv6SegmentErr, ipv6_segments, ipv6_from_segments
+from .reverse_pointer include reverse_pointer
+from .address_transition include ipv4_to_mapped, ipv4_compatible_bits, six_to_four_ipv4, TeredoFields, teredo_fields
+from .address_special_use include AddressSpecialUse, special_use, ipv6_multicast_scope
+from .address_constants include unspecified, loopback, broadcast, all_nodes, all_routers
+from .address_scope include AddressScope, address_scope
+from .endpoint include socket_address, parse_socket_address, socket_address_text, parse_socket_address_ascii, with_address, with_port

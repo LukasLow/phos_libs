@@ -1,0 +1,16 @@
+api module:
+    docs:
+        summary "Kommandozeilenargumente und Fehlerausgabe"
+        description """
+            `import "phos_libs":cli_args as cli`
+
+            `cli:args()` liefert `Result[List[Str], Str]` ohne Programmnamen.
+            Leere Argumente und `--` bleiben erhalten. Ungültiges UTF-8 führt zu
+            einem Fehler. `cli:stderr(message)` schreibt eine Zeile auf den Fehlerkanal.
+        """
+        example:
+            args := cli:args() || []
+            print(args.len())
+
+from .args include args
+from .stderr include stderr

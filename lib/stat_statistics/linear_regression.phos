@@ -1,0 +1,21 @@
+from "phos_libs":math_numerics import fma, is_finite
+from .covariance import products, rescale
+from .stats_err import StatsErr
+
+type Regression all:
+    slope F64
+    intercept F64
+
+def linear_regression(xs Slice[F64], ys Slice[F64]) -> Result[Regression, StatsErr]:
+    sums := products(xs, ys)?
+    if sums.xx == 0.0:
+        return Err(StatsErr.ConstantInput)
+    ratio := sums.xy / sums.xx
+    slope F64 := rescale(sums.xy, sums.xx, sums.vertical.scale, sums.horizontal.scale, true)?
+    # Compute the intercept without rounding either mean to its large origin.
+    base := fma(-slope, sums.horizontal.origin, sums.vertical.origin)
+    residual := fma(-ratio, sums.horizontal.offset, sums.vertical.offset)
+    intercept F64 := fma(residual, sums.vertical.scale, base)
+    if not is_finite(slope) or not is_finite(intercept):
+        return Err(StatsErr.NumericOverflow)
+    return Regression(slope, intercept)

@@ -1,0 +1,42 @@
+from "phos_libs":net_ip import IpAddr, ipv4_integer, ipv6_integer
+from .ip_range_types import Prefix, IpRangeErr, same_family
+from .prefix import prefix
+
+# Only a contiguous network mask (ones followed by zeros) is accepted.
+# No wildcard/hostmask inference even for a syntactically valid address.
+def length32(value U32) -> Result[Int, IpRangeErr]:
+    one U32 := 1
+    length := 0
+    zero_seen := false
+    for index in 0..32:
+        if (value & (one << (31-index))) != 0:
+            if zero_seen:
+                return Err(IpRangeErr.InvalidMask)
+            length += 1
+        else:
+            zero_seen = true
+    return length
+
+def length128(value U128) -> Result[Int, IpRangeErr]:
+    one U128 := 1
+    length := 0
+    zero_seen := false
+    for index in 0..128:
+        if (value & (one << (127-index))) != 0:
+            if zero_seen:
+                return Err(IpRangeErr.InvalidMask)
+            length += 1
+        else:
+            zero_seen = true
+    return length
+
+def prefix_from_mask(value IpAddr, mask IpAddr) -> Result[Prefix, IpRangeErr]:
+    if not same_family(value,mask):
+        return Err(IpRangeErr.FamilyMismatch)
+    match mask:
+        IpAddr.Ipv4(addr):
+            length := length32(ipv4_integer(addr))?
+            return prefix(value,length)?
+        IpAddr.Ipv6(addr):
+            length := length128(ipv6_integer(addr))?
+            return prefix(value,length)?

@@ -1,0 +1,337 @@
+api module:
+    docs:
+        summary "Ausrichtung und Formatierung von Text und Zahlen"
+        description """
+            Die Breiten von `pad_left`, `pad_right` und `format_text` zählen Unicode-Skalarwerte.
+            `pad_left` fügt ASCII-Leerzeichen links ein,
+            `pad_right` rechts. Der ursprüngliche Text bleibt unverändert.
+
+            ```phos
+            import "phos_libs":text_format as format
+
+            def main():
+                print(format:pad_left("ä😀", 4))
+                print(format:pad_right("ä😀", 4))
+                print(format:pad_left("", 2))
+                print(format:pad_right("abc", 1))
+                print(format:pad_left("abc", -1))
+            ```
+
+            Die ersten beiden Ergebnisse sind `Ok("  ä😀")` und
+            `Ok("ä😀  ")`. Die leere Eingabe ergibt zwei Leerzeichen.
+            Zu kleine Breiten schneiden nichts ab. Negative Breiten ergeben
+            `Err(NegativeWidth(-1))`.
+
+            Beide Funktionen haben die Signatur `(value Str, width Int) ->
+            Result[Str, FormatErr]`. Die Ausgabe besitzt ihren eigenen Puffer.
+            Ein kombinierender Akzent zählt als eigener Skalarwert; ein Tabulator
+            oder ein Emoji kann auf dem Bildschirm eine andere Breite haben.
+
+            ## Ausgabe-Bytebudget
+
+            Bei Breiten aus nicht vertrauenswürdigen Quellen genügt es nicht, nur
+            den Breitenwert zu begrenzen. Ein vorhandener Mehrbyte-Text kann schon
+            größer sein als das Budget. Für B UTF-8-Bytes und S Skalarwerte benötigt
+            die Ausgabe B + max(0, width - S) Bytes. Jedes eingefügte ASCII-
+            Leerzeichen kostet ein Byte. Prüfe deshalb zuerst die vorhandene Länge
+            (`text:byte_len` zählt ohne Kopie), dann die Differenz gegen das noch
+            verfügbare Budget. So entsteht auch bei sehr großen Eingabewerten kein
+            arithmetischer Überlauf durch eine vorschnelle Addition.
+
+            ```phos
+            import "phos_libs":text_format as format
+            import "phos_libs":text_string as text
+
+            def fits_padding_budget(value Str, width Int, budget Int) -> Bool:
+                if width < 0 or budget < 0:
+                    return false
+                input_bytes := text:byte_len(value)
+                if input_bytes > budget:
+                    return false
+                scalar_count := len(value)
+                if width <= scalar_count:
+                    return true
+                return width - scalar_count <= budget - input_bytes
+
+            def main():
+                value := "ä😀"
+                if fits_padding_budget(value, 4, 8):
+                    print(format:pad_left(value, 4))
+                    print(format:pad_right(value, 4))
+                print(fits_padding_budget(value, 4, 7))
+                print(fits_padding_budget("abc", 1, 2))
+                print(fits_padding_budget("abc", 1, 3))
+                print(fits_padding_budget("", 0, 0))
+                print(fits_padding_budget("", 1, 0))
+                print(fits_padding_budget("", -1, 8))
+                print(fits_padding_budget("", 0, -1))
+                print(fits_padding_budget("😀", 9223372036854775807, 65536))
+            ```
+
+            Dieser aufrufseitige Schutz ist ein Budget für die logische
+            UTF-8-Ausgabelänge, kein Limit für den gesamten Prozessspeicher.
+            Eingabe, bestehende Ausgaben und Allokator-Overhead benötigen ebenfalls
+            Platz. Die Anwendung muss auch dafür ein passendes Budget wählen.
+
+            `FormatErr.OutputTooLarge(width)` meldet eine nicht darstellbare
+            Ausgabegröße: Die native Grenze unterscheidet Skriptbreite
+            (`Int`) von tatsächlicher UTF-8-Kapazität (`usize`) und begrenzt
+            die Byteanzahl auf höchstens `isize::MAX`, die Kapazitätsgrenze
+            des Rust-Strings. Die Prüfung per `checked_add` erfolgt vor
+            `String::try_reserve_exact`. Beispielsweise verlangt ein einzelnes
+            `ä` bei Breite `9223372036854775807` auf einem 64-Bit-System ein
+            Byte mehr als `isize::MAX`: typisierter Größenfehler ohne
+            Reservierungsversuch. Auf kleineren Adressbreiten greift bereits die
+            geprüfte Umrechnung bzw. die dort kleinere Kapazitätsgrenze.
+
+            `FormatErr.AllocationFailed(width)` steht dagegen für einen Fehler
+            der anschließenden falliblen Reservierung. Ein gültiger Größenwert
+            ist keine Garantie für verfügbare Ressourcen. Auch eine erfolgreiche
+            Reservierung kann bei Overcommit nicht garantieren, dass beim späteren
+            Schreiben genug physischer Speicher verfügbar ist.
+
+            Referenz: [Rust String::try_reserve_exact](https://doc.rust-lang.org/std/string/struct.String.html#method.try_reserve_exact)
+            und [String::push](https://doc.rust-lang.org/std/string/struct.String.html#method.push).
+
+            ## Skalare Präzision, Füllzeichen und Ausrichtung
+
+            ```phos
+            import "phos_libs":text_format as format
+
+            def main():
+                print(format:format_text("é𐐀", 4, format:TextPrecision.Limit(1), format:TextAlignment.Center, 128512, 14))
+                print(format:format_text("é𐐀", 4, format:TextPrecision.Limit(1), format:TextAlignment.Center, 128512, 13))
+                print(format:format_text("ab", 3, format:TextPrecision.Unlimited, format:TextAlignment.Center, 42, 3))
+                print(format:format_text("é", 0, format:TextPrecision.Limit(1), format:TextAlignment.Left, 32, 1))
+            ```
+
+            Die Ergebnisse sind `Ok("😀é😀😀")`, `Err(OutputLimitExceeded(13))`,
+            `Ok("ab*")` und `Ok("e")`.
+
+            `format:format_text(value Str, width Int, precision format:TextPrecision,
+            alignment format:TextAlignment, fill U32, byte_limit Int) -> Result[Str, TextFormatErr]`
+            ist die zusätzliche, begrenzte Text-API. Zuerst wird der durch
+            `format:TextPrecision.Limit(scalars)` ausgewählte Skalarpräfix betrachtet.
+            `Unlimited` lässt den Text ungekürzt. Präzision null gibt leeren
+            Inhalt; sie schneidet keine UTF-8-Sequenz mitten im Skalar ab,
+            kann aber ein Graphem, etwa einen kombinierenden Akzent, trennen.
+            Danach stellt die Mindestbreite die Anzahl von Unicode-Skalarwerten
+            ein, nie die Terminalspaltenzahl. `format:TextAlignment.Left` lässt Text
+            links, `Right` rechts; `Center` teilt die Füllung, bei ungeradem
+            Rest liegt der zusätzliche Skalar rechts (Rust-Politik). Python
+            `str.center` kann ihn links platzieren.
+
+            `fill` ist genau ein Unicode-Skalar als `U32`: zum Beispiel
+            32 (Leerzeichen), 42 (*), 30028 (界), 128512 (😀).
+            Surrogate und Werte über U+10FFFF werden auch bei null notwendiger
+            Füllung abgelehnt. Nullbyte und kombinierende Zeichen sind zulässige
+            Skalare; es gibt keine Terminal- oder Darstellungsvalidierung.
+
+            `byte_limit` zählt alle tatsächlichen UTF-8-Ausgabebytes, einschließlich
+            der Präfixbytes und sämtlicher Füllzeichen. Erst nach geprüften
+            Differenzen und Division durch die Bytebreite des Füllzeichens wird
+            der Ergebnispuffer reserviert. Bei zu langem Präfix endet die Messung
+            am ersten Skalar oberhalb des Budgets. Keine Vollkopie des Eingabetexts
+            oder separate Präfix-/Padding-String-Allokation. Ein unerfüllbares
+            Budget liefert `OutputLimitExceeded(limit)`, auch bei enormer Breite;
+            es gibt keine Teilausgabe. Ein Bytebudget ist kein zugesichertes
+            Prozessspeicher- oder Laufzeitlimit.
+
+            `TextFormatErr` enthält den unveränderten alten `FormatErr`
+            und zusätzlich `NegativePrecision(precision)`, `InvalidFill(fill)`,
+            `InvalidByteLimit(limit)` und `OutputLimitExceeded(limit)`. Die
+            bestehenden Funktionen `pad_left` und `pad_right` behalten ihren
+            Vertrag und ihre Fehlervarianten.
+
+            ## Ganze Zahlen
+
+            ```phos
+            import "phos_libs":text_format as format
+
+            def main():
+                print(format:format_integer(-42, format:IntegerBase.HexLower, true, format:IntegerSign.Always, 9, 0, true, 9))
+                print(format:format_integer(42, format:IntegerBase.Octal, true, format:IntegerSign.Always, 9, 3, false, 9))
+                print(format:format_integer(0, format:IntegerBase.Decimal, true, format:IntegerSign.NegativeOnly, 0, 0, false, 1))
+                print(format:format_integer(-42, format:IntegerBase.HexLower, true, format:IntegerSign.Always, 9, 0, true, 8))
+            ```
+
+            Die Ergebnisse sind `Ok("-0x00002a")`, `Ok("   +0o052")`, `Ok("0")`
+            und `Err(OutputLimitExceeded(8))`.
+
+            `format:format_integer(value Int, base format:IntegerBase, prefix Bool, sign format:IntegerSign,
+            width Int, precision Int, zero_fill Bool, byte_limit Int) -> Result[Str, IntegerFormatErr]`
+
+            - `format:IntegerBase.Binary`, `Octal`, `Decimal`, `HexLower`, `HexUpper`
+              wählen Basis und Buchstabengröße. Bei `prefix=true` erhält die Zahl
+              `0b`, `0o`, keinen Dezimalpräfix, `0x` bzw. `0X`.
+            - Negative Werte, auch `Int::MIN`, werden in jeder Basis mit Minus und
+              Betrag ausgegeben (kein Zweierkomplement). `format:IntegerSign.NegativeOnly`
+              setzt sonst nichts; `Always` ein Plus, `Space` ein ASCII-Leerzeichen.
+              Das Minus hat Vorrang. Null zählt als nichtnegativ.
+            - `precision` ist die Mindestanzahl der Ziffern, nie eine Kürzung oder
+              Unterdrückung von Null; bei Präzision null bleibt `0` eine Ziffer.
+            - `width` ist die Mindestlänge der gesamten ASCII-Ausgabe, einschließlich
+              Signum, Präfix, Präzisionsnullen und Breitenfüllung. Ist die Zahl länger,
+              bleibt sie vollständig. Bei `zero_fill=false` werden links Leerzeichen
+              ergänzt, bei `true` nach Signum und Präfix weitere Nullen. Die beiden
+              expliziten Optionen Präzision und Nullfüllung wirken unabhängig.
+            - `byte_limit` zählt alle Ausgabebytes. Negative Breite, Präzision oder
+              Budget sind typisierte Fehler; zu kleines Budget ergibt
+              `OutputLimitExceeded(limit)` ohne Teilausgabe oder große Reservierung.
+              `FormatErr` bleibt unverändert und ist in `IntegerFormatErr` enthalten.
+              Eine darstellbare Ausgabe kann dennoch bei der Reservierung scheitern.
+              Das Bytebudget verspricht keinen maximalen Prozessspeicher.
+
+            Bewusste Unterschiede: Rusts native `LowerHex` für negative signed Werte
+            gibt Zweierkomplement aus, während Phos (wie Python und Go) einen
+            vorzeichenbehafteten Betrag darstellt. Für 42 liefert Go mit `%o` den Text `52`,
+            mit `%#o` `052`, mit `%O` `0o52` und mit `%#O` `0o052`. Phoss optionaler
+            Oktalpräfix `0o` entspricht hier `%O`. Die Go-Breitenregel bei alternativer
+            Nullfüllung und die C/Go-Unterdrückung von Null bei expliziter Präzision
+            null werden nicht übernommen. Python unterstützt keine ganzzahlige
+            Präzision im Formatstring; Phos definiert Mindestziffern separat.
+            Fließkomma, Bool/Debug, Writer und Formatstring-Grammatik sind nicht Teil
+            dieser Funktion.
+
+            ## Ganze Grapheme erhalten
+
+            `format:format_graphemes(value, width, maximum, alignment, fill, byte_limit)`
+            verwendet `text:boundaries`. Die Präzision `maximum` und die Mindestbreite
+            `width` zählen erweiterte Graphemcluster des Eingabetexts. So bleiben
+            kombinierende Zeichen, Flaggen und verbundene Emoji beim Kürzen zusammen.
+            Beide Grenzen müssen nichtnegativ sein. Für den vollständigen Text
+            genügt `len(value)` als Obergrenze.
+
+            Pro fehlendem Cluster wird ein Skalar eingefügt. Ein kombinierendes
+            Füllzeichen kann sich danach mit seinem Nachbarn verbinden. Wähle zum
+            Beispiel Leerzeichen für getrennte Füllpositionen. Die Zahl der
+            Terminalspalten hängt von der Anzeige ab. `TextFormatErr`, Ausrichtung
+            und UTF-8-Ausgabebudget entsprechen `format_text`. Die Segmentierung
+            braucht zusätzlich linearen Platz für Codepoints und Startpositionen.
+            Begrenze daher auch die Eingabelänge bei fremden Daten.
+
+            ```phos
+            import "phos_libs":text_format as format
+
+            def main():
+                print(format:format_graphemes("🇩🇪Berlin", 3, 1, format:TextAlignment.Center, 46, 10))
+                print(format:format_graphemes("🇩🇪Berlin", 3, 1, format:TextAlignment.Center, 46, 9))
+            ```
+
+            ## Dezimaldarstellung und Debug-Ausgabe
+
+            ```phos
+            import "phos_libs":text_format as format
+
+            def main():
+                print(format:format_float(-0.0, format:FloatStyle.Short, 2))
+                print(format:format_float(12.25, format:FloatStyle.Fixed(1), 4))
+                print(format:format_float(125.0, format:FloatStyle.Scientific(2), 6))
+                print(format:format_bool(false, 5))
+                print(format:quote("\n", 3))
+            ```
+
+            `format:format_float(value Float, style format:FloatStyle, byte_limit Int)` liefert wie
+            `format:format_bool(value Bool, byte_limit Int)` und `format:quote(value Str, byte_limit Int)`
+            ein `Result[Str, ValueFormatErr]`. Alle drei zählen UTF-8-Bytes und prüfen
+            das Budget vor dem Anlegen des Ergebnisses.
+
+            - `Short` gibt die kürzeste Folge signifikanter Ziffern für die Rückwandlung
+              zum selben endlichen Binärwert aus. Die Schreibweise folgt Rust Debug
+              ohne abschließendes `.0`. Auch das Vorzeichen von `-0` bleibt erhalten.
+            - `Fixed(n)` und `Scientific(n)` zeigen genau n Nachkommastellen des
+              gerundeten Werts. Die Rundung geht zum nächsten Wert, bei Gleichstand zur
+              geraden letzten Ziffer. Darum wird `12.25` zu `12.2`. Entscheidend ist
+              der gespeicherte Binärwert. So wird `2.675` mit zwei Stellen zu `2.67`.
+              Der Exponent hat ein kleines `e`, kein positives Plus und keine
+              führenden Nullen. Das Dezimalzeichen ist immer ein Punkt.
+            - Gültig sind 0 bis 1074 Nachkommastellen. Bei `Float` genügt das
+              auch für den kleinsten positiven Wert in Festkommadarstellung.
+              Andere Angaben liefern `InvalidPrecision(n)`. Sonderwerte verwenden
+              in allen Stilen `NaN`, `inf` und `-inf`. NaN-Nutzdaten gehen verloren.
+            - `format_bool` nutzt die Interpolation von Phos für `true` und `false`.
+              `quote` liefert die Debug-Darstellung eines Strings mit doppelten
+              Anführungszeichen. Ein Zeilenumbruch braucht darin vier Bytes einschließlich
+              der Anführungszeichen. Die Schreibweise entspricht Rusts String-Debug,
+              einschließlich Escapes wie `\u{1b}`. Verwende für JSON dessen eigenen Encoder.
+
+            Ein negatives Budget ergibt `InvalidByteLimit(limit)`, zu wenig Platz
+            `OutputLimitExceeded(limit)`. `AllocationFailed` beschreibt eine gescheiterte
+            Reservierung und `ConversionFailed` eine unerwartet fehlgeschlagene native
+            Umwandlung. Verwende für eine zusätzliche Ausrichtung `format_text` mit
+            `format:TextPrecision.Unlimited`. Beide Ergebnisse brauchen währenddessen Platz.
+
+            ## An einen Writer ausgeben
+
+            `format:write(sink!mut, field!take, byte_limit)` überträgt ein fertig
+            formatiertes Feld. Der vollständige String muss also bereits im Speicher
+            liegen. Das Budget von `format:write` begrenzt die Übergabe an den Writer.
+            Die Funktion formatiert keine Werte direkt in das Ziel. Der Writer implementiert
+            `write(self!mut, data Slice[U8]) -> Result[Int, IoErr]`.
+            Jeder erfolgreiche Aufruf meldet die Zahl der übernommenen Bytes.
+            Das Beispiel zählt pro Aufruf höchstens zwei Bytes.
+
+            ```phos
+            import "phos_libs":text_format as format
+            from "phos_libs":io_stream import IoErr
+
+            type Counter all:
+                received Int
+
+            def Counter.write(self!mut, data Slice[U8]) -> Result[Int, IoErr]:
+                count := len(data)
+                if count > 2:
+                    count = 2
+                self.received += count
+                return count
+
+            def main():
+                sink := Counter(0)
+                result := format:format_float(12.375, format:FloatStyle.Fixed(2), 5)
+                match result!take:
+                    Ok(field):
+                        print(format:write(sink!mut, field!take, 5), sink.received)
+                    Err(cause):
+                        print(cause)
+                print(format:write(sink!mut, "12.38", 4), sink.received)
+            ```
+
+            Der erste Aufruf liefert `Ok(5)`. Das zweite Feld ist zu groß und der
+            Zähler bleibt bei fünf. Der Writer erhält auch bei leerem Feld keinen
+            Aufruf. Die Formatierungsfunktionen prüfen jeweils ihr eigenes Budget.
+            Gib schon dort das verfügbare Restbudget an, damit keine übergroßen
+            Felder entstehen. Ziehe bei Erfolg die geschriebene Länge ab.
+
+            `write` verbraucht den String auch bei Fehlern. Es verwendet dessen Puffer
+            als Bytefolge und übergibt geliehene Restausschnitte. Kurze Writes können
+            mitten in einem UTF-8-Zeichen enden. Der Writer muss deshalb Bytes annehmen.
+            `Result[Int, WriteErr]` unterscheidet folgende Fehler.
+
+            - `InvalidByteLimit(limit)` und `OutputLimitExceeded(limit, required)`
+              entstehen vor dem ersten Write.
+            - `NoProgress(offset)` meldet null angenommene Bytes.
+              `InvalidCount(offset, count)` meldet eine negative oder zu große Zahl.
+            - `Io(offset, cause)` erhält den `io:IoErr` des Writers. Der fehlerhafte
+              Aufruf darf keine weiteren Bytes als angenommen verbuchen.
+
+            `offset` zählt bestätigte Bytes ab Feldbeginn. Bereits übertragene Bytes
+            bleiben beim Empfänger. Ein erneuter Versuch mit dem ganzen Feld kann den
+            Präfix doppelt schreiben. Aufrufer verwalten Flush, Schließen und Fehler
+            des Ziels selbst.
+        """
+
+from .format_err include FormatErr
+from .pad_left include pad_left
+from .pad_right include pad_right
+from .text_format_options include TextAlignment, TextPrecision
+from .text_format_err include TextFormatErr
+from .format_text include format_text
+from .integer_format_options include IntegerBase, IntegerSign
+from .integer_format_err include IntegerFormatErr
+from .format_integer include format_integer
+from .format_graphemes include format_graphemes
+from .value_format_err include ValueFormatErr
+from .format_bool include format_bool
+from .quote include quote
+from .format_float include FloatStyle, format_float
+from .write include WriteErr, write

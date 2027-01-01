@@ -1,0 +1,11 @@
+from "phos_libs":math_numerics import is_finite, sqrt
+from .variance import moment
+from .stats_err import StatsErr
+
+def stddev(data Slice[F64], known_mean F64?, correction Int) -> Result[F64, StatsErr]:
+    spread := moment(data, known_mean, correction)?
+    root := sqrt(spread.square) || -1.0
+    result := root * spread.scale
+    if root < 0.0 or not is_finite(result):
+        return Err(StatsErr.NumericOverflow)
+    return result

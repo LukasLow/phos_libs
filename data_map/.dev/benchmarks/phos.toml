@@ -1,4 +1,0 @@
-name = "map_bench"
-
-[deps]
-data_map = { path = "../.." }
