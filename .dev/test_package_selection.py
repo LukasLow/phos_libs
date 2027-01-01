@@ -34,8 +34,17 @@ class Selection(unittest.TestCase):
         self.assertEqual(select(self.root, self.packages, ["other_lib/.dev/tests/new.rs"]),
                          ("changed", ["other_lib"]))
 
+    def test_current_follows_local_members_and_rejects_unknown_ones(self):
+        manifest = self.root / "mid_lib/phos.toml"
+        manifest.write_text('[package]\nname = "mid_lib"\n[deps]\ncore_lib = "current"\n')
+        self.assertEqual(select(self.root, self.packages, ["core_lib/file.phos"]),
+                         ("changed", ["core_lib", "mid_lib", "test_lib"]))
+        manifest.write_text('[package]\nname = "mid_lib"\n[deps]\nmissing = "current"\n')
+        self.assertEqual(select(self.root, self.packages, ["core_lib/file.phos"]),
+                         ("all", sorted(self.packages)))
+
     def test_shared_missing_and_unknown_inputs_use_all_packages(self):
-        for paths in (None, [], ["phos.mod.toml"], [".dev/check.py"], ["removed_lib/old.phos"]):
+        for paths in (None, [], ["phos.workspace.toml"], [".dev/check.py"], ["removed_lib/old.phos"]):
             with self.subTest(paths=paths):
                 self.assertEqual(select(self.root, self.packages, paths), ("all", sorted(self.packages)))
         (self.root / "mid_lib/phos.toml").unlink()

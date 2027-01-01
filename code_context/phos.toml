@@ -2,5 +2,5 @@
 name = "code_context"
 
 [deps]
-time_clock = { path = "../time_clock" }
-time_deadline = { path = "../time_deadline" }
+time_clock = "current"
+time_deadline = "current"

@@ -2,4 +2,4 @@
 name = "io_buffered"
 
 [deps]
-io_stream = { path = "../io_stream" }
+io_stream = "current"

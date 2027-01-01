@@ -62,7 +62,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: LukasLow/phos
-          ref: 79bf103c3610b7bb2a1830a1a2d7814b3207ef23
+          ref: 5b3961facfcd4d482603d90aacbb19cde6684745
           path: compiler
           persist-credentials: false
       - name: Build the pinned compiler

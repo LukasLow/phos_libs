@@ -2,4 +2,4 @@
 name = "stat_statistics"
 
 [deps]
-math_numerics = { path = "../math_numerics" }
+math_numerics = "current"

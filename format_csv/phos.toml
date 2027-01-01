@@ -2,4 +2,4 @@
 name = "format_csv"
 
 [deps]
-io_stream = { path = "../io_stream" }
+io_stream = "current"

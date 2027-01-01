@@ -2,8 +2,23 @@
 
 Experimentelle Pakete für Phos. Jedes Paket liegt direkt im Projektstamm,
 mit dem Namen `gruppe_modul`, zum Beispiel `web_http/`. Der Einstieg ist
-`__init__.phos`. Das Manifest `phos.mod.toml` ordnet die Paketnamen den
+`__init__.phos`. Das Manifest `phos.workspace.toml` ordnet die Paketnamen den
 Verzeichnissen zu.
+
+Für Abhängigkeiten im selben Workspace steht in der jeweiligen `phos.toml`
+der Paketname mit dem Wert `"current"`. Zum Beispiel verwendet
+`net_iprange` diesen Eintrag.
+
+```toml
+[deps]
+net_ip = "current"
+```
+
+Lokal werden Änderungen im Arbeitsverzeichnis direkt sichtbar. Bei einem
+Git-Download verwendet Phos für `net_ip` den Commit von `net_iprange`.
+Ein anderes Repository benötigt eine feste Version oder einen vollständigen
+Commit. Der Workspace setzt einen Compiler mit Unterstützung für `current`
+voraus, siehe [Phos #26](https://github.com/LukasLow/phos/pull/26).
 
 ## Lokal ausprobieren
 

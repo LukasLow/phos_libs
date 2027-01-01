@@ -2,4 +2,4 @@
 name = "codec_uuencode"
 
 [deps]
-prim_core = { path = "../prim_core" }
+prim_core = "current"

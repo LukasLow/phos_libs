@@ -2,6 +2,6 @@
 name = "text_diff"
 
 [deps]
-data_list = { path = "../data_list" }
-prim_core = { path = "../prim_core" }
-text_string = { path = "../text_string" }
+data_list = "current"
+prim_core = "current"
+text_string = "current"

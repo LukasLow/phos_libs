@@ -2,5 +2,5 @@
 name = "fs_path"
 
 [deps]
-prim_core = { path = "../prim_core" }
-text_helpers = { path = "../text_helpers" }
+prim_core = "current"
+text_helpers = "current"

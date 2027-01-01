@@ -2,4 +2,4 @@
 name = "time_datetime"
 
 [deps]
-prim_core = { path = "../prim_core" }
+prim_core = "current"

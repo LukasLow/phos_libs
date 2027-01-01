@@ -13,7 +13,7 @@ ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"}
 
 
 def load_packages(root=ROOT):
-    return tomllib.loads((root / "phos.mod.toml").read_text(encoding="utf-8"))
+    return tomllib.loads((root / "phos.workspace.toml").read_text(encoding="utf-8"))
 
 
 def selected_packages(packages):
@@ -50,6 +50,11 @@ def local_dependencies(root, packages):
         data = tomllib.loads(manifest.read_text(encoding="utf-8"))
         deps = set()
         for alias, entry in data.get("deps", {}).items():
+            if entry == "current":
+                if alias not in packages:
+                    raise ValueError(f"{name}: unknown workspace member {alias}")
+                deps.add(alias)
+                continue
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
                 raise ValueError(f"{name}: cannot resolve dependency {alias}")
             target = posixpath.normpath(posixpath.join(name, entry["path"]))

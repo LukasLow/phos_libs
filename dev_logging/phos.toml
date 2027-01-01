@@ -2,6 +2,6 @@
 name = "dev_logging"
 
 [deps]
-format_json = { path = "../format_json" }
-text_string = { path = "../text_string" }
-time_datetime = { path = "../time_datetime" }
+format_json = "current"
+text_string = "current"
+time_datetime = "current"
