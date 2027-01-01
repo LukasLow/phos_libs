@@ -1,0 +1,56 @@
+from "phos_libs":prim_core import reserved_bytes
+from "phos_libs":text_string import byte_len
+from .resource import EmbedErr
+from .filesystem import Filesystem
+
+# Length-prefixed UTF-8 and binary fields. Native slice operations avoid
+# intermediate byte lists and per-byte calls across the module boundary.
+def!rs append_size(output List[U8]!mut, size Int):
+    rs(output, size) { output.extend_from_slice(&size.to_le_bytes()); }
+
+def!rs append_text(output List[U8]!mut, value Str):
+    rs(output, value) { output.extend_from_slice(value.as_bytes()); }
+
+def!rs append_bytes(output List[U8]!mut, value Slice[U8]):
+    rs(output, value) { output.extend_from_slice(value); }
+
+def checked_size(size Int, width Int, limit Int) -> Result[Int, EmbedErr]:
+    if limit - size < width:
+        return Err(EmbedErr.TooLarge)
+    return size + width
+
+def write_resources(files Filesystem, limit Int) -> Result[List[U8], EmbedErr]:
+    entries := files.value!read
+    # Validate by subtraction before each addition and before allocating.
+    size := 12
+    if limit < size:
+        return Err(EmbedErr.TooLarge)
+    for index in 0..len(entries):
+        if index in 0..len(entries):
+            entry := entries[index]!read
+            size = checked_size(size, 24, limit)?
+            size = checked_size(size, byte_len(entry.name), limit)?
+            size = checked_size(size, byte_len(entry.media), limit)?
+            size = checked_size(size, len(entry.data), limit)?
+    reserved := reserved_bytes(size)
+    match reserved!take:
+        Err(_cause):
+            return Err(EmbedErr.TooLarge)
+        Ok(buffer):
+            output := buffer!take
+            # ASCII "HEM1", written directly into the reserved header.
+            output.append(72)
+            output.append(69)
+            output.append(77)
+            output.append(49)
+            append_size(output!mut, len(entries))
+            for index in 0..len(entries):
+                if index in 0..len(entries):
+                    entry := entries[index]!read
+                    append_size(output!mut, byte_len(entry.name))
+                    append_text(output!mut, entry.name)
+                    append_size(output!mut, byte_len(entry.media))
+                    append_text(output!mut, entry.media)
+                    append_size(output!mut, len(entry.data))
+                    append_bytes(output!mut, entry.data)
+            return output!take

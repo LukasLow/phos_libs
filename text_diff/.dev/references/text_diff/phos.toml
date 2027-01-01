@@ -1,8 +1,0 @@
-name = "diffbench"
-
-[deps]
-cli_args = { path = "../../../../cli_args" }
-fs_file = { path = "../../../../fs_file" }
-prim_core = { path = "../../../../prim_core" }
-text_diff = { path = "../../.." }
-text_string = { path = "../../../../text_string" }

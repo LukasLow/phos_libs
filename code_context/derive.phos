@@ -1,8 +1,0 @@
-import "time_deadline" as deadline
-from .state import Context, new_signal
-
-def derive(parent Context, requested deadline:Deadline) -> Result[Context, deadline:DeadlineErr]:
-    limit := deadline:at(requested.expires_at)
-    if deadline:expired_at(parent.limit, requested.expires_at)?:
-        limit = deadline:at(parent.limit.expires_at)
-    return Context(limit!take, new_signal(parent))

@@ -1,0 +1,108 @@
+from "phos_libs":prim_core import reserved_bytes
+from .ipv4_addr import append_ipv4, finish_text
+from .ipv6_addr import Ipv6Addr, ipv6_word, word_to_int, ipv6_mapped_ipv4
+from .ip_addr import IpAddr
+
+def hex_byte(value Int) -> U8:
+    return match value:
+        0: 48
+        1: 49
+        2: 50
+        3: 51
+        4: 52
+        5: 53
+        6: 54
+        7: 55
+        8: 56
+        9: 57
+        10: 97
+        11: 98
+        12: 99
+        13: 100
+        14: 101
+        15: 102
+        _: 48
+
+def append_hex_word(buffer List[U8]!mut, word Int, expanded Bool):
+    if expanded or word >= 4096:
+        buffer.append(hex_byte(word >> 12))
+    if expanded or word >= 256:
+        buffer.append(hex_byte((word >> 8) & 15))
+    if expanded or word >= 16:
+        buffer.append(hex_byte((word >> 4) & 15))
+    buffer.append(hex_byte(word & 15))
+
+def append_ipv6(buffer List[U8]!mut, value Ipv6Addr):
+    mapped := ipv6_mapped_ipv4(value)
+    if mapped != None:
+        buffer.append(58)
+        buffer.append(58)
+        buffer.append(102)
+        buffer.append(102)
+        buffer.append(102)
+        buffer.append(102)
+        buffer.append(58)
+        append_ipv4(buffer!mut, mapped)
+        return
+    best_start := -1
+    best_length := 1
+    run_start := 0
+    run_length := 0
+    for index in 0..8:
+        if ipv6_word(value, index) == 0:
+            if run_length == 0:
+                run_start = index
+            run_length += 1
+            if run_length > best_length:
+                best_start = run_start
+                best_length = run_length
+        else:
+            run_length = 0
+    # Lowercase, no leading zeroes, longest >=2, first run on ties.
+    index := 0
+    while index < 8:
+        if index == best_start:
+            buffer.append(58)
+            buffer.append(58)
+            index += best_length
+        else:
+            if index != 0 and index != best_start + best_length:
+                buffer.append(58)
+            append_hex_word(buffer!mut, word_to_int(ipv6_word(value, index)), false)
+            index += 1
+
+def append_address_text(buffer List[U8]!mut, value IpAddr):
+    match value:
+        IpAddr.Ipv4(addr):
+            append_ipv4(buffer!mut, addr)
+        IpAddr.Ipv6(addr):
+            append_ipv6(buffer!mut, addr)
+
+def ipv6_text(value Ipv6Addr) -> Str:
+    buffer List[U8] := reserved_bytes(39) || []
+    append_ipv6(buffer!mut, value)
+    return finish_text(buffer!take)
+
+def address_text(value IpAddr) -> Str:
+    match value:
+        IpAddr.Ipv4(addr):
+            return addr.text()
+        IpAddr.Ipv6(addr):
+            return ipv6_text(addr)
+
+# Expanded numeric IPv6 always uses eight four-digit, lowercase hex words,
+# including mapped addresses. Canonical RFC-5952 format is unchanged.
+def ipv6_expanded_text(value Ipv6Addr) -> Str:
+    buffer List[U8] := reserved_bytes(39) || []
+    for index in 0..8:
+        if index != 0:
+            buffer.append(58)
+        append_hex_word(buffer!mut, word_to_int(ipv6_word(value, index)), true)
+    return finish_text(buffer!take)
+
+def address_expanded_text(value IpAddr) -> Str:
+    match value:
+        IpAddr.Ipv4(addr):
+            return addr.text()
+        IpAddr.Ipv6(addr):
+            return ipv6_expanded_text(addr)

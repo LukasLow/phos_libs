@@ -1,0 +1,4 @@
+name = "dequebench"
+
+[deps]
+phos_libs = { path = "../../../../.." }

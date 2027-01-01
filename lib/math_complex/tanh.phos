@@ -1,0 +1,20 @@
+import "phos_libs":math_numerics as math
+from .number import Complex
+from .finite import finite
+
+def tanh(value Complex) -> Result[Complex, Str]:
+    if not finite(value):
+        return Err("Endliche Komponenten erforderlich")
+    pair := math:sincos(value.imaginary)?
+    size := math:fabs(value.real)
+    if size > 20.0:
+        # tanh nähert sich ±1. Auch subnormale Imaginärteile erhalten.
+        factor := 0.0
+        if size < 380.0:
+            factor = math:exp(-size)?
+        return Complex(math:copysign(1.0, value.real), (4.0 * pair.sine * pair.cosine * factor) * factor)
+    odd := math:sinh(value.real)?
+    even := math:cosh(value.real)?
+    # cos² + sinh² bleibt selbst dicht an einem Pol positiv.
+    denominator := odd * odd + pair.cosine * pair.cosine
+    return Complex((odd * even) / denominator, (pair.sine * pair.cosine) / denominator)

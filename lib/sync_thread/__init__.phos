@@ -1,0 +1,16 @@
+api module:
+    docs:
+        summary "Eine Aufgabe pausieren und auf Abbruch prüfen."
+        description """
+            `import "phos_libs":sync_thread as thread`
+
+            `sleep_ms` pausiert den aktuellen Thread für die angegebene Zahl
+            von Millisekunden. Bei null oder negativen Werten kehrt der Aufruf
+            sofort zurück. Mit `cancelled()` kann eine laufende Aufgabe an selbst
+            gewählten Punkten prüfen, ob sie abbrechen soll.
+        """
+        example:
+            print(thread:cancelled())
+
+from .sleep_ms include sleep_ms
+from .cancelled include cancelled

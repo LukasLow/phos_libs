@@ -1,0 +1,14 @@
+from "phos_libs":math_numerics import erfc, sqrt2
+from .normal import NormalDist, standardize
+from .stats_err import StatsErr
+
+def cdf(dist NormalDist, value F64) -> Result[F64, StatsErr]:
+    score := standardize(dist, value)?
+    if score < -39.0:
+        return 0.0
+    if score > 39.0:
+        return 1.0
+    tail := erfc(-score / sqrt2()) || -1.0
+    if tail < 0.0:
+        return Err(StatsErr.NumericOverflow)
+    return tail * 0.5

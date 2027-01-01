@@ -7,13 +7,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import threading
 
+from package_selection import ROOT, load_packages, selected_packages
 from probe import stage
 
-root = Path(__file__).resolve().parents[1]
-packages = tomllib.loads((root / "phos.mod.toml").read_text())
+root = ROOT
+packages = load_packages()
+selected = selected_packages(packages)
+sources = [(name, source) for name, path in selected.items()
+           for source in sorted((root / path / ".tests").glob("*.rs"))]
+if not sources and selected != packages:
+    print("No native regression files for the selected packages.")
+    raise SystemExit(0)
 compiler = shutil.which(os.environ.get("PHOS","phos"))
 if not compiler:
     raise SystemExit("Set PHOS to the compiler executable or install phos on PATH.")
@@ -22,12 +28,10 @@ with tempfile.TemporaryDirectory(prefix="phos-tests-") as directory:
     stage(work, ["codec_encoding", "markup_template"])
     manifest = ['name = "regression"', '[deps]']
     modules = ['#[path = "cli-project.rs"] mod cli_project;']
-    for name, path in packages.items():
-        package = (root / path).resolve()
-        manifest.append(f'{name} = {{ path = {json.dumps(package.as_posix(), ensure_ascii=False)} }}')
-        for source in sorted((package / ".dev/tests").glob("*.rs")):
-            module = name + "_" + source.stem.replace("-", "_")
-            modules.append(f'#[path = {json.dumps(source.as_posix(), ensure_ascii=False)}] mod {module};')
+    manifest.append(f'phos_libs = {{ path = {json.dumps(root.as_posix(), ensure_ascii=False)} }}')
+    for name, source in sources:
+        module = name + "_" + source.stem.replace("-", "_")
+        modules.append(f'#[path = {json.dumps(source.as_posix(), ensure_ascii=False)}] mod {module};')
     shutil.copyfile(root / ".dev/cli-project.rs",work / "cli-project.rs")
     (work / "manifest.toml").write_text("\n".join(manifest)+"\n")
     (work / "suite.rs").write_text("\n".join(modules)+"\n")
