@@ -1,0 +1,31 @@
+import "phos_libs":time_clock as time
+import "phos_libs":time_deadline as deadline
+import "phos_libs":code_context as context
+
+def main() -> Result[None, deadline:DeadlineErr]:
+    root := context:root(deadline:at(time:Instant(110, 7)))
+    parent := context:with_value(root, "job", "original")
+    for ticks in [0, 1, 53, 109, 110, 111, 800]:
+        sample := context:derive(parent, deadline:at(time:Instant(ticks, 7)))?
+        expired := deadline:expired_at(sample.limit, time:Instant(0, 7))?
+        print(sample.limit.expires_at.nanoseconds, expired)
+    request := context:derive(parent, parent.limit)?
+    child := context:with_value(request, "job", "α")
+    grandchild := context:with_value(child, "empty", "")
+    sibling := context:derive(parent, parent.limit)?
+    found := context:value(grandchild, "empty") || "missing"
+    missing := context:value(sibling, "empty") || "missing"
+    original := context:value(parent, "job") || "?"
+    shadow := context:value(grandchild, "job") || "?"
+    other := context:value(sibling, "job") || "?"
+    print(original, shadow, other, found == "", missing == "missing")
+    for step in 0..4:
+        if step == 1 or step == 2:
+            context:cancel(request)
+        if step == 3:
+            context:cancel(root)
+        later := context:derive(child, child.limit)?
+        print(context:cancelled(parent), context:cancelled(child), context:cancelled(grandchild), context:cancelled(sibling), context:cancelled(later))
+    fresh := context:root(root.limit)
+    print(context:cancelled(fresh))
+    return Ok(None)

@@ -1,0 +1,5 @@
+import "phos_libs":web_http as http
+
+def main():
+    result := http:get_local("127.0.0.1:8080", "/hello")
+    print(result)

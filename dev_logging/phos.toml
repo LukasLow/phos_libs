@@ -1,7 +1,0 @@
-[package]
-name = "dev_logging"
-
-[deps]
-format_json = { path = "../format_json" }
-text_string = { path = "../text_string" }
-time_datetime = { path = "../time_datetime" }

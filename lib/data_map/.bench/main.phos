@@ -1,0 +1,5 @@
+import "phos_libs":data_map as map
+
+def main():
+    table := map:new_string_table()
+    print(map:count(table))

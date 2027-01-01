@@ -1,0 +1,43 @@
+import "phos_libs":time_datetime as datetime
+from .load import Zone, load
+
+# Index of the last transition at or before the timestamp.
+def period_at(zone Zone, seconds I64) -> Int:
+    low := 0
+    high := len(zone.periods)
+    while low + 1 < high:
+        middle := low + ((high - low) >> 1)
+        if not (middle in 0..len(zone.periods)):
+            return low
+        if zone.periods[middle].since <= seconds:
+            low = middle
+        else:
+            high = middle
+    return low
+
+def check_range(zone Zone, stamp datetime:Epoch) -> Result[None, datetime:DateTimeErr]:
+    if len(zone.periods) == 0:
+        return Err(datetime:DateTimeErr.UnknownZone)
+    if stamp.nanosecond < 0 or stamp.nanosecond >= 1000000000:
+        return Err(datetime:DateTimeErr.InvalidTime)
+    if stamp.seconds < -5364662400 or stamp.seconds >= 4133980800:
+        return Err(datetime:DateTimeErr.OutOfRange)
+    return Ok(None)
+
+def offset_at(zone Zone, stamp datetime:Epoch) -> Result[I64, datetime:DateTimeErr]:
+    check_range(zone, stamp)?
+    index := period_at(zone, stamp.seconds)
+    if not (index in 0..len(zone.periods)):
+        return Err(datetime:DateTimeErr.UnknownZone)
+    east := zone.periods[index].east
+    if east <= -86400 or east >= 86400:
+        return Err(datetime:DateTimeErr.InvalidOffset)
+    return east
+
+test "UTC am Unix-Epochenanfang":
+    match load("Etc/UTC"):
+        Ok(zone):
+            east := offset_at(zone, datetime:Epoch(0, 0)) || 1
+            assert east == 0
+        Err(_err):
+            assert false

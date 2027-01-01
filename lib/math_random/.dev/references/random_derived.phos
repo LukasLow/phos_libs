@@ -1,0 +1,331 @@
+import "phos_libs":math_random as random
+
+def word(high U64, low U64) -> U64:
+    return (high << 32) | low
+
+def main():
+    g_0 := random:seeded(word(0, 0))
+    answer_0 := g_0.below(3) || 0
+    print(answer_0)
+    print(g_0.state)
+    print(g_0.next_bool())
+    print(g_0.next_int())
+    print(g_0.next_f64() * 9007199254740992.0 == 8744927430068624.0)
+    answer_5 := g_0.below(1) || 9
+    print(answer_5)
+    answer_6 := g_0.range_u64(word(4294967295, 4294967195), word(4294967295, 4294967295)) || 0
+    print(answer_6)
+    answer_7 := g_0.range_u64_inclusive(0, word(4294967295, 4294967295)) || 0
+    print(answer_7)
+    answer_8 := g_0.range_u64_inclusive(word(4294967295, 4294967295), word(4294967295, 4294967295)) || 0
+    print(answer_8)
+    answer_9 := g_0.range_int(-7, 9) || 0
+    print(answer_9)
+    answer_10 := g_0.range_int_inclusive(-9223372036854775807 - 1, 9223372036854775807) || 0
+    print(answer_10)
+    answer_11 := g_0.range_int_inclusive(-9223372036854775807 - 1, -9223372036854775807 - 1) || 0
+    print(answer_11)
+    buf_0_0 List[U8] := []
+    g_0.fill_bytes(buf_0_0!mut)
+    for octet in buf_0_0:
+        print(octet)
+    print(g_0.state)
+    buf_0_1 List[U8] := [255]
+    g_0.fill_bytes(buf_0_1!mut)
+    for octet in buf_0_1:
+        print(octet)
+    print(g_0.state)
+    buf_0_7 List[U8] := [255, 255, 255, 255, 255, 255, 255]
+    g_0.fill_bytes(buf_0_7!mut)
+    for octet in buf_0_7:
+        print(octet)
+    print(g_0.state)
+    buf_0_8 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255]
+    g_0.fill_bytes(buf_0_8!mut)
+    for octet in buf_0_8:
+        print(octet)
+    print(g_0.state)
+    buf_0_9 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_0.fill_bytes(buf_0_9!mut)
+    for octet in buf_0_9:
+        print(octet)
+    print(g_0.state)
+    buf_0_17 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_0.fill_bytes(buf_0_17!mut)
+    for octet in buf_0_17:
+        print(octet)
+    print(g_0.state)
+    answer_60 := g_0.below(0) || 29
+    print(answer_60)
+    answer_61 := g_0.range_u64(2, 2) || 30
+    print(answer_61)
+    answer_62 := g_0.range_u64_inclusive(2, 1) || 31
+    print(answer_62)
+    answer_63 := g_0.range_int(2, 2) || 32
+    print(answer_63)
+    answer_64 := g_0.range_int_inclusive(2, 1) || 33
+    print(answer_64)
+    print(g_0.state)
+    print(g_0.next_u64())
+    g_0.restart(word(0, 0))
+    print(g_0.next_u64())
+    g_1 := random:seeded(word(4294967295, 4294967295))
+    answer_68 := g_1.below(3) || 0
+    print(answer_68)
+    print(g_1.state)
+    print(g_1.next_bool())
+    print(g_1.next_int())
+    print(g_1.next_f64() * 9007199254740992.0 == 3839178615387440.0)
+    answer_73 := g_1.below(1) || 9
+    print(answer_73)
+    answer_74 := g_1.range_u64(word(4294967295, 4294967195), word(4294967295, 4294967295)) || 0
+    print(answer_74)
+    answer_75 := g_1.range_u64_inclusive(0, word(4294967295, 4294967295)) || 0
+    print(answer_75)
+    answer_76 := g_1.range_u64_inclusive(word(4294967295, 4294967295), word(4294967295, 4294967295)) || 0
+    print(answer_76)
+    answer_77 := g_1.range_int(-7, 9) || 0
+    print(answer_77)
+    answer_78 := g_1.range_int_inclusive(-9223372036854775807 - 1, 9223372036854775807) || 0
+    print(answer_78)
+    answer_79 := g_1.range_int_inclusive(-9223372036854775807 - 1, -9223372036854775807 - 1) || 0
+    print(answer_79)
+    buf_1_0 List[U8] := []
+    g_1.fill_bytes(buf_1_0!mut)
+    for octet in buf_1_0:
+        print(octet)
+    print(g_1.state)
+    buf_1_1 List[U8] := [255]
+    g_1.fill_bytes(buf_1_1!mut)
+    for octet in buf_1_1:
+        print(octet)
+    print(g_1.state)
+    buf_1_7 List[U8] := [255, 255, 255, 255, 255, 255, 255]
+    g_1.fill_bytes(buf_1_7!mut)
+    for octet in buf_1_7:
+        print(octet)
+    print(g_1.state)
+    buf_1_8 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255]
+    g_1.fill_bytes(buf_1_8!mut)
+    for octet in buf_1_8:
+        print(octet)
+    print(g_1.state)
+    buf_1_9 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_1.fill_bytes(buf_1_9!mut)
+    for octet in buf_1_9:
+        print(octet)
+    print(g_1.state)
+    buf_1_17 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_1.fill_bytes(buf_1_17!mut)
+    for octet in buf_1_17:
+        print(octet)
+    print(g_1.state)
+    answer_128 := g_1.below(0) || 29
+    print(answer_128)
+    answer_129 := g_1.range_u64(2, 2) || 30
+    print(answer_129)
+    answer_130 := g_1.range_u64_inclusive(2, 1) || 31
+    print(answer_130)
+    answer_131 := g_1.range_int(2, 2) || 32
+    print(answer_131)
+    answer_132 := g_1.range_int_inclusive(2, 1) || 33
+    print(answer_132)
+    print(g_1.state)
+    print(g_1.next_u64())
+    g_1.restart(word(4294967295, 4294967295))
+    print(g_1.next_u64())
+    g_2 := random:seeded(word(1640531526, 2159379435))
+    answer_136 := g_2.below(3) || 0
+    print(answer_136)
+    print(g_2.state)
+    print(g_2.next_bool())
+    print(g_2.next_int())
+    print(g_2.next_f64() * 9007199254740992.0 == 8744927430068624.0)
+    answer_141 := g_2.below(1) || 9
+    print(answer_141)
+    answer_142 := g_2.range_u64(word(4294967295, 4294967195), word(4294967295, 4294967295)) || 0
+    print(answer_142)
+    answer_143 := g_2.range_u64_inclusive(0, word(4294967295, 4294967295)) || 0
+    print(answer_143)
+    answer_144 := g_2.range_u64_inclusive(word(4294967295, 4294967295), word(4294967295, 4294967295)) || 0
+    print(answer_144)
+    answer_145 := g_2.range_int(-7, 9) || 0
+    print(answer_145)
+    answer_146 := g_2.range_int_inclusive(-9223372036854775807 - 1, 9223372036854775807) || 0
+    print(answer_146)
+    answer_147 := g_2.range_int_inclusive(-9223372036854775807 - 1, -9223372036854775807 - 1) || 0
+    print(answer_147)
+    buf_2_0 List[U8] := []
+    g_2.fill_bytes(buf_2_0!mut)
+    for octet in buf_2_0:
+        print(octet)
+    print(g_2.state)
+    buf_2_1 List[U8] := [255]
+    g_2.fill_bytes(buf_2_1!mut)
+    for octet in buf_2_1:
+        print(octet)
+    print(g_2.state)
+    buf_2_7 List[U8] := [255, 255, 255, 255, 255, 255, 255]
+    g_2.fill_bytes(buf_2_7!mut)
+    for octet in buf_2_7:
+        print(octet)
+    print(g_2.state)
+    buf_2_8 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255]
+    g_2.fill_bytes(buf_2_8!mut)
+    for octet in buf_2_8:
+        print(octet)
+    print(g_2.state)
+    buf_2_9 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_2.fill_bytes(buf_2_9!mut)
+    for octet in buf_2_9:
+        print(octet)
+    print(g_2.state)
+    buf_2_17 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_2.fill_bytes(buf_2_17!mut)
+    for octet in buf_2_17:
+        print(octet)
+    print(g_2.state)
+    answer_196 := g_2.below(0) || 29
+    print(answer_196)
+    answer_197 := g_2.range_u64(2, 2) || 30
+    print(answer_197)
+    answer_198 := g_2.range_u64_inclusive(2, 1) || 31
+    print(answer_198)
+    answer_199 := g_2.range_int(2, 2) || 32
+    print(answer_199)
+    answer_200 := g_2.range_int_inclusive(2, 1) || 33
+    print(answer_200)
+    print(g_2.state)
+    print(g_2.next_u64())
+    g_2.restart(word(1640531526, 2159379435))
+    print(g_2.next_u64())
+    g_3 := random:seeded(word(0, 42))
+    answer_204 := g_3.below(3) || 0
+    print(answer_204)
+    print(g_3.state)
+    print(g_3.next_bool())
+    print(g_3.next_int())
+    print(g_3.next_f64() * 9007199254740992.0 == 3100194365360476.0)
+    answer_209 := g_3.below(1) || 9
+    print(answer_209)
+    answer_210 := g_3.range_u64(word(4294967295, 4294967195), word(4294967295, 4294967295)) || 0
+    print(answer_210)
+    answer_211 := g_3.range_u64_inclusive(0, word(4294967295, 4294967295)) || 0
+    print(answer_211)
+    answer_212 := g_3.range_u64_inclusive(word(4294967295, 4294967295), word(4294967295, 4294967295)) || 0
+    print(answer_212)
+    answer_213 := g_3.range_int(-7, 9) || 0
+    print(answer_213)
+    answer_214 := g_3.range_int_inclusive(-9223372036854775807 - 1, 9223372036854775807) || 0
+    print(answer_214)
+    answer_215 := g_3.range_int_inclusive(-9223372036854775807 - 1, -9223372036854775807 - 1) || 0
+    print(answer_215)
+    buf_3_0 List[U8] := []
+    g_3.fill_bytes(buf_3_0!mut)
+    for octet in buf_3_0:
+        print(octet)
+    print(g_3.state)
+    buf_3_1 List[U8] := [255]
+    g_3.fill_bytes(buf_3_1!mut)
+    for octet in buf_3_1:
+        print(octet)
+    print(g_3.state)
+    buf_3_7 List[U8] := [255, 255, 255, 255, 255, 255, 255]
+    g_3.fill_bytes(buf_3_7!mut)
+    for octet in buf_3_7:
+        print(octet)
+    print(g_3.state)
+    buf_3_8 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255]
+    g_3.fill_bytes(buf_3_8!mut)
+    for octet in buf_3_8:
+        print(octet)
+    print(g_3.state)
+    buf_3_9 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_3.fill_bytes(buf_3_9!mut)
+    for octet in buf_3_9:
+        print(octet)
+    print(g_3.state)
+    buf_3_17 List[U8] := [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+    g_3.fill_bytes(buf_3_17!mut)
+    for octet in buf_3_17:
+        print(octet)
+    print(g_3.state)
+    answer_264 := g_3.below(0) || 29
+    print(answer_264)
+    answer_265 := g_3.range_u64(2, 2) || 30
+    print(answer_265)
+    answer_266 := g_3.range_u64_inclusive(2, 1) || 31
+    print(answer_266)
+    answer_267 := g_3.range_int(2, 2) || 32
+    print(answer_267)
+    answer_268 := g_3.range_int_inclusive(2, 1) || 33
+    print(answer_268)
+    print(g_3.state)
+    print(g_3.next_u64())
+    g_3.restart(word(0, 42))
+    print(g_3.next_u64())
+    endpoint_0 := random:seeded(word(1640531526, 2159379435))
+    print(endpoint_0.next_int())
+    endpoint_0.restart(word(1640531526, 2159379435))
+    print(endpoint_0.next_f64() * 9007199254740992.0 == 0.0)
+    endpoint_0.restart(word(1640531526, 2159379435))
+    print(endpoint_0.next_bool())
+    endpoint_1 := random:seeded(word(223316148, 108487101))
+    print(endpoint_1.next_int())
+    endpoint_1.restart(word(223316148, 108487101))
+    print(endpoint_1.next_f64() * 9007199254740992.0 == 4503599627370495.0)
+    endpoint_1.restart(word(223316148, 108487101))
+    print(endpoint_1.next_bool())
+    endpoint_2 := random:seeded(word(804123119, 3458028869))
+    print(endpoint_2.next_int())
+    endpoint_2.restart(word(804123119, 3458028869))
+    print(endpoint_2.next_f64() * 9007199254740992.0 == 4503599627370496.0)
+    endpoint_2.restart(word(804123119, 3458028869))
+    print(endpoint_2.next_bool())
+    endpoint_3 := random:seeded(word(828541686, 2065772971))
+    print(endpoint_3.next_int())
+    endpoint_3.restart(word(828541686, 2065772971))
+    print(endpoint_3.next_f64() * 9007199254740992.0 == 9007199254740991.0)
+    endpoint_3.restart(word(828541686, 2065772971))
+    print(endpoint_3.next_bool())
+    bound_0 := random:seeded(word(1640531526, 2159379435))
+    answer_284 := bound_0.below(word(0, 2)) || 0
+    print(answer_284)
+    print(bound_0.state)
+    bound_1 := random:seeded(word(1640531526, 2159379435))
+    answer_286 := bound_1.below(word(0, 3)) || 0
+    print(answer_286)
+    print(bound_1.state)
+    bound_2 := random:seeded(word(1640531526, 2159379435))
+    answer_288 := bound_2.below(word(0, 7)) || 0
+    print(answer_288)
+    print(bound_2.state)
+    bound_3 := random:seeded(word(1640531526, 2159379435))
+    answer_290 := bound_3.below(word(0, 4294967295)) || 0
+    print(answer_290)
+    print(bound_3.state)
+    bound_4 := random:seeded(word(1640531526, 2159379435))
+    answer_292 := bound_4.below(word(1, 0)) || 0
+    print(answer_292)
+    print(bound_4.state)
+    bound_5 := random:seeded(word(1640531526, 2159379435))
+    answer_294 := bound_5.below(word(2147483648, 0)) || 0
+    print(answer_294)
+    print(bound_5.state)
+    bound_6 := random:seeded(word(1640531526, 2159379435))
+    answer_296 := bound_6.below(word(2147483648, 1)) || 0
+    print(answer_296)
+    print(bound_6.state)
+    bound_7 := random:seeded(word(1640531526, 2159379435))
+    answer_298 := bound_7.below(word(4294967295, 4294967295)) || 0
+    print(answer_298)
+    print(bound_7.state)
+    typed := random:seeded(42)
+    invalid Result[U64, random:RandomErr] := typed.below(0)
+    match invalid!take:
+        Ok(value):
+            print(value)
+        Err(error):
+            print(error)
+    print(typed.state)
+    print(random:stream_version())

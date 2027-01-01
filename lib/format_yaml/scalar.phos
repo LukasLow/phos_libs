@@ -1,0 +1,262 @@
+from "phos_libs":prim_core import text_slice
+from "phos_libs":text_scan import Utf8Cursor
+from "phos_libs":text_string import builder, builder_append_code_point, builder_finish, builder_byte_len
+from .reader import at, snapshot, peek, step, space, spaces, layout, ended, boundary, delimiter, Reason, YamlErr, failure
+
+type Schema one:
+    Json
+    Text
+
+type Kind one:
+    Mapping
+    Sequence
+    String
+    Number
+    Boolean
+    Null
+
+def digit(item Int) -> Bool:
+    return item >= 48 and item <= 57
+
+# Decimal JSON grammar without converting to a machine integer or float.
+def number(value Str) -> Bool:
+    index := 0
+    if at(value, index) == 45:
+        index += 1
+    if not digit(at(value, index)):
+        return false
+    if at(value, index) == 48:
+        index += 1
+    else:
+        while digit(at(value, index)):
+            index += 1
+    if at(value, index) == 46:
+        index += 1
+        if not digit(at(value, index)):
+            return false
+        while digit(at(value, index)):
+            index += 1
+    if at(value, index) == 69 or at(value, index) == 101:
+        index += 1
+        if at(value, index) == 43 or at(value, index) == 45:
+            index += 1
+        if not digit(at(value, index)):
+            return false
+        while digit(at(value, index)):
+            index += 1
+    return at(value, index) == -1
+
+def resolve(value Str, schema Schema) -> Kind:
+    if text_only(schema):
+        return Kind.String
+    if value == "null":
+        return Kind.Null
+    if value == "true" or value == "false":
+        return Kind.Boolean
+    if number(value):
+        return Kind.Number
+    return Kind.String
+
+def hex_escape(source Str, pos Utf8Cursor!mut, width Int) -> Result[U32, YamlErr]:
+    value U32 := 0
+    for _index in 0..width:
+        here := snapshot(pos)
+        code := step(source, pos!mut)?
+        value *= 16
+        if code >= 48 and code <= 57:
+            value += code - 48
+        elseif code >= 65 and code <= 70:
+            value += code - 55
+        elseif code >= 97 and code <= 102:
+            value += code - 87
+        else:
+            return Err(failure(Reason.Escape, here))
+    return value
+
+def escaped(source Str, pos Utf8Cursor!mut) -> Result[U32, YamlErr]:
+    here := snapshot(pos)
+    code := step(source, pos!mut)?
+    if code == 34 or code == 47 or code == 92 or code == 32 or code == 9:
+        return code
+    if code == 117:
+        return hex_escape(source, pos!mut, 4)?
+    if code == 120:
+        return hex_escape(source, pos!mut, 2)?
+    if code == 85:
+        return hex_escape(source, pos!mut, 8)?
+    match code:
+        48:
+            return 0
+        97:
+            return 7
+        98:
+            return 8
+        116:
+            return 9
+        110:
+            return 10
+        118:
+            return 11
+        102:
+            return 12
+        114:
+            return 13
+        101:
+            return 27
+        78:
+            return 133
+        95:
+            return 160
+        76:
+            return 8232
+        80:
+            return 8233
+        _:
+            return Err(failure(Reason.Escape, here))
+
+def quoted(source Str, pos Utf8Cursor!mut) -> Result[Str, YamlErr]:
+    quote := step(source, pos!mut)?
+    buffer := builder()
+    while true:
+        origin := snapshot(pos)
+        point := step(source, pos!mut)?
+        if point == 10 or point == 13:
+            return Err(failure(Reason.Syntax, origin))
+        if point == quote:
+            if quote != 39 or peek(source, pos) != 39:
+                break
+            _ := step(source, pos!mut)?
+        elseif quote == 34 and point == 92:
+            point = escaped(source, pos!mut)?
+        appended := builder_append_code_point(buffer!mut, point)
+        match appended:
+            Err(_cause):
+                return Err(failure(Reason.Escape, origin))
+            Ok(_ok):
+                if builder_byte_len(buffer) > 262144:
+                    return Err(failure(Reason.Scalar, origin))
+    return builder_finish(buffer!mut)
+
+def separator(source Str, offset Int, flow Bool) -> Bool:
+    next := at(source, offset + 1)
+    return at(source, offset) == 58 and (boundary(next) or (flow and delimiter(next)))
+
+def plain(source Str, pos Utf8Cursor!mut, flow Bool) -> Result[Str, YamlErr]:
+    begin := pos.byte_offset + 0
+    first := peek(source, pos)
+    if first == 38 or first == 42 or first == 33 or first == 124 or first == 62 or first == 37 or first == 64 or first == 96:
+        return Err(failure(Reason.Unsupported, pos))
+    if first == 35 or delimiter(first) or ((first == 45 or first == 63 or first == 58) and (boundary(at(source, begin + 1)) or (flow and delimiter(at(source, begin + 1))))):
+        return Err(failure(Reason.Syntax, pos))
+    end := begin + 0
+    while true:
+        item := peek(source, pos)
+        if item == -1 or item == 10 or item == 13 or (flow and delimiter(item)) or separator(source, pos.byte_offset, flow):
+            break
+        if item == 35 and space(at(source, pos.byte_offset - 1)):
+            break
+        before := snapshot(pos)
+        _ := step(source, pos!mut)?
+        if not space(item):
+            end = pos.byte_offset
+            if end - begin > 262144:
+                return Err(failure(Reason.Scalar, before))
+    if begin == end:
+        return Err(failure(Reason.Syntax, pos))
+    value := text_slice(source, begin, end) || ""
+    return value
+
+def text_only(schema Schema) -> Bool:
+    return schema!copy == Schema.Text
+
+def line_break(source Str, pos Utf8Cursor!mut) -> Result[Bool, YamlErr]:
+    if peek(source, pos) == 13:
+        if at(source, pos.byte_offset + 1) != 10:
+            return Err(failure(Reason.Syntax, pos))
+        _ := step(source, pos!mut)?
+    if peek(source, pos) == 10:
+        _ := step(source, pos!mut)?
+        return true
+    return false
+
+# Pending breaks are emitted only after the next line determines folding
+# and indentation, or at the end according to the chomping indicator.
+def block_text(source Str, pos Utf8Cursor!mut, parent Int) -> Result[Str, YamlErr]:
+    folded := peek(source, pos) == 62
+    _ := step(source, pos!mut)?
+    chomp := 0
+    indent := -1
+    while not boundary(peek(source, pos)):
+        item := peek(source, pos)
+        if (item == 43 or item == 45) and chomp == 0:
+            chomp = item
+        elseif item >= 49 and item <= 57 and indent == -1:
+            indent = parent + item - 48
+        else:
+            return Err(failure(Reason.Syntax, pos))
+        _ := step(source, pos!mut)?
+    _ := spaces(source, pos!mut)?
+    if peek(source, pos) == 35:
+        while peek(source, pos) != -1 and peek(source, pos) != 10 and peek(source, pos) != 13:
+            _ := step(source, pos!mut)?
+    if not (line_break(source, pos!mut)?) and peek(source, pos) != -1:
+        return Err(failure(Reason.Syntax, pos))
+    buffer := builder()
+    pending := 0
+    previous_more := false
+    leading := 0
+    while not ended(source, pos):
+        width := 0
+        while at(source, pos.byte_offset + width) == 32:
+            width += 1
+        next := at(source, pos.byte_offset + width)
+        blank := next == 10 or next == 13 or next == -1
+        if blank and (indent == -1 or width <= indent):
+            if width > leading:
+                leading = width
+            for _space in 0..width:
+                _ := step(source, pos!mut)?
+            if line_break(source, pos!mut)?:
+                pending += 1
+        else:
+            if width <= parent:
+                break
+            if indent == -1:
+                if leading > width:
+                    return Err(failure(Reason.Indentation, pos))
+                indent = width
+            if width < indent:
+                if next == 35:
+                    break
+                return Err(failure(Reason.Indentation, pos))
+            for _space in 0..indent:
+                _ := step(source, pos!mut)?
+            more := width > indent or next == 9
+            if folded and not previous_more and not more and builder_byte_len(buffer) != 0:
+                if pending == 1:
+                    _ := builder_append_code_point(buffer!mut, 32)
+                pending -= 1
+            if pending > 262144 - builder_byte_len(buffer):
+                return Err(failure(Reason.Scalar, pos))
+            for _break in 0..pending:
+                _ := builder_append_code_point(buffer!mut, 10)
+            pending = 0
+            while peek(source, pos) != -1 and peek(source, pos) != 10 and peek(source, pos) != 13:
+                before := snapshot(pos)
+                point := step(source, pos!mut)?
+                _ := builder_append_code_point(buffer!mut, point)
+                if builder_byte_len(buffer) > 262144:
+                    return Err(failure(Reason.Scalar, before))
+            if line_break(source, pos!mut)?:
+                pending = 1
+            previous_more = more
+    if chomp == 45 or (chomp == 0 and builder_byte_len(buffer) == 0):
+        pending = 0
+    elseif chomp == 0 and pending > 0:
+        pending = 1
+    if pending > 262144 - builder_byte_len(buffer):
+        return Err(failure(Reason.Scalar, pos))
+    for _break in 0..pending:
+        _ := builder_append_code_point(buffer!mut, 10)
+    _ := layout(source, pos!mut, -1)?
+    return builder_finish(buffer!mut)

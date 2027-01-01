@@ -1,0 +1,4 @@
+name = "data_deque_probe"
+
+[deps]
+phos_libs = { path = "../../../.." }

@@ -1,0 +1,19 @@
+api module:
+    docs:
+        summary "Archiv-Einträge aus bereits dekodierten Metadaten prüfen"
+        description """
+            Prüft eine bewusst enge, portable ASCII-Namenskonvention, relative
+            Pfadkomponenten, unterstützte Eintragsarten, deklarierte Größen und
+            die konfigurierten Mengen- und Tiefengrenzen. Erkennt doppelte Ziele,
+            Groß-/Kleinschreibungskollisionen und Datei-/Verzeichniskonflikte.
+
+            Nur logische Metadaten werden verarbeitet. Weder Archivformate noch
+            Dateisysteme werden geöffnet oder verändert. Das Ergebnis ist kein
+            Beweis für sichere Extraktion oder tatsächliche Dateigrößen.
+            Der paarweise Kollisionsvergleich hat quadratische Laufzeit in der
+            Anzahl der Einträge; der Aufrufer wählt eine angemessene Obergrenze.
+        """
+
+from .types include ArchiveKind, ArchiveEntry, ArchiveLimits, ArchiveLimitKind, ArchiveErr, ArchiveTarget, ArchivePlan
+from .name_policy include validate_entry_name
+from .validate_archive include validate_archive

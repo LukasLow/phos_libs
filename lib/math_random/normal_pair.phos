@@ -1,0 +1,19 @@
+import "phos_libs":math_numerics as math
+from .generator import Generator
+from .standard_normal_pair import NormalPair, standard_normal_pair
+
+def normal_pair(generator Generator!mut, mean F64, stddev F64) -> Result[NormalPair, Str]:
+    if not math:is_finite(mean) or not math:is_finite(stddev) or stddev < 0.0:
+        return Err("Invalid normal parameters")
+    standard := standard_normal_pair(generator!mut)?
+    if stddev == 0.0:
+        return NormalPair(mean, mean)
+    first_scaled := stddev * standard.first
+    second_scaled := stddev * standard.second
+    if not math:is_finite(first_scaled) or not math:is_finite(second_scaled):
+        return Err("Non-finite normal result")
+    first := mean + first_scaled
+    second := mean + second_scaled
+    if not math:is_finite(first) or not math:is_finite(second):
+        return Err("Non-finite normal result")
+    return NormalPair(first, second)

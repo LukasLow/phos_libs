@@ -1,0 +1,88 @@
+import "phos_libs":data_deque as deque
+
+def case_widths(mode Int) -> List[Int]:
+    if mode == 1:
+        return [0, 64, 65535, 65536]
+    if mode == 3:
+        return [512, 1024, 2048]
+    return [0, 64, 65536]
+
+def round_count(width Int) -> Int:
+    if width > 64:
+        return 16
+    return 8192
+
+# The buffer retains its peak capacity, even after draining.
+def!rs slots(queue deque:Deque[Int]) -> Int:
+    return rs(queue) -> Int { queue.items.capacity() as i64 }
+
+def window(queue deque:Deque[Int]!mut, width Int, pairs Int) -> Int:
+    for value in 0..width:
+        queue.push_back(value)
+    total := 0
+    for step in 0..pairs:
+        first := queue.pop_front() || -1
+        total += first
+        queue.push_back(step + width)
+    for step in 0..pairs:
+        last := queue.pop_back() || -1
+        total += last
+        queue.push_front(step)
+    while queue.size() > 0:
+        item := queue.pop_front() || -1
+        total += item
+    return total
+
+# Restore the logical length, even when the backing ring has a spare slot.
+def turn(queue deque:Deque[Int]!mut, distance Int) -> Int:
+    deque:rotate(queue!mut, distance)
+    value := queue.pop_back() || -1
+    queue.push_back(value)
+    return value
+
+def rotations(queue deque:Deque[Int]!mut, width Int, rounds Int) -> Int:
+    total := 0
+    quarter := width // 4
+    for _step in 0..rounds:
+        total += turn(queue!mut, quarter + 1)
+        total += turn(queue!mut, 1 - quarter)
+    return total
+
+# Request a contiguous slice after every front insertion.
+def views(queue deque:Deque[Int]!mut, width Int, rounds Int) -> Int:
+    total := 0
+    for step in 0..rounds:
+        last := queue.pop_back() || -1
+        total += last
+        queue.push_front(step + width)
+        view := queue.make_contiguous()
+        middle := len(view) // 2
+        if middle in 0..len(view):
+            total += view[middle]
+    return total
+
+def workload(queue deque:Deque[Int]!mut, width Int, mode Int) -> Int:
+    if mode == 0:
+        return window(queue!mut, width, 262144)
+    if mode == 3:
+        observed := 0
+        for step in 0..width:
+            queue.push_front(step)
+            view := queue.make_contiguous()
+            middle := len(view) // 2
+            if middle in 0..len(view):
+                observed += view[middle]
+        return observed
+    for value in 0..width:
+        queue.push_back(value)
+    rounds := round_count(width)
+    total := 0
+    if mode == 1:
+        total = rotations(queue!mut, width, rounds)
+    else:
+        total = views(queue!mut, width, rounds)
+    # Verify the complete final order, independently of intermediate observations.
+    for index in 0..width:
+        last := queue.pop_back() || -1
+        total += (index + 1) * last
+    return total

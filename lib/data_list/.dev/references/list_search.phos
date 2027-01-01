@@ -1,0 +1,36 @@
+import "phos_libs":data_list as list
+
+def inspect(items List[Int]!take):
+    print(items)
+    print(list:is_sorted(items), list:min(items), list:max(items))
+    for target in [-5, -1, 0, 1, 2, 4, 9]:
+        print(list:contains(items, target), list:index_of(items, target), list:last_index_of(items, target))
+    list:sort(items!mut)
+    print(items)
+    print(list:is_sorted(items))
+    for target in [-5, -1, 0, 1, 2, 4, 9]:
+        bounds list:Bounds := list:equal_range(items, target)
+        print(list:binary_search(items, target), bounds.lower, bounds.upper)
+    list:dedup(items!mut)
+    print(items)
+    list:reverse(items!mut)
+    print(items)
+
+def main():
+    empty List[Int] := []
+    inspect(empty!take)
+    inspect([1])
+    inspect([2, 2, 2])
+    inspect([4, 0, 1, 4, -1, 1, 2])
+    inspect([-1, 0, 1, 1, 2, 4])
+    inspect([9, 4, 2, 1, 0, -1, -5])
+    items := [99, -1, 1, 1, 4, -99]
+    view Slice[Int] := items[1..5]
+    print(list:index_of(view, 1), list:last_index_of(view, 1), list:binary_search(view, 1))
+    bounds list:Bounds := list:equal_range(view, 1)
+    print(bounds.lower, bounds.upper)
+    print(list:min(view), list:max(view), list:is_sorted(view))
+    print(list:contains(view, 99), items)
+    data := [2, 2, 1, 2, 2]
+    list:dedup(data!mut)
+    print(data)

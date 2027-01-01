@@ -1,0 +1,94 @@
+from "phos_libs":prim_core import text_byte
+from .sextet import buffer, left2, left4, left6, right2, right4
+
+type GroupStatus one:
+    Valid
+    InvalidDigit
+    InvalidPadding
+
+# Der Fehlerwert hat das oberste Bit gesetzt. So kann eine einzige
+# Prüfung alle vier Ziffern abdecken, bevor ein Byte geschrieben wird.
+def digit(code U8) -> U8:
+    if code < 32 or code > 96:
+        return 255
+    # Versatz 32 rückgängig machen, inklusive Backtick (96) als Null.
+    return (code & 63) ^ 32
+
+def!rs decode_line(line Str) -> Result[List[U8], Str]:
+    prefix := text_byte(line, 0) || -1
+    if prefix == 96:
+        prefix = 32
+    if prefix < 32 or prefix > 77:
+        return Err("Invalid length prefix")
+    size := prefix - 32
+    # Die geliehenen UTF-8-Bytes verlassen diesen Aufruf nicht.
+    decoded := rs(line, size) -> Result[List[U8], Str] {
+        decode_groups(line.as_bytes(), size)
+    }
+    return decoded?
+
+def decode_groups(raw Slice[U8], size Int) -> Result[List[U8], Str]:
+    end := 1 + 4 * ((size + 2) // 3)
+    if len(raw) < end:
+        return Err("Truncated line")
+    if len(raw) > end:
+        if not (end in 0..len(raw)):
+            return Err("Invalid line ending")
+        if len(raw) == end + 2:
+            following := end + 1
+            if not (following in 0..len(raw)):
+                return Err("Invalid line ending")
+            if raw[end] != 13 or raw[following] != 10:
+                return Err("Invalid line ending")
+        elseif len(raw) != end + 1 or raw[end] != 10:
+            return Err("Invalid line ending")
+    if size == 0:
+        return []
+    output := buffer(size)?
+    status := unpack(raw[1..end], output[0..size]!mut)
+    match status:
+        GroupStatus.InvalidDigit:
+            return Err("Invalid digit")
+        GroupStatus.InvalidPadding:
+            return Err("Invalid padding")
+        GroupStatus.Valid:
+            return output
+
+# Die geprüfte Länge garantiert vollständige Vierergruppen. Jeder
+# Schritt verbraucht eine davon, die maximale Tiefe ist 15.
+def unpack(group Slice[U8], output Slice[U8]!mut) -> GroupStatus:
+    if len(group) < 4:
+        return GroupStatus.InvalidDigit
+    first := digit(group[0])
+    second := digit(group[1])
+    third := digit(group[2])
+    fourth := digit(group[3])
+    if (first | second | third | fourth) > 63:
+        return GroupStatus.InvalidDigit
+    if len(output) < 1:
+        return GroupStatus.InvalidPadding
+    output[0] = left2(first) | right4(second)
+    if len(output) == 1:
+        if (second & 15) != 0 or third != 0 or fourth != 0:
+            return GroupStatus.InvalidPadding
+        return GroupStatus.Valid
+    if len(output) < 2:
+        return GroupStatus.InvalidPadding
+    output[1] = left4(second) | right2(third)
+    if len(output) == 2:
+        if (third & 3) != 0 or fourth != 0:
+            return GroupStatus.InvalidPadding
+        return GroupStatus.Valid
+    if len(output) < 3:
+        return GroupStatus.InvalidPadding
+    output[2] = left6(third) | fourth
+    if len(group) > 4:
+        width := len(output)
+        return unpack(group[4..len(group)], output[3..width]!mut)
+    return GroupStatus.Valid
+
+test "Zeilenende und verkürzte Eingaben":
+    message := decode_line("#0V%T\r\n") || []
+    assert message == [67, 97, 116]
+    invalid := decode_line("#0V%") || [255]
+    assert invalid == [255]

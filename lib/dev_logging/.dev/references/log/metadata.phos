@@ -1,0 +1,29 @@
+import "phos_libs":dev_logging as log
+import "phos_libs":time_datetime as datetime
+import "phos_libs":text_string as text
+from "phos_libs":dev_logging import LogLevel, Event, EventField, EventValue
+
+def main() -> Result[None, log:MetadataErr]:
+    root := log:logger(LogLevel.Info)
+    located := log:with_source(root, "main.phos", 42)?
+    stamp := datetime:Epoch(-1, 999999999)
+    sampled := log:with_time(located, stamp)?
+    message := text:from_utf8([92, 110, 10, 9, 8, 12, 13, 34, 127, 194, 133, 226, 128, 168, 226, 128, 174]) || ""
+    event := Event(LogLevel.Info, "worker", message!take, [EventField("time_unix_ns", EventValue.Redacted)])
+    memory := log:memory_writer()
+    print(log:emit(sampled, event, memory!mut))
+    decoded := text:from_utf8(memory.data) || ""
+    print(decoded)
+    print(len(root.context), len(located.context), len(sampled.context))
+    print(log:with_time(root, datetime:Epoch(0, 1000000000)))
+    print(log:with_time(root, datetime:Epoch(9223372036854775807, 0)))
+    print(log:with_source(root, "", 1))
+    print(log:with_source(root, "main.phos", 0))
+    full := log:logger(LogLevel.Info)
+    for _index in 0..63:
+        full.context.append(EventField("k", EventValue.Redacted))
+    print(log:with_source(full, "main.phos", 1))
+    if log:enabled(root.minimum, event.level):
+        live := log:with_wall_time(root)?
+        print(len(live.context))
+    return None

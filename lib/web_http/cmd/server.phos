@@ -1,0 +1,14 @@
+import "phos_libs":web_http as http
+
+def handle(req http:Request) -> http:Response:
+    if req.path == "/health":
+        return http:ok("ok")
+    if req.path == "/hello":
+        return http:json("{\"msg\": \"Hallo aus Phos!\"}")
+    else:
+        return http:not_found("Nicht gefunden: " + req.path)
+
+def main():
+    print("Phos HTTP Server startet auf 127.0.0.1:8080")
+    res := http:serve("127.0.0.1:8080", handle)
+    print("Server beendet:", res)
