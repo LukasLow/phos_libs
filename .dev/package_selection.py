@@ -19,8 +19,8 @@ def load_packages(root=ROOT):
             for entry in sorted((root / "lib").glob("*/__init__.phos"))}
 
 
-def selected_packages(packages):
-    path = os.environ.get("PHOS_CI_PACKAGES")
+def selected_packages(packages, variable="PHOS_CI_PACKAGES"):
+    path = os.environ.get(variable)
     if path is None:
         return packages
     names = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -104,6 +104,27 @@ def select(root, packages, paths):
         affected.update(dependents)
 
 
+def shards(root, packages, names):
+    """Place expensive modules first and keep each module on one runner."""
+    if len(names) != len(set(names)) or set(names) - packages.keys():
+        raise ValueError("Invalid modules for CI")
+    groups = [[] for _ in range(min(3, len(names)))]
+    loads = [0] * len(groups)
+    costs = {}
+    for name in names:
+        folder = root / packages[name]
+        # Native cases often compile their own programs. Source count also
+        # approximates the cost of building the consumer in both profiles.
+        cases = sum(file.read_text(encoding="utf-8").count("#[test]")
+                    for file in (folder / ".tests").glob("*.rs"))
+        costs[name] = 1 + 3 * cases + len(list(folder.glob("*.phos")))
+    for name in sorted(names, key=lambda n: (-costs[n], n)):
+        index = loads.index(min(loads))
+        groups[index].append(name)
+        loads[index] += costs[name]
+    return [sorted(group) for group in groups]
+
+
 if __name__ == "__main__":
     packages = load_packages()
     if not packages:
@@ -112,4 +133,7 @@ if __name__ == "__main__":
     print(f"Package selection ({mode}, {len(names)}/{len(packages)}): {', '.join(names) or 'none'}")
     Path(os.environ["PHOS_CI_PACKAGES"]).write_text(json.dumps(names), encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        groups = shards(ROOT, packages, names)
         print(f"mode={mode}", file=output)
+        matrix = [{"id": i, "modules": group} for i, group in enumerate(groups, 1)]
+        print(f"matrix={json.dumps(matrix)}", file=output)
