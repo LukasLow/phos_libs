@@ -13,7 +13,7 @@ ROOT_DOCS = {"README.md", "CONTRIBUTING.md", "CHANGELOG.md"}
 
 def load_packages(root=ROOT):
     project = tomllib.loads((root / "phos.toml").read_text(encoding="utf-8"))
-    if project["package"]["name"] != "phos_libs" or project["lib"]["path"] != "lib":
+    if project["package"]["name"] != "phos_libs":
         raise ValueError("Expected phos_libs in lib/")
     return {entry.parent.name: entry.parent.relative_to(root).as_posix()
             for entry in sorted((root / "lib").glob("*/__init__.phos"))}

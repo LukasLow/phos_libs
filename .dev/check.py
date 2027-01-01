@@ -25,7 +25,9 @@ with tempfile.TemporaryDirectory() as work:
             raise ValueError(f"Unexpected module directory {folder}")
         for profile in ("dev", "prod"):
             run(folder, "test", ".", "-p", profile)
-    imports = "".join(f'import "phos_libs":{name}\n' for name in packages)
+    first, *rest = packages
+    imports = f'from "phos_libs" import {first}\n'
+    imports += "".join(f'import "phos_libs":{name}\n' for name in rest)
     program = imports + "\ndef main():\n    print(1)\n"
     expected = ["1"]
     if "prim_bit" in packages:

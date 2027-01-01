@@ -1,7 +1,8 @@
 # phos_libs
 
 Eine experimentelle Phos-Bibliothek mit einer gemeinsamen Version.
-Die [phos.toml](phos.toml) verweist auf [lib/](lib/). Jedes Ordnermodul
+Die [__init__.phos](__init__.phos) im Stamm exportiert die Module aus [lib/](lib/)
+mit Einträgen wie `import .lib:net_ip`. Jedes Ordnermodul
 hat einen eigenen Einstieg in `__init__.phos`. Für den neuen Aufbau
 benötigst du einen Compiler mit [Phos #26](https://github.com/LukasLow/phos/pull/26).
 
