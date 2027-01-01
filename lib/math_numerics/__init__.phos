@@ -4,7 +4,7 @@ api module:
         description """
             ```phos
             import "phos_libs":math_numerics as math
-            import "phos_libs":prim_bit as bit
+            import bit
 
             def main():
                 angle := math:radians(30.0)

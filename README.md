@@ -4,7 +4,7 @@ Eine experimentelle Phos-Bibliothek mit einer gemeinsamen Version.
 Die [__init__.phos](__init__.phos) im Stamm exportiert die Module aus [lib/](lib/)
 mit Einträgen wie `include .lib:net_ip`. Jedes Ordnermodul
 hat einen eigenen Einstieg in `__init__.phos`. Für den neuen Aufbau
-benötigst du einen Compiler mit [Phos #26](https://github.com/LukasLow/phos/pull/26).
+benötigst du einen Compiler mit dem neuen Modul- und Paketsystem sowie der Stdlib `bit`.
 
 Innerhalb der Bibliothek importiert etwa `net_iprange` den Typ `IpAddr`
 mit `from "phos_libs":net_ip import IpAddr`. Beide Module stammen aus
@@ -17,7 +17,7 @@ Wenn dieses Repository neben einem Phos-Projekt liegt, führe im Projekt
 Ordner verbunden. Änderungen sind beim nächsten Build sichtbar.
 
 ```phos
-import "phos_libs":prim_bit as bit
+import bit
 
 def main():
     word U64 := 13
@@ -25,7 +25,7 @@ def main():
 ```
 
 Speichere das Beispiel als `main.phos`. `phos run main.phos` gibt `3` aus.
-`phos api docs '"phos_libs":prim_bit:count_ones'` zeigt den Vertrag aus dem Modul.
+`phos api docs bit:count_ones` zeigt den Vertrag aus der Phos-Stdlib.
 
 ## HTTP lokal ausprobieren
 
@@ -36,6 +36,10 @@ im selben Ordner `phos run . --bin lib:web_http:cmd:client` aus. Der
 ab. Mit Strg+C beendest du den Server.
 
 ## Bestehende Projekte umstellen
+
+`prim_bit` wurde in die Phos-Stdlib aufgenommen. Ersetze
+`import "phos_libs":prim_bit as bit` durch `import bit`; die bisherigen
+19 Funktionen behalten ihre Signaturen und Fehlerverträge.
 
 Wenn du bisher `http` lokal eingebunden hast, entferne den alten Eintrag aus
 `phos.toml`. Führe dann `phos mod get ../phos_libs` aus. Mit
@@ -78,7 +82,6 @@ Weitere Module verwenden denselben Eintrag in `[deps]`.
 | [net_ip](lib/net_ip/__init__.phos) | IPv4- und IPv6-Adressen |
 | [net_iprange](lib/net_iprange/__init__.phos) | Netzpräfixe und IP-Bereiche |
 | [os_env](lib/os_env/__init__.phos) | Prozessumgebung und Systempfade |
-| [prim_bit](lib/prim_bit/__init__.phos) | Bitoperationen |
 | [prim_byte](lib/prim_byte/__init__.phos) | Bytefolgen und Binärdaten |
 | [prim_core](lib/prim_core/__init__.phos) | Grundoperationen für Zahlen, Text und Systemzugriff |
 | [serialize_uuid](lib/serialize_uuid/__init__.phos) | UUIDs |

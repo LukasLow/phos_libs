@@ -50,7 +50,7 @@ fn standard_modules_in_dev_and_prod() {
 }
 
 const PROGRAM: &str = r#"import "phos_libs":math_numerics as math
-import "phos_libs":prim_bit as bit
+import bit
 import "phos_libs":fs_file as fs
 
 def numbers() -> Result[Int, Str]:

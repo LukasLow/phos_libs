@@ -108,7 +108,8 @@ class Selection(unittest.TestCase):
         env = dict(os.environ, BASE_SHA="", PHOS_CI_PACKAGES=str(plan), GITHUB_OUTPUT=str(output))
         subprocess.run([sys.executable, "-B", ROOT / ".dev/package_selection.py"],
                        env=env, check=True, capture_output=True)
-        self.assertIn("prim_bit", json.loads(plan.read_text()))
+        self.assertIn("prim_byte", json.loads(plan.read_text()))
+        self.assertNotIn("prim_bit", json.loads(plan.read_text()))
         values = dict(line.split("=", 1) for line in output.read_text().splitlines())
         self.assertEqual(values["mode"], "all")
         matrix = json.loads(values["matrix"])
