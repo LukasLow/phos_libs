@@ -17,14 +17,20 @@ with tempfile.TemporaryDirectory() as work:
     def run(folder, *args):
         subprocess.run([compiler, *args], cwd=folder, check=True, env=env)
 
-    run(work, "init", "consumer")
-    run(app, "mod", "get", root)
     for name, path in packages.items():
         folder = (root / path).resolve()
         if folder != root / "lib" / name or "_" not in name:
             raise ValueError(f"Unexpected module directory {folder}")
         for profile in ("dev", "prod"):
             run(folder, "test", ".", "-p", profile)
+    # One runner still imports the complete selection to detect interactions
+    # between modules placed on different runners.
+    if os.environ.get("PHOS_SKIP_CONSUMER") == "1":
+        raise SystemExit(0)
+    if "PHOS_CI_FULL_PLAN" in os.environ:
+        packages = selected_packages(load_packages(), "PHOS_CI_FULL_PLAN")
+    run(work, "init", "consumer")
+    run(app, "mod", "get", root)
     first, *rest = packages
     imports = f'from "phos_libs" import {first}\n'
     imports += "".join(f'import "phos_libs":{name}\n' for name in rest)
