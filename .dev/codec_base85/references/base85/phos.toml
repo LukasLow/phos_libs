@@ -1,0 +1,4 @@
+name = "bench85"
+
+[deps]
+phos_libs = { path = "../../../.." }

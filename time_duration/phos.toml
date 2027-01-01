@@ -1,5 +1,0 @@
-[package]
-name = "time_duration"
-
-[deps]
-prim_core = "current"

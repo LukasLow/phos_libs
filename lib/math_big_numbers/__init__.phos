@@ -1,0 +1,38 @@
+api module:
+    docs:
+        summary "Große Zahlen, Dezimalwerte, Brüche und komplexe Zahlen"
+        description """
+            ```phos
+            import "phos_libs":math_big_numbers as num
+
+            def total() -> Result[Str, Str]:
+                amount := num:parse_dec("1.05")?
+                return amount.add(amount).text()
+
+            def main():
+                print(total())
+            ```
+
+            `parse_nat`, `parse_int` und `parse_dec` rechnen mit Dezimalziffern ohne
+            feste Wortbreite. `parse_float("999.9", 3)` rundet auf drei signifikante
+            Stellen. Ab fünf wird vom Nullpunkt weg gerundet. Die Eingabe erlaubt
+            einen Dezimalpunkt, keine Exponenten oder Leerzeichen.
+
+            `ratio("1", "-2")` normalisiert das Vorzeichen. Ergebnisse bleiben ungekürzt.
+            `divide_exact` meldet Division durch null als Fehler. Für Vergleiche nutze
+            `equals`, `less` und `greater`, für Rechnungen `add` und `multiply`.
+            `Complex(2.0, 3.0)` verwendet zwei F64 und unterstützt auch `conjugate`.
+        """
+
+from .digits import Digits
+from .natural import Natural
+from .natural import parse_nat
+from .integer import Integer
+from .integer import parse_int
+from .decimal import Decimal
+from .decimal import parse_dec
+from .big_float import BigFloat
+from .big_float import parse_float
+from .rational import Rational
+from .rational import ratio
+from .complex import Complex

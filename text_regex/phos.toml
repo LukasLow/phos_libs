@@ -1,7 +1,0 @@
-[package]
-name = "text_regex"
-
-[deps]
-data_map = "current"
-prim_core = "current"
-text_scan = "current"

@@ -1,0 +1,114 @@
+api module:
+    docs:
+        summary "Komplexe Zahlen, Polarkoordinaten und elementare Hauptwerte"
+        description """
+            Ein Wert `Complex(real, imaginary)` enthält zwei `Float`-Komponenten.
+            Zum Beispiel hat `3 + 4i` den Betrag 5. Die Quadratwurzel von −4
+            oberhalb der reellen Achse ist `2i`, unterhalb ist sie `−2i`.
+            Das Vorzeichen einer imaginären Null wählt die Seite des Schnitts.
+
+            ```phos
+            import "phos_libs":math_complex as c
+            from "phos_libs":math_complex import Complex
+
+            def example() -> Result[Bool, Str]:
+                value := Complex(3.0, 4.0)
+                coordinates := c:polar(value)?
+                print(coordinates.radius)
+                upper := c:sqrt(Complex(-4.0, 0.0))?
+                lower := c:sqrt(Complex(-4.0, -0.0))?
+                print(upper.imaginary, lower.imaginary)
+                quotient := c:div(value, Complex(0.0, 0.0))
+                match quotient!take:
+                    Err(reason):
+                        print(reason)
+                        return true
+                    Ok(_unexpected):
+                        return false
+
+            def main():
+                success := example() || false
+                print(success)
+            ```
+
+            Die Ausgabe lautet
+
+            ```text
+            5
+            2 -2
+            Division durch Null
+            true
+            ```
+
+            ## Koordinaten und Rechnen
+
+            - `checked(real, imaginary)` prüft beide Werte auf Endlichkeit.
+              `finite(value)` prüft ein vorhandenes Paar. Der direkte Konstruktor
+              lässt auch NaN und Unendlichkeit zu.
+            - `add`, `sub`, `mul`, `div` und `inverse` liefern `Result[Complex, Str]`.
+              `compare_magnitude(left, right)` liefert −1, 0 oder 1 als `Result[Int, Str]`.
+              Verschiedene Werte können denselben Betrag haben.
+            - `magnitude` und `phase` liefern je einen `Float` in einem `Result`.
+              `polar` liefert beide als `Polar(radius, angle)` in einem `Result`.
+              `rect(radius, angle)` nimmt einen nichtnegativen Radius und einen Winkel
+              im Bogenmaß. Die Phase liegt zwischen −π und π. Am Ursprung ergibt
+              `(+0, ±0)` den Winkel ±0 und `(−0, ±0)` den Winkel ±π.
+            - `conjugate` wechselt das Vorzeichen des Imaginärteils.
+              `project` bildet jeden Wert mit einer unendlichen Komponente auf
+              positive Unendlichkeit und eine Null mit dem Vorzeichen des
+              Imaginärteils ab. Sonst bleibt der Wert erhalten, auch bei NaN.
+              Beide Funktionen geben direkt ein Paar zurück.
+
+            ## Hauptwerte
+
+            `exp`, `log` (natürlich), `log10`, `pow(base, exponent)`, `sqrt` und
+            `root(value, degree)` liefern den Hauptwert. Der Exponent ist komplex,
+            der Wurzelgrad ein positiver `Int`. Ein negativer reeller Wert hat für
+            Grad 3 einen komplexen Hauptwert. Die Potenz 0⁰ ist 1. Für andere
+            Exponenten ist die Basis null nur bei positiven reellen Exponenten erlaubt.
+
+            Verfügbar sind `sin`, `cos`, `tan`, `cot`, `sinh`, `cosh`, `tanh` sowie
+            `asin`, `acos`, `atan`, `asinh`, `acosh` und `atanh`. Auf Schnitten entlang
+            der imaginären Achse bestimmt das Vorzeichen des Realteils die Seite.
+
+            Alle Hauptwerte liefern `Result[Complex, Str]`. Nichtendliche Eingaben,
+            Überlauf, der Logarithmus von null und Pole wie `atanh(1 + 0i)` führen
+            zu `Err`. Unterlauf kann eine Komponente auf null runden.
+            Bei sehr großen Exponenten kann bereits der Rundungsfehler der Phase
+            das Resultat von `pow` wesentlich verändern.
+        """
+
+from .number import Complex
+from .finite import finite
+from .checked import checked
+from .conjugate import conjugate
+from .project import project
+from .magnitude import magnitude
+from .phase import phase
+from .polar import Polar, polar
+from .rect import rect
+from .sqrt import sqrt
+from .add import add
+from .sub import sub
+from .mul import mul
+from .div import div
+from .inverse import inverse
+from .compare_magnitude import compare_magnitude
+from .log import log
+from .log10 import log10
+from .exp import exp
+from .pow import pow
+from .root import root
+from .sinh import sinh
+from .cosh import cosh
+from .tanh import tanh
+from .sin import sin
+from .cos import cos
+from .tan import tan
+from .asin import asin
+from .acos import acos
+from .acosh import acosh
+from .asinh import asinh
+from .atanh import atanh
+from .atan import atan
+from .cot import cot

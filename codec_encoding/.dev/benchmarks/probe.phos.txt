@@ -1,7 +1,0 @@
-import "codec_encoding" as encoding
-
-def main():
-    data List[U8] := [102, 111, 111]
-    print(encoding:base64_encode(data))
-    print(encoding:base64_decode("Zm9v"))
-    print(encoding:base64_decode("Zh=="))

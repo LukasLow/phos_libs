@@ -1,6 +1,0 @@
-import "time_deadline" as deadline
-from .state import Context, new_binding
-
-# Shadow a single key. Earlier bindings remain available to siblings.
-def with_value(parent Context, key Str, value Str) -> Context:
-    return Context(deadline:at(parent.limit.expires_at), new_binding(parent, key, value))

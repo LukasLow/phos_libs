@@ -1,0 +1,33 @@
+from "phos_libs":prim_core import reserved_bytes
+
+# Four numeric octets. Every possible field value is a valid IPv4 address.
+type Ipv4Addr all:
+    first U8
+    second U8
+    third U8
+    fourth U8
+
+def append_decimal_octet(buffer List[U8]!mut, value U8):
+    if value >= 100:
+        buffer.append(48 + value // 100)
+    if value >= 10:
+        buffer.append(48 + (value // 10) % 10)
+    buffer.append(48 + value % 10)
+
+def append_ipv4(buffer List[U8]!mut, addr Ipv4Addr):
+    append_decimal_octet(buffer!mut, addr.first)
+    buffer.append(46)
+    append_decimal_octet(buffer!mut, addr.second)
+    buffer.append(46)
+    append_decimal_octet(buffer!mut, addr.third)
+    buffer.append(46)
+    append_decimal_octet(buffer!mut, addr.fourth)
+
+def Ipv4Addr.text(self) -> Str:
+    buffer List[U8] := reserved_bytes(15) || []
+    append_ipv4(buffer!mut, self)
+    return finish_text(buffer!take)
+
+# The caller owns an ASCII buffer. core.text_from_bytes borrows and copies it.
+def!rs finish_text(buffer List[U8]!take) -> Str:
+    return rs(buffer) -> Str { String::from_utf8(buffer).expect("ASCII address") }

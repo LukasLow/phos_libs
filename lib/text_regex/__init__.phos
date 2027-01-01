@@ -1,0 +1,692 @@
+api module:
+    docs:
+        summary "Reguläre Ausdrücke und Mustersuche"
+        description """
+            `regex` kompiliert Folgen aus literalen Unicode-Skalaren, Punkt sowie positiven und negierten
+            Zeichenklassen, den ASCII-Kurzformen `\d`, `\D`, `\w`, `\W`, `\s` und `\S` als Atome oder Klassenmitglieder, den absoluten Ankern `^` und `$` sowie flachen Alternativen `|`, nichtfangenden Gruppen, optionalen Atomen/Gruppen (`?`, greedy, oder `??`, lazy) sowie eins-oder-mehr (`+`, greedy, oder `+?`, lazy) und null-oder-mehr (`*`, greedy, oder `*?`, lazy) sowie gezählten Wiederholungen (`{n}`, `{n,m}`, `{n,}`, optional lazy) eines verbrauchenden Atoms; Plus, Stern und gezählte Wiederholungen auch für nachweislich verbrauchende nichtfangende Gruppen. Punkt trifft normalerweise genau einen Skalar außer LF; die begrenzten Dot-all-Gruppen unten erlauben auch LF.
+            CR ist ein gewöhnlicher Skalar. Es findet keine Unicode-Normalisierung,
+            Graphemsegmentierung oder Groß-/Kleinschreibungsanpassung statt.
+
+            ## Mustersyntax und Phos-Strings
+
+            Der Musterparser erhält bereits den Inhalt des Phos-Strings. Die mittlere
+            Spalte zeigt die beiden Zeichen, die er jeweils liest. Im Quelltext auf
+            der rechten Seite wird jeder Backslash nochmals maskiert.
+
+            | Treffer | Muster | Phos-String |
+            | --- | --- | --- |
+            | Backslash | `\\` | `"\\\\"` |
+            | Punkt | `\.` | `"\\."` |
+            | Zeilenumbruch | `\n` | `"\\n"` |
+            | Wagenrücklauf | `\r` | `"\\r"` |
+            | Tabulator | `\t` | `"\\t"` |
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                escaped := regex:compile("\\\\\\.\\n\\r\\t",10)?
+                print(escaped)
+                print(regex:find(escaped,"\\.\n\r\t",0,5,32))
+                wildcard := regex:compile("\\\\.",3)?
+                print(wildcard)
+                print(regex:find(wildcard,"\\x",0,2,16))
+                return None
+            ```
+
+            Der erste Aufruf kompiliert fünf Literale. Das zweite Muster trifft einen
+            Backslash gefolgt von einem beliebigen Skalar außer LF.
+
+            Außerhalb von Klassen stehen `\^`, `\$`, `\|`, `\*`, `\+`, `\?`, `\[`,
+            `\]`, `\(`, `\)`, `\{` und `\}` für die literalen Zeichen. Innerhalb und
+            außerhalb von Klassen sind `\d`, `\D`, `\w`, `\W`, `\s` und `\S` die unten
+            beschriebenen ASCII-Teilklassen und ihre Komplemente. Andere Escapes,
+            einschließlich Rückreferenzen, werden abgewiesen.
+
+            Positive Klassen wie `[abc]`, `[a-z]` oder `[ä😀]` treffen genau einen
+            Unicode-Skalar. Bereiche sind inklusiv nach Skalarwert geordnet. Punkt
+            in einer Klasse ist ein Literal, LF kann ausdrücklich gewählt werden.
+            Innerhalb einer Klasse sind zusätzlich `\[`, `\]`, `\-` und `\^`
+            als literale Escapes erlaubt. Ein unmaskierter Bindestrich steht nur
+            zwischen zwei gültigen Bereichsgrenzen. Leere Klassen, fehlende oder
+            absteigende Bereichsgrenzen liefern `InvalidClass` an der fehlerhaften
+            Position, ein fehlendes Schlusszeichen `UnclosedClass` an der öffnenden
+            Klammer. Ein roher Zirkumflex ist nur unmittelbar nach der
+            öffnenden Klassenklammer als Negation zulässig (siehe unten); sonst
+            bleibt ein unmaskiertes `^` wie bei verschachtelten Klassen ungültig.
+            Ein `$` oder roher `|` in einer Klasse ist ein Literal.
+
+            ## Negierte Skalar-Zeichenklassen
+
+            `[^abc]`, `[^a-z]` und `[^ä😀]` treffen genau einen vorhandenen
+            Unicode-Skalar, der **nicht** in der Vereinigung der angegebenen
+            literalen Skalare und inklusiven Bereiche liegt. LF ist wie jeder
+            andere Skalar zugelassen, sofern er nicht in der Klasse steht; das
+            unterscheidet sich vom Punkt außerhalb einer Klasse. Kein Treffer
+            am tatsächlichen Textende. Die vorhandene Klasse-Escape-Grammatik
+            bleibt gleich: ein maskierter Zirkumflex `\^` ist ein Literal,
+            ein zweiter bzw. nichtinitialer roher Zirkumflex ist ungültig.
+            Die Klasse muss mindestens ein Mitglied oder einen Bereich haben.
+
+            Das neue interne Öffnungstoken 1114119 kodiert die zwei Quellbytes
+            `[^`; der Schließmarker und die Mitglieder-/Bereichstoken sind
+            unverändert. Wie bisher zählt jedes gespeicherte Token einmal bei
+            der Prüfung und jedes besuchte Token einmal im Suchbudget; ein
+            negierter Öffner kostet somit genauso viel wie der positive.
+            Die Polarität wird für jede Klasse, jeden Kandidaten und jeden
+            Alternativzweig eindeutig gesetzt. Keine Änderung der Byte-Spannen,
+            des gemeinsamen Arbeitsbudgets oder der nichtüberlappenden Trefferfolge.
+            Keine fangenden Gruppen, weiteren Wiederholungsformen oder weiteren Flags; weitere Klassenformen bis auf
+            die separat beschriebenen ASCII-Kurzformen bleiben offen.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                outside := regex:compile("[^a-c]",6)?
+                print(regex:find(outside,"abä",0,4,50))
+                print(regex:find(outside,"b",0,1,50))
+                return None
+            ```
+
+            Der erste Treffer umfasst die UTF-8-Bytes 2 bis exklusiv 4 (`ä`),
+            der zweite Aufruf findet keinen Treffer.
+
+            ## ASCII-Ziffern-Kurzform außerhalb von Klassen
+
+            `\d` trifft genau einen vorhandenen ASCII-Ziffern-Skalar U+0030 bis
+            U+0039. Nicht-ASCII-Ziffern und das tatsächliche Textende treffen nicht.
+            Die Kurzform gilt auch als Klassenmitglied (siehe die Klasse unten).
+            Ein quotierter Backslash gefolgt von d bleibt ein wörtlicher Text.
+
+            Das öffentliche Alpha-Token 1114120 kodiert die zwei Quellbytes
+            als einzelnen Atomwert; innerhalb einer Klasse als Mengenmitglied. Damit bleiben Speichergrenze pro Eingabebyte, die einmalige
+            Tokenprüfung und die gemeinsame Suche unverändert. Die Kosten der
+            Kurzform entsprechen einem gespeicherten Atom, nicht den fünf
+            Tokenwerten der ausgeschriebenen Klasse `[0-9]`. Ein sofortiger
+            einzelner Treffer kostet drei Einheiten (Tokenprüfung, Kandidat,
+            besuchtes Atom); ein nicht passender Skalar gefolgt vom Treffer
+            fünf. Kein zusätzliches Budget und keine Änderung der UTF-8-Spannen.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                digit := regex:compile("\\d",2)?
+                print(regex:find(digit,"ä７7",0,6,40))
+                print(regex:find(digit,"７",0,3,40))
+                return None
+            ```
+
+            Der erste Treffer umfasst Bytes 5 bis exklusiv 6, der zweite Aufruf
+            findet keinen Treffer. Keine allgemeine Unicode-Ziffernklasse.
+
+            ## ASCII-Wort- und Leerraum-Kurzformen außerhalb von Klassen
+
+            `\w` trifft genau einen ASCII-Buchstaben (A-Z, a-z), eine ASCII-Ziffer
+            (0-9) oder Unterstrich. `\s` trifft genau einen der ASCII-Skalare
+            Tab U+0009, LF U+000A, Form Feed U+000C, CR U+000D oder Leerzeichen
+            U+0020. Wie bei Go/RE2 gehört der vertikale Tab U+000B **nicht** dazu;
+            auch Nicht-ASCII-Leerraum und Nicht-ASCII-Buchstaben gehören nicht
+            zu diesen Kurzformen. Keine Unicode-Wort- oder Leerraumeigenschaft.
+
+            Die Marker 1114121 und 1114122 stehen jeweils für die zwei Quellbytes
+            als einzelnen verbrauchenden Atomwert. Prüfung, Suche und Byte-Spannen
+            entsprechen `\d`, ohne Expansion und neues Arbeitsbudget.
+            Die Verwendung innerhalb von Zeichenklassen folgt derselben Mengenregel.
+            Ein durch den Literal-Helfer quotierter Backslash gefolgt von w oder s
+            bleibt ein gewöhnliches Literal.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                word := regex:compile("\\w",2)?
+                space := regex:compile("\\s",2)?
+                print(regex:find(word,"ä_",0,3,40))
+                print(regex:find(word,"ä",0,2,40))
+                print(regex:find(space,"ä ",0,3,40))
+                return None
+            ```
+
+            Der erste und dritte Treffer umfassen Bytes 2 bis exklusiv 3,
+            der zweite Aufruf findet keinen Treffer.
+
+            `^` trifft nur am absoluten Anfang der ursprünglichen Quelle (Byte 0),
+            `$` nur am tatsächlichen Ende, auch nach einem abschließenden LF. Beide
+            Anker prüfen die aktuelle Position ohne einen Skalar zu verbrauchen;
+            sie dürfen auch in der Mitte eines Musters oder direkt hintereinander
+            stehen. Der Suchstart setzt den Anfang nicht neu. Es gibt keinen
+            Mehrzeilenmodus; das Verhalten von `$` vor einem terminalen LF in
+            Python `re` wird bewusst nicht übernommen (entspricht dessen `\Z`).
+            Ein reines Ankermuster kann eine leere Treffer-Spanne ergeben.
+
+            ## Literalen Text quotieren
+
+            `regex:escape_literal(source,max_pattern_bytes)` liefert `Result[Str,RegexErr]`:
+            Der unveränderte Text kann als literales Muster kompiliert werden, ohne
+            Punkt, Anker, Klassenkonstrukte oder Alternativen als Operatoren auszuwerten.
+            Die ASCII-Metazeichen `\.^$|*+?[](){}` erhalten einen Backslash; LF, CR
+            und Tab werden als `\n`, `\r`, `\t` geschrieben. Alle übrigen Unicode-Skalare
+            bleiben exakt erhalten, auch kombinierende Zeichen. Das Ergebnis ist
+            Mustersyntax außerhalb von Klassen, keine Phos-String-Literal-Kodierung.
+
+            Die Grenze 0 bis 4096 umfasst **die UTF-8-Bytes des Ergebnisses**. Ungültige
+            Grenzen liefern `InvalidPatternLimit`; bei zu langem Ergebnis liefert die
+            Funktion `PatternLimit` ohne Teilergebnis. Auch die Eingabe wird vor dem
+            Zählen begrenzt, weil das Quoting sie nie verkürzt. Nach einem linearen
+            Zähldurchlauf wird ein Ausgabepuffer passender Größe einmal gefüllt. Leertext
+            mit Grenze 0 ist gültig. Dies ist ein Helfer für literale Muster der
+            unterstützten Teilgrammatik, nicht ein allgemeiner RegExp-Kompatibilitäts- oder
+            Sicherheitsfilter; der Helfer erzeugt keine Klassenmuster.
+
+            ## Einfache Alternativen
+
+            `cat|dog` vergleicht zwei nichtleere Folgen, einschließlich vorhandener Klassen und absoluter Anker. Die Suche prüft zuerst die früheste Startposition und dort die Alternativen in ihrer Reihenfolge: `a|ab` trifft bei `ab` nur `a`, `ab|a` hingegen beide Skalare. Leere Zweige am Anfang, Ende oder nebeneinander liefern `UnsupportedSyntax` am betreffenden Trennzeichen. Das alleinige Leermuster bleibt gültig. Anker-Zweige wie `^|$` können leere Spannen liefern. `\|` ist außerhalb einer Klasse ein literaler senkrechter Strich; innerhalb einer Klasse ist ein roher `|` ein Literal, die bisherigen Klassen-Escapes bleiben unverändert. Nichtfangende Gruppen sind unten beschrieben.
+
+            Die Tokenliste enthält einen internen Trennmarker. Die Prüfung verbraucht wie bisher je Token eine Einheit. Bei der Suche wird auch ein besuchter Trennmarker und jeder bis zur nächsten Alternative übersprungene Token berechnet; für jede Alternative wird der lokale Cursor am selben Kandidaten neu begonnen. Alle Zweige und Folgetreffer teilen ein Arbeitsbudget. Bei flachen Mustern ohne Quantifizierer oder Alternative bleibt das bisherige Arbeitsbudget unverändert.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                pattern := regex:compile("ä.",3)?
+                print(regex:find(pattern,"xä😀",0,7,10))
+                print(regex:is_match(pattern,"ä\n",0,3,10))
+                print(regex:compile("ä\\",3))
+                return None
+            ```
+
+            Der Treffer ist `Some(RegexMatch { begin: 1, end: 7 })` (halboffene
+            UTF-8-Bytepositionen in der ursprünglichen, unveränderten Quelle).
+            `is_match` liefert `false`; abschließender Backslash liefert
+            `DanglingEscape` bei Byteoffset 2, Zeile 1, Spalte 2.
+
+            - `regex:compile(source,max_pattern_bytes)` liefert `Result[RegexPattern, RegexErr]`.
+              Musterbudget 0 bis 4096 UTF-8-Bytes, vor Scan und Allokation geprüft.
+              Die gespeicherte Liste enthält höchstens einen U32-Tokenwert pro
+              Eingabebyte; Punkt, Klassen und ASCII-Kurzformen verwenden interne
+              Marker (auch der negierte Klasseneintritt). Verwende den
+              Konstruktor; öffentlich veränderte Tokenfolgen werden vor der Suche geprüft.
+            - `regex:find(pattern,source,start,max_text_bytes,max_work)` liefert
+              `Result[RegexMatch?,RegexErr]`. Gesucht wird der erste Treffer ab
+              `start` (einschließlich); Start muss eine gültige UTF-8-Grenze sein,
+              auch das Textende ist erlaubt. Kein Treffer liefert `None`.
+              Das Leermuster trifft genau am angegebenen Start, auch auf Leertext.
+              Ein Zweig, der einen Skalar verbraucht, trifft Leertext nicht; Anker-Zweige können dort leere Spannen liefern. Die letzte mögliche
+              Startposition wird eingeschlossen.
+            - `is_match` nutzt dieselbe Suche und gibt nur die Trefferexistenz zurück.
+            - `regex:find_all(pattern,source,start,max_text_bytes,max_work,max_matches)`
+              liefert `Result[List[RegexMatch],RegexErr]` mit nicht überlappenden
+              Treffern in aufsteigender Reihenfolge. Nach einem nichtleeren Treffer
+              wird am Ende weitergesucht; nach einem leeren Treffer wird genau ein
+              Unicode-Skalar weitergerückt, sofern das tatsächliche Textende noch
+              nicht erreicht ist. Ein Leertreffer am Textende beendet die Suche.
+              Absolute Anker beziehen sich weiterhin auf die Originalquelle.
+              `max_matches` muss zwischen 0 und 4096 liegen, sonst `InvalidMatchLimit`.
+              Ein zusätzlicher tatsächlicher Treffer über dem Limit liefert
+              `MatchLimit`; keine erfolgreiche Teilliste. Bei 0 Treffern ist auch
+              ein Limit von 0 gültig. Wird das Arbeitsbudget vorher erschöpft,
+              liefert die gesamte Suche `WorkLimit` ohne Teilergebnis.
+            - Textbudget 0 bis 1048576 Bytes umfasst die gesamte Quelle, auch vor
+              dem Start. Arbeitsbudget 0 bis 16777216 Einheiten pro Suche. Je eine
+              Einheit wird vor Prüfung eines gespeicherten Tokens, vor jedem
+              Kandidaten und vor jedem besuchten Vergleichstoken (auch bei Textende)
+              abgebucht. Bei Klassen zählt auch jeder besuchte Marker und jede
+              Bereichsgrenze; die Klasse liest nur einen Skalar. Ein Anker verbraucht
+              eine Vergleichseinheit, aber keinen Skalar.
+              Bei `find_all` wird das Muster einmal geprüft und dasselbe Arbeitsbudget
+              für alle Folgesuchen verwendet. Der Fortschritt nach einem leeren
+              Treffer vor dem Textende kostet eine weitere Einheit. Auch die Suche
+              nach dem letzten nichtleeren Treffer muss das Ende bestätigen.
+              Erschöpfung liefert `WorkLimit`, nie fälschlich `None`. Keine Ausgabe
+              nachträglich gekürzt. Kompilieren und Suchen sind getrennt; Muster
+              wiederverwendbar. Nur der flache Pfad ohne Gruppen und
+              Quantifizierer kommt ohne Zustandslisten aus. Schon `a*` nutzt die
+              unten beschriebene geordnete Suche.
+            - Fehlerpositionen nutzen die Scanner-Koordinaten: Byteoffset nullbasiert,
+              Zeile/Spalte einbasiert, nur LF beginnt eine neue Zeile. Escape-Fehler
+              bezeichnen den Backslash, nicht das folgende Zeichen. Zu lange Eingabe
+              liefert einen Budgetfehler vor Syntaxanalyse. Ungültige Starts verwenden
+              den Scannerfehler. Suchspannen enthalten keine Kopie des Textes.
+
+            Ein flaches Muster ohne Gruppen und Quantifizierer prüft jede mögliche Startposition und
+            höchstens die Musterlänge an Tokenwerten. Schlimmster Fall O(Textskalare × Mustertoken)
+            mit explizitem Arbeitslimit und O(1) zusätzlichem Suchspeicher;
+            `find_all` speichert zusätzlich O(Treffer) Spannen, höchstens 4096. Die
+            Musterliste benötigt O(Mustertoken) Speicher. Tatsächliche Laufzeit-
+            und Allokationsmessungen sind separat, keine Gleichstellung mit
+            Go/Rust-RegExp behauptet. Weitere Klassenformen, fangende Gruppen,
+            weitere Wiederholungsformen, weitere Flags,
+            Captures und Ersetzungsinterpolation folgen in weiteren
+            prüfbaren Paketen. Keine externen Crates oder Systemanbieter.
+
+            ## Begrenztes Split ohne Captures
+
+            `regex:split(pattern,source,max_text_bytes,max_work,max_matches,max_output_bytes)`
+            liefert `Result[List[Str],RegexErr]` mit besessenen Teilstrings. Es sucht
+            ab Byte 0 mit genau einem vorhandenen `find_all`: dieselben nicht
+            überlappenden Treffer, Quellreihenfolge der Alternativen, absolute Anker,
+            Fortschritt nach einem leeren Treffer und gemeinsames Arbeitsbudget.
+            Vorhandene Suchfehler und das Trefferlimit bleiben unverändert. Kein
+            Capturing oder Einfügen der Trennmuster in die Ausgabe.
+
+            Es gibt immer einen Teil mehr als Treffer. Leere Teile vor, zwischen
+            oder nach Treffern werden nicht entfernt; ohne Treffer ist die Ausgabe
+            eine Liste mit der unveränderten Quelle. Beim Leermuster entstehen auf
+            nichtleerem Text ein leerer Anfangsteil, ein Teil pro Unicode-Skalar und
+            ein leerer Endteil. Leermuster auf Leertext ergibt zwei leere Teile
+            (ein leerer Treffer). `max_matches` bleibt 0 bis 4096; damit enthält
+            das Ergebnis höchstens 4097 Teile.
+
+            `max_output_bytes` muss zwischen 0 und 1048576 liegen, sonst
+            `InvalidOutputLimit` vor der Suche. Die Grenze umfasst die Summe der
+            UTF-8-Bytes aller zurückgegebenen Teilstrings, ohne getroffene Trenner.
+            Alle Treffer werden zuerst vollständig gesucht; die Summe wird vor der
+            Allokation/Kopie der Teile geprüft. `OutputLimit` meldet die übergebene
+            Grenze, `AllocationFailed` eine fehlgeschlagene Reservierung der
+            Ergebnisliste oder eines Teilstrings. `InvalidSpan` bezeichnet einen
+            widersprüchlichen internen Suchbereich; reguläre `find_all`-Treffer
+            sind UTF-8-Grenzen. Kein Teilergebnis. Die Grenze ist keine exakte
+            Heap-/Allocatorbytegrenze (Trefferliste, String-/Listenmetadaten und
+            Reservekapazität zählen nicht); die Ausgabeprüfung/Kopie ist zusätzlich
+            zur begrenzten Suche linear in Trefferzahl und kopierten Bytes.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                comma := regex:compile(",",1)?
+                print(regex:split(comma,",ä,,b,",7,40,4,3))
+                print(regex:split(comma,",ä,,b,",7,40,4,2))
+                return None
+            ```
+
+            Die erste Ausgabe enthält fünf Teile `["","ä","","b",""]` mit
+            insgesamt drei UTF-8-Bytes, die zweite meldet `OutputLimit(2)`.
+            Diese Teilgrammatik, der Literalmuster-Helfer und Split sind keine
+            allgemeine RegExp-Kompatibilität; der literale Replace folgt unten.
+
+            ## Begrenztes literales Ersetzen
+
+            `regex:replace_all_literal(pattern,source,replacement,max_text_bytes,max_work,max_matches,max_output_bytes)`
+            liefert `Result[Str,RegexErr]` mit eigener Zeichenkette. Das kompilierte
+            Muster wird wie bei `find_all` ab Byte 0 genau einmal vollständig
+            gesucht, mit einem gemeinsamen Arbeitsbudget und demselben
+            Trefferlimit (0 bis 4096). Die gefundenen nicht überlappenden Spannen
+            werden durch den **wörtlichen** UTF-8-Text `replacement` ersetzt.
+            Dollarzeichen, Backslash und andere Zeichen im Ersatztext sind keine
+            Interpolations- oder Capturesyntax. Die ursprüngliche Quelle, das
+            Muster und der Ersatztext bleiben unverändert.
+
+            Leere Treffer fügen Ersatztext an der bestehenden Trefferposition ein;
+            das Fortschreiten um einen Unicode-Skalar und der abschließende
+            Leertreffer entsprechen exakt `find_all`. Das Leermuster auf Leertext
+            fügt einmal ein. Ohne Treffer wird die unveränderte Quelle zurückgegeben
+            (als eigene Zeichenkette); unbenutzter Ersatztext zählt nicht zur
+            Ausgabe. Ein leerer Ersatztext entfernt die getroffenen nichtleeren
+            Spannen. Kein abgeschnittenes Ergebnis beim Trefferlimit.
+
+            `max_output_bytes` muss zwischen 0 und 1048576 liegen, sonst
+            `InvalidOutputLimit` vor der Suche. Nach vollständiger Suche wird die
+            genaue Ausgabelänge als verbleibende Quellbytes plus Trefferzahl mal
+            UTF-8-Bytezahl des Ersatztextes geprüft, einschließlich geprüftem
+            Multiplizieren und Addieren. Überschreitung oder nicht darstellbare
+            Länge liefert `OutputLimit` mit der übergebenen Grenze, bevor ein
+            Ausgabepuffer reserviert oder Ersatztext kopiert wird. Eine
+            fehlgeschlagene Reservierung liefert `AllocationFailed`;
+            `InvalidSpan` bezeichnet einen widersprüchlichen internen Suchbereich.
+            Die neue Zeichenkette wird einmal reserviert und mit Quellzwischenräumen,
+            Ersatztexten und dem letzten Rest gefüllt. Kein Teilergebnis, keine
+            exakte Heap-/Allocatorbytegrenze. Die Ausgabeprüfung und Kopie sind
+            zusätzlich zur begrenzten Suche linear in Trefferzahl und Ausgabebytes.
+
+            ```phos
+            import "phos_libs":text_regex as regex
+
+            def main() -> Result[None, regex:RegexErr]:
+                label := regex:compile("ä",2)?
+                print(regex:replace_all_literal(label,"ä,ä","$1",5,40,2,5))
+                print(regex:replace_all_literal(label,"ä,ä","$1",5,40,2,4))
+                return None
+            ```
+
+            Der erste Aufruf liefert wörtlich `"$1,$1"` (fünf Bytes); der zweite
+            meldet `OutputLimit(4)`. Captures, Ersetzungsinterpolation und weitere
+            Musterformen sind separate Stufen.
+
+            ## Nichtfangende Gruppen (Alpha)
+
+            `(?:cat|dog)` gruppiert nichtleere Alternativen auch innerhalb
+            einer längeren Folge, z.B. `pre(?:cat|dog)post`. Verschachtelte und
+            aufeinanderfolgende nichtfangende Gruppen sind möglich. Eine frühere
+            Alternative gewinnt nur, wenn auch ihre nachfolgende Fortsetzung passt:
+            `(?:a|ab)c` trifft bei `abc` den gesamten Text. Wie bei flachen
+            Alternativen gewinnt zuerst die früheste Startposition, dort die
+            Quellreihenfolge vollständiger Alternativen. Literale, Klassen und
+            absolute Anker behalten ihre Bedeutung; leere Zweige bleiben unzulässig.
+            Fangende Gruppen, weitere Wiederholungsformen, andere Flags und Captures fehlen weiterhin.
+
+            Die öffentlichen Musteratome bleiben eine flache Folge mit zusätzlichen
+            Gruppenmarkern. Gruppen werden für die Suche einmal in begrenzte
+            Sprungmetadaten vorbereitet, nicht in eine expandierte Menge von Mustern
+            umgeschrieben. Die Suche verarbeitet an jeder UTF-8-Grenze zuerst die
+            Fortsetzungen früherer Startpositionen, danach einen neuen Start.
+            Bei gleichem Token, gleicher Phase und gleichem Zählerkontext zählt
+            nur der erste Weg. Ein Treffer verdrängt nachrangige Wege und neue
+            Starts. Bereits vorgemerkte höherrangige Fortsetzungen können ihn
+            noch ersetzen. So bleibt etwa `a+z|a` auf `aaaz` bis zum `z` offen.
+
+            Das Budget zählt die anfängliche Tokenprüfung bis zum ersten Gruppen-
+            oder Quantifizierermarker, die Vorbereitung (logische Tabellenspalten,
+            Token, Sprünge), jeden neuen Start, das Einreihen und Bearbeiten von
+            Zuständen, Klassenbesuche und Zähleroperationen. Ein vorgemerkter
+            Treffer kostet den Übergang und bei Rückgabe eine weitere Einheit.
+            Für `n` Buchstaben `a` braucht `regex:find` ab 0 mit `a*b` genau
+            `28 + 9*n`, mit `a+b` genau `22 + 9*n` und mit `a+` bei `n > 0`
+            genau `18 + 5*n` Einheiten. Bei anderen Mustern kann sich das
+            Mindestbudget gegenüber einer Tiefensuche in beide Richtungen ändern.
+
+            Die Tabelle belegt O(Mustertoken) Speicher. Arbeitsstapel, Folgeposition,
+            besuchte Zustände der aktuellen Position, vorgemerkter Treffer und
+            kanonische Zählerkontexte zählen gemeinsam. Ohne Wiederholung gilt
+            `min(max_work, 16 * (Mustertoken + 1))`, mit Wiederholung
+            `min(max_work, 65552)`. Das sind logische Einträge. Listen behalten
+            Kapazität, die geordneten Maps für Zähler haben eigene Knoten.
+            Überlauf beider Grenzen liefert `WorkLimit(max_work)`. Die Suche
+            speichert keine Historie aller Textpositionen. Für ein festes Muster
+            ist die Zahl der erreichbaren Zustände je Position begrenzt, kann aber
+            bei verschachtelten Zählern groß sein. Jede Folgesuche beginnt am
+            Trefferende oder nach dem Leertrefferfortschritt. Dabei kann sie Text
+            erneut prüfen. Das Arbeitsbudget gilt für den gesamten Aufruf.
+
+            Die Komplement-Kurzformen `\D`, `\W` und `\S` (Marker 1114125,
+            1114126, 1114127) treffen jeweils genau einen vorhandenen Skalar,
+            der nicht zur entsprechenden ASCII-Teilklasse gehört. Beispielsweise
+            trifft `\D` auch eine Nicht-ASCII-Ziffer, `\W` auch einen
+            Nicht-ASCII-Buchstaben und `\S` den vertikalen Tab sowie
+            Nicht-ASCII-Leerraum. Das tatsächliche Textende trifft nicht.
+            Sie gelten als Atom oder Klassenmitglied, verwenden jeweils ein
+            gespeichertes Token und dieselben Suchgrenzen auch in
+            nichtfangenden Gruppen. Quotierte Backslashes bleiben Literale.
+            Keine Unicode-Eigenschaftsklassen oder zusätzliche Flags.
+
+            ## Greedy optionales Atom oder nichtfangende Gruppe (Alpha)
+
+            `?` bedeutet null oder ein Vorkommen des unmittelbar vorhergehenden
+            verbrauchenden Atoms (Literal, Punkt, Klasse oder ASCII-Kurzform) oder
+            einer nichtfangenden Gruppe. Die verbrauchende Alternative wird zuerst
+            einschließlich ihrer Fortsetzung versucht: `a?a` trifft bei `aa` beide
+            Skalare; `a?ab` trifft bei `ab` erst nach Verzicht auf das optionale
+            erste Atom. Eine nichtfangende Gruppe bleibt in ihrer Quellreihenfolge
+            priorisiert. Direkte Anker und erneute Quantifizierung sind nicht
+            als Operand eines weiteren Fragezeichens unterstützt;
+            quotiertes Fragezeichen und literales Klassenmitglied bleiben unverändert.
+
+            Ein Postfixmarker bezeichnet das optionale Element. Der Suchplan berechnet
+            dafür eine Übersprungkante. Alle Kanten des optionalen Elements selbst
+            führen vorwärts. Es gilt dieselbe logische Zustandsgrenze wie bei der
+            Gruppensuche ohne Wiederholungen.
+
+            Leere Treffer sind möglich. find_all behält seine bestehende
+            Fortschrittsregel über genau einen Unicode-Skalar und einen
+            abschließenden Leertreffer am tatsächlichen Ende. Andere Engines
+            können an unmittelbar benachbarten leeren/nichtleeren Treffern
+            abweichen. Kein Anspruch auf allgemeine RegExp-Kompatibilität,
+            physische Allokatorbytes oder allgemeine Laufzeit.
+
+            ## Lazy optionales Atom oder nichtfangende Gruppe (Alpha)
+
+            `??` verwendet dieselben unmittelbar vorhergehenden Atome, Klassen und
+            nichtfangenden Gruppen wie `?`. Der Übersprung wird mit seiner Fortsetzung
+            zuerst versucht: `a??a` trifft bei `aa` nur den ersten Skalar. Falls die
+            Fortsetzung sonst nicht möglich ist, kann der Operand einmal durchlaufen
+            werden, etwa `(?:a|ab)??c` bei `abc`. Die Gruppenalternativen behalten
+            ihre Quellreihenfolge.
+
+            Der Postfixmarker verwendet die bestehende Übersprungtabelle. Der
+            aufgeschobene Eintritt in den Operanden zählt als eigener Zustand im
+            gemeinsamen Arbeitsbudget. Danach wird der Operand einmal durchlaufen;
+            der optionale Marker führt nur zur Fortsetzung. Optionale Muster ohne
+            Wiederholungsmarker bleiben bei der relativen logischen Zustandsgrenze
+            min(max_work, 16*(n+1)) mit n gespeicherten Mustertokens. Es entsteht kein
+            Rücksprung durch den optionalen Marker und keine Musterexpansion.
+            Die vorhandene Leer-Treffer-Fortschrittsregel bleibt unverändert.
+
+            ## Greedy eins-oder-mehr eines verbrauchenden Atoms (Alpha)
+
+            `+` bedeutet mindestens einen Treffer des unmittelbar vorhergehenden
+            verbrauchenden Atoms (Literal, Punkt, Klasse oder bestehende
+            ASCII-Kurzform). Die längere Folge erhält einschließlich ihrer
+            Fortsetzung Vorrang: `a+ab` trifft bei `aaab` den gesamten Text,
+            indem die zunächst längere Wiederholung die nachfolgenden Zeichen
+            freigibt. Klassen und UTF-8-Bytebereiche behalten ihre Bedeutung.
+            `+` an einem Anker oder einem weiteren
+            Quantifizierer ist nicht unterstützt. Wiederholung nicht nachweislich verbrauchender bzw. fangender Gruppen bleibt offen. Quotiertes Pluszeichen und Plus in Klassen
+            bleiben literale Zeichen.
+
+            Der Postfixmarker löst nach jedem verbrauchten Skalar einen Rücksprung
+            mit Vorrang vor der Fortsetzung aus. Die Rücksprungkante wird im
+            Arbeitsbudget berechnet. Für die gleichzeitig gehaltenen Zustände gilt
+            `min(max_work, 65552)`. Dieselbe Grenze gilt bei `regex:find_all`,
+            `regex:split` und `regex:replace_all_literal`.
+
+            ## Lazy eins-oder-mehr eines verbrauchenden Atoms (Alpha)
+
+            `+?` verwendet dieselben unmittelbar vorhergehenden verbrauchenden
+            Atome wie `+`. Nach mindestens einem verbrauchten Skalar wird die
+            Fortsetzung zuerst versucht: `[ab]+?b` trifft bei `aabb` die ersten
+            drei Skalare. Die linkeste Startposition und die Quellreihenfolge
+            der Alternativen bleiben unverändert.
+
+            Der eigene Postfixmarker verwendet dieselbe Rücksprungtabelle,
+            positive Skalarfortschrittsschleife sowie dieselben Such-, Treffer-,
+            Ausgabe- und logischen Zustandsgrenzen wie greedy Plus. Nur die
+            Reihenfolge der beiden möglichen Fortsetzungen unterscheidet sich.
+            Nicht nachweislich verbrauchende Gruppenwiederholung, Captures und weitere Flags bleiben offen. Kein Anspruch auf
+            allgemeine RegExp-Kompatibilität.
+
+            ## Greedy null-oder-mehr eines verbrauchenden Atoms (Alpha)
+
+            `*` bedeutet null oder mehr Treffer des unmittelbar vorhergehenden
+            verbrauchenden Atoms (Literal, Punkt, Klasse oder bestehende
+            ASCII-Kurzform). Die längere Folge erhält einschließlich ihrer
+            Fortsetzung Vorrang: `a*ab` trifft bei `aaab` und bei `ab` den
+            gesamten Text. Ein einzelnes `a*` darf auch am tatsächlichen Ende
+            einen leeren Treffer liefern. Nicht nachweislich verbrauchende Gruppen, direkte Anker,
+            erneute Quantifizierung, weitere lazy-Formen, Captures und weitere Flags bleiben
+            offen. Quotiertes Sternzeichen und Stern in Klassen bleiben Literale.
+
+            Der Postfixmarker verwendet die bereits vorhandenen begrenzten
+            Übersprung- und Rücksprungtabellen. Am Beginn des Operanden wird eine
+            mögliche Fortsetzung hinter dem Marker niedriger priorisiert. Nach
+            einem verbrauchten Skalar führt der Rücksprung nur wieder zum
+            Operanden; dessen Übersprung stellt die nächste Fortsetzung bereit.
+            Dadurch gibt es keinen doppelten Ausgang pro Durchlauf und jeder
+            Schleifendurchlauf verbraucht einen Skalar oder endet. Alle
+            Vorbereitungsschritte, geplanten und besuchten Zustände sowie
+            Klassenbesuche zählen im gemeinsamen Arbeitsbudget.
+
+            Wie bei Plus gilt für Wiederholungsmuster der gleichzeitig gehaltene
+            logische Zustandsbestand min(max_work, 65552) und bei Überschreiten
+            WorkLimit(max_work). Ohne Wiederholung bleiben die bisherigen Grenzen
+            unverändert. Kein rekursiver Aufruf, keine
+            Musterexpansion, keine Garantie über physische Allokatorbytes.
+
+            Find_all behält die bestehende Regel: Nach einem leeren Treffer folgt
+            ein Fortschritt über genau einen Unicode-Skalar; am tatsächlichen Ende
+            mögliches letztes Leerintervall und Abschluss. `a*` auf `aa` liefert
+            [0,2] und [2,2]; andere Engines lassen unmittelbar benachbarte leere
+            Treffer teilweise weg. Split und literaler Replace nutzen dieselbe
+            Trefferfolge und dieselben Such-, Treffer- und Ausgabegrenzen. Kein
+            Anspruch auf allgemeine Mehrtreffer- oder RegExp-Kompatibilität.
+
+            ## ASCII-Kurzformen als Klassenmitglieder (Alpha)
+
+            Die sechs vorhandenen ASCII-Kurzformen `\d`, `\D`, `\w`, `\W`,
+            `\s` und `\S` sind innerhalb positiver und negierter Zeichenklassen
+            Mengenmitglieder. Eine Klasse ist die Vereinigung ihrer Literale,
+            inklusiven Skalarbereiche und Kurzformmengen. Das negierte Öffnungstoken
+            komplementiert die gesamte Vereinigung. `[a-c\w]` kombiniert den
+            Skalarbereich a–c und die ASCII-Wortmenge; `[^\D]` trifft dieselben
+            ASCII-Ziffern wie `[\d]`. Unicode-Skalare außerhalb der ASCII-Mengen
+            gehören zur jeweiligen großen Kurzform. RE2-Leerraum bleibt Tab, LF,
+            FF, CR und Leerzeichen, nicht VT oder Nicht-ASCII-Leerraum. Das wirkliche
+            Textende ist kein Klassenmitglied.
+
+            Ein Kurzformtoken belegt innerhalb einer Klasse genau einen
+            gespeicherten Wert der vorhandenen Marker. Keine Expansion.
+            Die Endpunkte eines inklusiven Bereichs bleiben einzelne Skalare:
+            `[a-\d]` und `[\d-a]` liefern InvalidClass an der Position des
+            Bereichsstrichs. Quotierter Strich bleibt Literal. Die öffentliche
+            Tokenvalidierung lehnt Kurzformmarker an beiden Bereichsendpunkten
+            ebenfalls ab.
+
+            Die gesamte Klasse verbraucht einen Skalar. Jedes besuchte
+            gespeicherte Token wird wie zuvor berechnet, auch nach einem passenden
+            Mitglied. Die einfache dreiteilige Klasse `[\d]` kostet bei einem
+            unmittelbaren Treffer sieben Arbeitseinheiten (drei Prüfbesuche,
+            Kandidat, drei Suchbesuche), bei einem zuerst nicht passenden Skalar
+            und anschließendem Treffer elf. Flache und gruppierte Suche verwenden
+            dieselbe Kurzform-Prädikatbedeutung; vorhandene Plus-, Stern-, Optional-
+            und Gruppengrenzen bleiben unverändert. Keine neue Datenstruktur,
+            Flags, Unicode-Eigenschaftsklassen oder allgemeine
+            RegExp-Kompatibilitätsaussage.
+
+            ## Lazy null-oder-mehr eines verbrauchenden Atoms (Alpha)
+
+            `*?` verwendet dieselben unmittelbar vorhergehenden verbrauchenden
+            Atome wie `*`. Der Übersprung wird vor dem Verbrauch versucht:
+            `[ab]*?b` trifft bei `aabb` die ersten drei Skalare; `a*?` auf `aa`
+            trifft zunächst leer am Textanfang. Die linkeste Startposition bleibt
+            unverändert.
+
+            Die bestehende Übersprung- und Rücksprungtopologie wird beibehalten.
+            Der Verbrauchszustand hat geringere Priorität als die Fortsetzung.
+            Beide werden getrennt berechnet, dieser und der Eintrittszustand zählen im selben
+            Arbeits- und logischen Zustandsbudget. Auch die Klassenprüfung findet
+            erst bei Verbrauch statt. Nach einem tatsächlich verbrauchten
+            Skalar führt der Rücksprung wieder zum Eintritt. Die Grenze
+            min(max_work, 65552) und die bisherige Leer-Treffer-Fortschrittsregel
+            bleiben unverändert. Kein rekursiver Aufruf, keine Musterexpansion und
+            kein Anspruch auf allgemeine lazy-, Mehrtreffer- oder RegExp-Kompatibilität.
+            Nicht nachweislich verbrauchende Gruppenwiederholung, Captures und weitere Flags bleiben offen.
+
+            ## Gezählte Wiederholungen eines verbrauchenden Atoms (Alpha)
+
+            `a{2}` trifft genau zwei Vorkommen, `a{1,3}` eins bis drei, `a{2,}`
+            mindestens zwei. `{0}` und `{0,0}` sind zulässig und verbrauchen nichts.
+            Der jeweils unmittelbar vorhergehende Operand muss ein verbrauchendes
+            Literal, Punkt, eine Klasse oder eine bestehende ASCII-Kurzform sein;
+            Anker sind nicht zugelassen; nachweislich verbrauchende nichtfangende Gruppen werden separat unten beschrieben. Standardmäßig wird der
+            Verbrauch zuerst versucht; ein folgendes `?` priorisiert die
+            Fortsetzung, sobald die Mindestzahl erreicht ist. Beispielsweise trifft
+            `a{1,3}?b` bei `aab` den gesamten Text.
+
+            Dezimale explizite Grenzen liegen inklusive zwischen 0 und 1000; diese
+            Alpha-Grenze ist keine Behauptung vollständiger Go/RE2-Kompatibilität.
+            Eine absteigende Obergrenze, fehlende Ziffern/Klammer, ungültige
+            Operanden oder Überschreiten der Grenze liefern UnsupportedSyntax
+            mit der Quellposition; bei einer zu großen Zahl wird die erste
+            überschreitende Ziffer gemeldet. Ausschließlich eine fehlende
+            Obergrenze nach dem Komma bedeutet offen. Maskierte Klammern bleiben
+            Literale.
+
+            Die drei Postfixtokens enthalten Marker und zwei eindeutig kodierte,
+            geprüfte Grenzen (1001 nur als interne offene Obergrenze). Es wird
+            kein Muster expandiert. Entscheidung und Verbrauch haben disjunkte,
+            im gemeinsamen Arbeitsbudget gezählte Zählerzustände. Eine
+            offene Wiederholung sättigt die Zählung nach Erreichen der Mindestzahl;
+            jeder neue Schleifendurchlauf verbraucht einen Unicode-Skalar.
+            Die bestehende logische Zustandsgrenze min(max_work, 65552) und
+            gemeinsame Arbeits-, Treffer-, Ausgabe- sowie Leer-Treffer-Regeln
+            bleiben bestehen. Keine Aussage über allgemeine Regex-Kompatibilität,
+            nicht nachweislich verbrauchende Gruppenwiederholung, Captures, weitere Flags oder physische Allokatorbytes.
+
+            ## Plus und Stern für nachweislich verbrauchende Gruppen (Alpha)
+
+            `(?:ab|cd)+`, `(?:ab|cd)*` sowie ihre lazy Formen mit folgendem
+            `?` wiederholen eine nichtfangende Gruppe, wenn jede ihrer Alternativen
+            nachweislich mindestens einen Unicode-Skalar verbraucht. Eine
+            Alternative garantiert Fortschritt, wenn mindestens ein Element dies
+            garantiert; eine verschachtelte Gruppe nur, wenn alle ihre Alternativen
+            dies garantieren. Ein optionales Element, Stern, Anker oder gezählte
+            Wiederholung mit Mindestzahl null garantiert keinen Verbrauch.
+            Beispielsweise wird `(?:a?b)+` unterstützt, `(?:a?)+` jedoch bewusst
+            mit UnsupportedSyntax an der Wiederholung abgewiesen.
+
+            Der Compiler und die öffentliche Tokenvalidierung prüfen diese
+            Eigenschaft iterativ in einem linearen Musterdurchlauf, nur wenn
+            Gruppen-Plus, Gruppen-Stern oder eine gezählte Gruppe vorliegt. Die öffentliche Validierung
+            berechnet jeden Prüfbesuch im selben Arbeitsbudget; vorhandene Muster
+            ohne Gruppenwiederholung benötigen diesen Prüfpass nicht.
+            Die vorhandene Übersprung-/Rücksprungtopologie bleibt unverändert,
+            auch die logische Zustandsgrenze min(max_work, 65552) und die
+            Fortschrittsregel für leere Treffer. Jede tatsächlich wiederholte
+            Gruppe verbraucht mindestens einen Skalar. Kein expandiertes Muster,
+            keine Rekursion, kein Anspruch auf allgemeine RegExp-Kompatibilität.
+            Nicht nachweislich verbrauchende Gruppen,
+            Captures und weitere Flags bleiben offen.
+
+            ## Lexikalisch begrenztes Dot-all-Flag (Alpha)
+
+            `(?s:...)` aktiviert Dot-all in einer nichtfangenden Gruppe: Ein
+            unmaskierter Punkt trifft genau einen Unicode-Skalar einschließlich
+            LF. `(?-s:...)` deaktiviert Dot-all im angegebenen Bereich; die
+            gewöhnliche Gruppe `(?:...)` übernimmt den umgebenden Modus.
+            Nach der schließenden Klammer gilt wieder der vorherige Modus, auch
+            bei verschachtelten oder aufeinanderfolgenden Gruppen. Beispielsweise
+            trifft `(?s:..)` bei einem LF gefolgt von einem Emoji beide Skalare,
+            `(?s:.)(?:.)` jedoch nicht zwei aufeinanderfolgende LF.
+
+            Nur die Bedeutung des Punktatoms ändert sich. Maskierter Punkt,
+            Klassenmitglieder, Kurzformen, Literale und absolute Anker behalten
+            ihre bisherige Bedeutung. Der Compiler verwendet einen separaten
+            verbrauchenden Skalarmarker innerhalb der vorhandenen Gruppenstruktur;
+            der Suchautomat besitzt keinen zusätzlichen Flag-Zustand. Die
+            Tokenvalidierung, Quantifizierer und Prüfung des Gruppenfortschritts
+            behandeln diesen Marker als ein verbrauchendes Atom. Vorhandene
+            Arbeits-, Zustands-, Muster- und Ausgabelimits bleiben unverändert.
+
+            Globale Flag-Änderungen (`(?s)`), kombinierte Flags, andere Flags und
+            fangende Gruppen bleiben unzulässig; keine Behauptung vollständiger
+            RegExp-Kompatibilität.
+
+            ## Gezählte Wiederholungen nachweislich verbrauchender Gruppen (Alpha)
+
+            `(?:ab|cd){2}`, `(?:ab|cd){1,3}`, `(?:ab|cd){1,}` und die
+            entsprechenden lazy Formen mit folgendem `?` verwenden dieselben
+            Grenzen (0..1000 einschließlich; offene Obergrenze intern separat
+            kodiert) und dieselbe Priorität wie gezählte einzelne Atome.
+            Wie bei Gruppen-Plus und Gruppen-Stern muss jede Alternative des
+            Operanden nachweislich mindestens einen Unicode-Skalar verbrauchen;
+            ein nicht nachweislich verbrauchender Operand wird auch bei
+            Mindestzahl null bewusst mit UnsupportedSyntax abgewiesen.
+
+            Der Automat erhält den aktiven Zähler jeder umgebenden gezählten
+            Gruppe in einem unveränderlichen kanonischen Kontext. Ein Zustand
+            enthält dessen ID, sodass sich verschachtelte Zähler und alternative
+            Wege nicht gegenseitig überschreiben. Bei erfolgreichem
+            Gruppendurchlauf entscheidet der zugehörige Zähler über Wiederholung oder
+            Fortsetzung; beim Verlassen wird der umgebende Kontext wieder
+            hergestellt. Die lazy Fortsetzung wird vor dem Eintritt in den
+            aufgeschobenen Gruppendurchlauf versucht.
+
+            Kanonische Kontext-Einträge werden über alle Starts einer Einzelsuche mit
+            Stapel und besuchten Zuständen in derselben logischen Grenze
+            min(max_work, 65552) gehalten. Kontextzugriffe, neue Einträge,
+            Zustandsbesuche, Übergänge, Mustermetadaten und Fortschrittsprüfung
+            werden im gemeinsamen Arbeitsbudget gezählt; keine Musterexpansion,
+            keine Rekursion. Kein Anspruch
+            auf vollständige RegExp-Kompatibilität oder physische Allokatorbytes.
+        """
+
+from .regex_err import RegexErr
+from .regex_pattern import RegexPattern
+from .regex_match import RegexMatch
+from .compile import compile
+from .find import find, find_all
+from .is_match import is_match
+from .escape_literal import escape_literal
+from .split import split
+from .replace_all_literal import replace_all_literal

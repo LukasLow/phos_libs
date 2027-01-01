@@ -1,5 +1,0 @@
-[package]
-name = "os_env"
-
-[deps]
-prim_core = "current"

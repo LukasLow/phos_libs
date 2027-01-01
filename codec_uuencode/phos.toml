@@ -1,5 +1,0 @@
-[package]
-name = "codec_uuencode"
-
-[deps]
-prim_core = "current"

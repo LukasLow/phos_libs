@@ -1,0 +1,4 @@
+name = "handlemapbench"
+
+[deps]
+phos_libs = { path = "../../../.." }

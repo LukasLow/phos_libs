@@ -1,0 +1,37 @@
+import "phos_libs":time_datetime as datetime
+import "phos_libs":text_string as text
+from .event import EventField, EventValue, EventErr
+from .logger import Logger, derive
+
+type MetadataErr one:
+    InvalidTime
+    InvalidSource
+    Context(cause EventErr)
+
+def attach(parent Logger, fields Slice[EventField]) -> Result[Logger, MetadataErr]:
+    result := derive(parent, fields)
+    match result!take:
+        Ok(child): return child!take
+        Err(cause): return Err(MetadataErr.Context(cause!take))
+
+# Epoch is injectable. Both live and deterministic samples use the same
+# checked conversion, including negative times before 1970.
+def with_time(parent Logger, stamp datetime:Epoch) -> Result[Logger, MetadataErr]:
+    result Result[I64, datetime:DateTimeErr] := datetime:to_unix(stamp, datetime:Precision.Nanoseconds)
+    match result!take:
+        Ok(ticks):
+            return attach(parent, [EventField("time_unix_ns", EventValue.Integer(ticks!take))])?
+        Err(_cause):
+            return Err(MetadataErr.InvalidTime)
+
+def with_wall_time(parent Logger) -> Result[Logger, MetadataErr]:
+    result Result[datetime:Epoch, datetime:DateTimeErr] := datetime:wall()
+    match result!take:
+        Ok(stamp): return with_time(parent, stamp)?
+        Err(_cause): return Err(MetadataErr.InvalidTime)
+
+# Use the caller's public Phos location, never the generated Rust path.
+def with_source(parent Logger, file Str, line I64) -> Result[Logger, MetadataErr]:
+    if file == "" or text:byte_len(file) > 4096 or line < 1:
+        return Err(MetadataErr.InvalidSource)
+    return attach(parent, [EventField("source_file", EventValue.Text(file!copy)), EventField("source_line", EventValue.Integer(line))])?

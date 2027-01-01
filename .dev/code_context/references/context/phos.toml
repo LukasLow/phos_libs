@@ -1,0 +1,4 @@
+name = "code_context_probe"
+
+[deps]
+phos_libs = { path = "../../../.." }

@@ -1,5 +1,0 @@
-[package]
-name = "math_random"
-
-[deps]
-math_numerics = "current"

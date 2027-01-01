@@ -1,7 +1,0 @@
-[package]
-name = "text_format"
-
-[deps]
-io_stream = "current"
-prim_core = "current"
-text_string = "current"

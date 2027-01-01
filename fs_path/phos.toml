@@ -1,6 +1,0 @@
-[package]
-name = "fs_path"
-
-[deps]
-prim_core = "current"
-text_helpers = "current"

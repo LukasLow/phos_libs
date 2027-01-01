@@ -1,0 +1,4 @@
+name = "text_format_probe"
+
+[deps]
+phos_libs = { path = "../../../.." }

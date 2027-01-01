@@ -1,8 +1,0 @@
-[package]
-name = "format_yaml"
-
-[deps]
-data_map = "current"
-prim_core = "current"
-text_scan = "current"
-text_string = "current"

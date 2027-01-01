@@ -1,0 +1,43 @@
+api module:
+    docs:
+        summary "Bitoperationen, Masken und Verschiebungen für U64"
+        description """
+            `import "phos_libs":prim_bit as bit`
+
+            Die Funktionen arbeiten auf Wörtern vom Typ `U64`.
+            Positionen, Längen und Rotationsweiten sind `Int`. Das niedrigste Bit hat Position 0.
+
+            - `count_ones`, `count_zeros`, `bit_len`, `leading_zeros` und `trailing_zeros` liefern `Int`.
+              Bei null ist die Bitlänge 0, die Zahl der führenden und nachfolgenden Nullen jeweils 64.
+            - `reverse` kehrt die Bitfolge um, `swap_bytes` die Bytefolge.
+              `rotate_left` und `rotate_right` reduzieren nichtnegative Weiten modulo 64.
+            - `is_set`, `set`, `clear` und `toggle` akzeptieren Positionen von 0 bis 63.
+            - `mask(word, offset, count)`, `extract(word, offset, count)` und
+              `insert(word, offset, count, field)` prüfen die Feldgrenzen. Ein leeres Feld ist auch am Offset 64 erlaubt.
+              Ein zu großer Feldwert liefert einen Fehler. Die Maske hängt nur von Offset und Länge ab.
+            - `is_power_of_two(0)` ergibt `false`. Bei null liefert `floor_power_of_two` einen Fehler und
+              `ceil_power_of_two` den Wert 1. Aufrunden über das höchste Bit hinaus liefert einen Fehler.
+        """
+        example:
+            word U64 := 225
+            print(bit:extract(word, 5, 3))
+
+from .bit_len import bit_len
+from .ceil_power_of_two import ceil_power_of_two
+from .clear import clear
+from .count_ones import count_ones
+from .count_zeros import count_zeros
+from .mask import mask
+from .extract import extract
+from .floor_power_of_two import floor_power_of_two
+from .insert import insert
+from .is_power_of_two import is_power_of_two
+from .is_set import is_set
+from .leading_zeros import leading_zeros
+from .reverse import reverse
+from .rotate_left import rotate_left
+from .rotate_right import rotate_right
+from .set import set
+from .swap_bytes import swap_bytes
+from .toggle import toggle
+from .trailing_zeros import trailing_zeros

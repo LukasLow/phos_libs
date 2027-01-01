@@ -1,5 +1,0 @@
-[package]
-name = "markup_template"
-
-[deps]
-io_stream = "current"

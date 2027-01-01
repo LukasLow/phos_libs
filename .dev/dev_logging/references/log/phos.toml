@@ -1,0 +1,4 @@
+name = "log_reference"
+
+[deps]
+phos_libs = { path = "../../../.." }

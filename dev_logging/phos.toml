@@ -1,7 +1,0 @@
-[package]
-name = "dev_logging"
-
-[deps]
-format_json = "current"
-text_string = "current"
-time_datetime = "current"

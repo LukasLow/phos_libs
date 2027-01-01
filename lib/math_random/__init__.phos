@@ -1,0 +1,402 @@
+api module:
+    docs:
+        summary "Reproduzierbare Zufallsfolgen für Simulationen"
+        description """
+            `math_random` stellt einen deterministischen Generator für Simulationen bereit.
+            `seeded(seed U64) -> Generator` erstellt einen Zustand aus einem expliziten
+            Startwert. `Generator.next_u64(self!mut) -> U64` schreitet einen Schritt
+            weiter und liefert einen 64-Bit-Wert.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main():
+                first := random:seeded(0)
+                second := random:seeded(0)
+                print(first.next_u64())
+                print(first.next_u64())
+                print(second.next_u64())
+            ```
+
+            Die Ausgabe ist in Dev und Prod gleich:
+
+            ```text
+            16294208416658607535
+            7960286522194355700
+            16294208416658607535
+            ```
+
+            Jede Instanz besitzt ihren eigenen Zustand. Der zweite Generator bleibt
+            unverändert, wenn der erste weitergeschaltet wird. Auch null und der größte
+            `U64` sind gültige Startwerte. Kopierst du einen Generator, setzt die Kopie
+            von demselben Punkt aus fort.
+
+            Der Algorithmus ist [SplitMix64](https://prng.di.unimi.it/splitmix.c) mit den
+            festen Konstanten und Modulo-`2^64`-Operationen der publizierten Variante.
+            Der Zustand besteht aus einem einzigen 64-Bit-Wort; es gibt weder einen
+            globalen Zustand noch eine Abhängigkeit von der Uhr oder Betriebssystemzufall.
+            Verschiedene Startwerte laufen durch dieselbe Folge an verschiedenen
+            Positionen. Getrennte Instanzen sind daher keine Garantie statistisch
+            unabhängiger Zufallsströme.
+
+            **Nicht für Geheimnisse verwenden.** Die Folge ist vorhersagbar und eignet
+            sich nicht für Schlüssel, Tokens, Passwörter oder andere kryptographische
+            Zwecke. Der Generator bietet keine Betriebssystementropie und keine kryptographische Sicherheit.
+
+            Die feste Folge ist Bestandteil der beabsichtigten Reproduzierbarkeit.
+            Änderungen an der Folge würden bereits gespeicherte Seeds betreffen.
+            Das Modul ist weiterhin alpha; eine Garantie über kompatible stabile
+            Releases benötigt die ausdrückliche Maintainer-Freigabe.
+
+            ## Abgeleitete Simulationen (`splitmix64-v1`)
+
+            `random:stream_version()` liefert `splitmix64-v1`. Die ursprüngliche
+            `next_u64()`-Folge bleibt genau dieselbe; reproduzierbar sind Startwert,
+            Version und die gleiche Abfolge von API-Aufrufen. `restart(seed)` setzt
+            nur den eigenen Zustand zurück (kein Ausgabewort). Die neuen Operationen:
+
+            | Methode | Ergebnis und Wortverbrauch |
+            |---|---|
+            | `next_int()` | Vollständiger `Int`/I64-Bereich, Zweierkomplement des nächsten U64-Worts |
+            | `next_bool()` | Höchstes Bit des nächsten Worts |
+            | `next_f64()` | Obere 53 Bits geteilt durch 2^53; exakt `[0, 1)`, nie 1; ein Wort |
+            | `fill_bytes(buffer!mut)` | Bestehende `List[U8]` ohne Größenänderung; niedrigstes Byte zuerst, ein Wort pro bis zu acht Bytes; nicht verwendete Bytes verfallen pro Aufruf |
+            | `below(bound)` | U64 aus `[0, bound)` |
+            | `range_u64(first, end)` / `range_int(first, end)` | Exklusive Obergrenze `[first, end)` |
+            | `range_u64_inclusive(first, last)` / `range_int_inclusive(first, last)` | Inklusive Obergrenze `[first, last]` |
+
+            Die Bereichsoperationen liefern `Result[..., RandomErr]`. Leere oder
+            verkehrte Bereiche und `below(0)` liefern `RandomErr.InvalidRange`, ohne
+            den Zustand zu ändern. Ein gültiger Einzelwertbereich verbraucht ein Wort.
+            Auch der vollständige inklusive U64- bzw. Int-Bereich ist darstellbar
+            (ein Wort, kein überlaufender Breitenwert). Die signed-Bereichsauswahl
+            ordnet den I64-Bereich monoton auf U64 ab; sie ist nicht dasselbe wie
+            die Zweierkomplement-Interpretation von `next_int()`.
+
+            Für einen positiven Bound `n` werden Rohwörter kleiner als `2^64 mod n`
+            verworfen. Die verbleibende Anzahl ist durch `n` teilbar, somit wird
+            kein zusätzlicher Modulo-Bias eingeführt (unter dem Modell gleichverteilter
+            Rohwörter). Der Verbrauch kann variieren; keine feste Laufzeit zugesagt.
+            `fill_bytes` mit leerer Liste verbraucht nichts. Aufgeteilte Füllaufrufe
+            können wegen verworfener Restbytes andere Resultate liefern als ein großer.
+            Die Umwandlungen verwenden bewusst geprüfte schmale Bitoperationen in
+            Phos; keine neue native Operation oder Durchsatzgarantie.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main():
+                generator := random:seeded(0)
+                number := generator.range_int(1, 7) || 0
+                print(number)
+                data List[U8] := [0, 0, 0]
+                generator.fill_bytes(data!mut)
+                generator.restart(0)
+                print(generator.next_u64())
+            ```
+
+            ## Einen Index auswählen
+            `random:choice_index(generator!mut, items)` liefert einen `Int` im Bereich
+            `0..len(items)`, relativ zur geliehenen Liste oder Teilansicht. Die Elemente
+            werden weder kopiert noch verändert. Bei leerer Eingabe bleibt der Generator
+            unverändert und liefert `RandomErr.InvalidRange`; sonst entspricht der
+            Wortverbrauch genau `range_int(0, len(items))`. Eine Liste mit einem Element
+            liefert den Index 0 und verbraucht ein Wort. Die Operation arbeitet auch
+            mit nicht kopierbaren Elementen, da sie nur einen Index zurückgibt.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main():
+                generator := random:seeded(0)
+                colors := ["rot", "grün", "blau"]
+                index := random:choice_index(generator!mut, colors) || -1
+                if index in 0..len(colors):
+                    print(colors[index])
+            ```
+
+            Das Beispiel liefert `grün`. Bei einem Teilbereich bezieht sich der Index
+            auf den Anfang dieser Ansicht. Wertauswahl mit Besitzübertragung und wertbasierte Stichproben sowie
+            nichtganzzahlige Gewichte und weitere Verteilungen sind noch nicht enthalten. **Nur Simulation, niemals Zufallsbytes für Schlüssel, Tokens,
+            UUIDs, Nonces oder Passwörter.**
+
+            ## In einer Liste mischen
+
+            `random:shuffle(generator!mut, items!mut)` permutiert eine mutable Liste
+            oder Teilansicht per Fisher–Yates. Die Elemente werden getauscht, nicht
+            kopiert; außerhalb einer Teilansicht bleibt alles unverändert. Die
+            Methode nutzt deinen vorhandenen Generator und liefert `Result[None, RandomErr]`.
+            Für n ≥ 2 verwendet sie n−1 Bereichsauswahlen, von n abwärts bis 2,
+            jeweils `range_int(0, size)`. Rohwortverbrauch kann wegen Ablehnungen
+            variieren. Für null oder ein Element bleiben Liste und Zustand unverändert.
+            Eine gültige Teilansicht garantiert gültige Tauschindizes; die native
+            Grenze prüft diese vor dem Tausch. Ein expliziter Startwert und dieselbe
+            Aufrufsequenz reproduzieren das Ergebnis unter splitmix64-v1. Dies ist
+            nicht derselbe Generatorvertrag wie der temporäre MINSTD-Entwurf im
+            separaten Modul algo:sort. Keine Sicherheitsanwendung.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, random:RandomErr]:
+                generator := random:seeded(0)
+                colors := ["rot", "grün", "blau"]
+                _ := random:shuffle(generator!mut, colors!mut)?
+                print(colors)
+                return None
+            ```
+
+            Das Beispiel liefert `["blau", "rot", "grün"]`.
+
+            ## Indizes als Stichprobe ziehen
+
+            `random:sample_indices(generator!mut, items, output!mut, mode)` befüllt
+            einen vorhandenen Indexpuffer. Die Länge des Ziels bestimmt die Zahl
+            der Ziehungen (höchstens 4096 in dieser Alpha-Stufe).
+            `SampleMode.WithReplacement` erlaubt wiederholte Indizes,
+            `SampleMode.WithoutReplacement` liefert unterschiedliche Indizes in
+            Ziehungsreihenfolge. Die Eingabe bleibt unverändert. Bei Teilansichten
+            beziehen sich die Indizes auf deren Anfang. Leeres Ziel verbraucht nichts;
+            ungültige Größe oder leere Quelle bei nichtleerem Ziel liefern InvalidRange,
+            ohne Änderung an Ziel oder Generator. Jede gültige Ziehung verwendet
+            den bestehenden Bereichsgenerator; auch der letzte Einzelwertbereich
+            verbraucht ein Rohwort. Ablehnungen können den Verbrauch erhöhen.
+            Ohne Zurücklegen rechnet die Funktion quadratisch in der Stichprobengröße,
+            aber ohne temporären Pool; mit Zurücklegen linear. Kein neuer Puffer.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, random:RandomErr]:
+                generator := random:seeded(0)
+                colors := ["rot", "grün", "blau"]
+                indices := [-1, -1]
+                _ := random:sample_indices(generator!mut, colors, indices!mut, random:SampleMode.WithoutReplacement)?
+                print(indices)
+                return None
+            ```
+
+            Die Ausgabe ist `[1, 0]`. Nur reproduzierbare Simulationen, keine
+            Sicherheitsanwendungen.
+
+            ## Einen gewichteten Index ziehen
+
+            `random:weighted_choice_index(generator!mut, weights)` liefert einen
+            Index relativ zur geliehenen U64-Liste oder Teilansicht. Die Summe wird
+            vor dem Ziehen geprüft; maximal 4096 Gewichte, leere/all-null Eingaben
+            oder eine Summe über U64.MAX liefern InvalidRange, ohne den Generator
+            weiterzuschalten. U64.MAX ist zulässig. Nullgewichte werden nie
+            ausgewählt. Gültige Eingaben verwenden genau eine Bereichsauswahl
+            `range_u64(0, sum)`, deren Rohwortverbrauch durch Ablehnungen variieren
+            kann. Auch bei einer einzigen positiven Möglichkeit wird gezogen.
+            Zwei Durchläufe und konstanter zusätzlicher Speicher.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main():
+                generator := random:seeded(0)
+                weights List[U64] := [0, 1, 3]
+                index := random:weighted_choice_index(generator!mut, weights) || -1
+                print(index)
+            ```
+
+            Die Ausgabe ist `2`. Gewichtete relative Indexauswahl ist nur für
+            Simulationen vorgesehen; keine Sicherheitsanwendungen.
+
+            ## Ein Standardnormalpaar ziehen
+
+            `random:standard_normal_pair(generator!mut)` gibt ein Paar mit den
+            F64-Feldern `first` und `second` zurück. Die zwei Werte modellieren
+            eine Standardnormalverteilung (Mittelwert 0, Standardabweichung 1)
+            mittels Box–Muller midpoint-52 v1. Je Aufruf genau zwei Rohwörter,
+            keine Ablehnung und kein gespeicherter zweiter Wert. Die beiden
+            Uniformwerte liegen strikt zwischen 0 und 1. Mögliche Str-Fehler
+            aus math werden weitergereicht, nachdem beide Wörter verbraucht wurden.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, Str]:
+                generator := random:seeded(42)
+                pair := random:standard_normal_pair(generator!mut)?
+                print(pair.first, pair.second)
+                return None
+            ```
+
+            Der Rohzustand bleibt unter splitmix64-v1 exakt reproduzierbar.
+            Gleitkommawerte werden numerisch, nicht als plattformübergreifend
+            bitgleiche Werte abgesichert. Das endliche Gitter begrenzt die
+            Extremwerte. Nur für Simulationen, nicht für Sicherheitsanwendungen.
+
+            ## Ein konfigurierbares Normalpaar ziehen
+
+            `random:normal_pair(generator!mut, mean, stddev)` verwendet dieselben
+            zwei Rohwörter und berechnet für jedes Feld `mean + stddev * z`.
+            Endlicher Mittelwert und endliche nichtnegative Standardabweichung
+            sind erforderlich; anderweitig Str-Fehler ohne Verbrauch.
+            Null liefert zweimal exakt den Mittelwert bei weiterhin zwei Rohwörtern.
+            Nichtendliche Zwischenprodukte oder Summen führen nach den beiden
+            Ziehungen zu einem Str-Fehler, nicht zu einem Teilpaar. Wie beim
+            Standardnormalpaar gelten numerische Toleranz und endliches Gitter.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, Str]:
+                generator := random:seeded(42)
+                pair := random:normal_pair(generator!mut, 10.0, 2.0)?
+                print(pair.first, pair.second)
+                return None
+            ```
+
+            ## Einen geklonten Wert ziehen
+
+            `random:choice_value(generator!mut, items)` wählt einen eigenen Wert
+            aus einer geliehenen Liste oder Teilansicht. Der Elementtyp muss Clone
+            erfüllen; genau das ausgewählte Element wird explizit kopiert, nicht
+            die ganze Liste. Kosten und mögliche Allokationen hängen vom gewählten
+            Typ ab. Die Eingabe bleibt unverändert. Leere Eingabe liefert InvalidRange
+            ohne Verbrauch, ansonsten gilt exakt die Zustandsänderung von choice_index.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main():
+                generator := random:seeded(42)
+                names := ["rot", "grün", "blau"]
+                value := random:choice_value(generator!mut, names[1..2]) || ""
+                print(value)
+            ```
+
+            Ausgabe: `grün`. Nicht kopierbare Werte können über choice_index
+            ausgewählt werden. Nur für Simulationen.
+
+
+            ## Eigene geklonte Wertstichproben ziehen
+
+            `random:sample_values(generator!mut, items, count, mode)` liefert
+            `Result[List[Item],RandomErr]` mit `Item Clone`. Es gilt dieselbe Indexfolge
+            und derselbe Generatorzustand wie bei `sample_indices` für ein Ziel der
+            Länge `count`; das jeweilige ausgewählte Element wird explizit geklont.
+            Unterschiedliche Positionen dürfen auch ohne Zurücklegen gleiche Werte
+            enthalten. Die geliehene Eingabe oder Teilansicht bleibt unverändert.
+            `count` muss zwischen 0 und 4096 liegen, bei leerer Eingabe ist nur 0
+            zulässig und ohne Zurücklegen darf die Größe nicht über der Eingabelänge
+            liegen. Ungültige Eingaben liefern InvalidRange vor Ziehung und
+            Pufferanlage; 0 gibt eine leere Liste ohne Rohwortverbrauch zurück.
+            Die Funktion braucht einen zusätzlichen Indexpuffer der Länge `count`
+            und eine eigene Ergebnisliste. Kopierkosten und mögliche weitere
+            Allokationen hängen vom Elementtyp ab. Ohne Zurücklegen bleiben die
+            quadratischen Vergleiche der Indexstichprobe; mit Zurücklegen linear.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, random:RandomErr]:
+                generator := random:seeded(0)
+                colors := ["rot", "grün", "blau"]
+                values := random:sample_values(generator!mut, colors, 2, random:SampleMode.WithoutReplacement)?
+                print(values)
+                return None
+            ```
+
+            Ausgabe: `["grün", "rot"]`. Für nicht kopierbare Typen steht weiterhin
+            `sample_indices` zur Verfügung. Nur für Simulationen.
+
+
+            ## Gewichtete Indexstichproben mit Zurücklegen
+
+            `random:weighted_sample_indices_with_replacement(generator!mut, weights, output!mut)`
+            füllt die geliehene Int-Zielansicht mit Positionen relativ zur
+            U64-Gewichtsansicht, in Ziehungsreihenfolge. Genau wie bei
+            `weighted_choice_index` werden Nullgewichte nicht ausgewählt; jede
+            Ziehung nutzt denselben Bereichsgenerator und dieselben Gewichtsintervalle.
+            Bei Zurücklegen kann eine Position mehrfach ausgewählt werden. Die
+            Gewichtssumme wird einmal geprüft, nicht für jede Ziehung erneut.
+            Beide Längen dürfen höchstens 4096 sein. Ein leeres Ziel bleibt auch
+            bei leeren/all-null Gewichten oder nicht darstellbarer Summe ein
+            No-op ohne Rohwortverbrauch, da kein Intervall benötigt wird. Die
+            Längengrenzen gelten auch dann. Bei nichtleerem Ziel ergeben leere
+            oder ausschließlich nullgewichtige Eingaben, Summenüberlauf über
+            U64.MAX oder zu große Längen `InvalidRange`, ohne Änderung an
+            Ziel oder Zustand. Der Zustand nach einem gültigen Aufruf entspricht
+            exakt der entsprechenden Folge von `weighted_choice_index`-Aufrufen;
+            Ablehnungen können zusätzliche Rohwörter verbrauchen.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, random:RandomErr]:
+                generator := random:seeded(0)
+                weights List[U64] := [0, 1, 0]
+                output := [-1, -1]
+                _ := random:weighted_sample_indices_with_replacement(generator!mut, weights, output!mut)?
+                print(output)
+                return None
+            ```
+
+            Ausgabe: `[1, 1]`. Die Gewichte bleiben unverändert. O(n) Prüfung,
+            O(k*n) Auswahl, konstanter zusätzlicher Speicher, kein neuer Puffer.
+            Keine nichtganzzahligen Gewichte und keine zusätzlichen
+            Verteilungs-/Sicherheitszusagen. Ohne Zurücklegen gilt der folgende eigene
+            Vertrag.
+            Nur reproduzierbare Simulationen.
+
+
+            ## Gewichtete Indexstichproben ohne Zurücklegen
+
+            `random:weighted_sample_indices_without_replacement(generator!mut, weights, output!mut)`
+            verwendet dieselben Längengrenzen von 0 bis 4096, dieselben ungültigen
+            Gewichtssummen und denselben leeren No-op wie die Variante mit
+            Zurücklegen. Bei nichtleerem Ziel muss dessen Länge außerdem höchstens
+            der Zahl positiver Gewichtseinträge entsprechen. Die Prüfungen finden
+            vor Pufferanlage, Ziehung und Zieländerung statt. Danach wird lediglich
+            die U64-Gewichtsansicht einmal in einen eigenen begrenzten Arbeitspuffer
+            kopiert. Je Ziehung wird relativ zur verbleibenden Gewichtssumme gewählt;
+            das gewählte Gewicht wird auf null gesetzt und von der Summe abgezogen.
+            Die ursprünglichen Positionen bleiben erhalten, gewählte Indizes sind
+            verschieden; Nullgewichte werden nicht gewählt. Die zurückgegebenen
+            Indizes sind relative Positionen der Eingabeansicht. Dieselbe Folge
+            von Aufrufen des bisherigen `weighted_choice_index` über die jeweils
+            aktualisierten Gewichte ergibt exakt dieselben Indizes und denselben
+            Generatorzustand. Auch die letzte verbliebene positive Position
+            benötigt eine Bereichsauswahl; Ablehnungen können zusätzliche Wörter
+            verbrauchen.
+
+            ```phos
+            import "phos_libs":math_random as random
+
+            def main() -> Result[None, random:RandomErr]:
+                generator := random:seeded(0)
+                weights List[U64] := [0, 1, 0, 1]
+                output := [-1, -1]
+                _ := random:weighted_sample_indices_without_replacement(generator!mut, weights, output!mut)?
+                print(output)
+                return None
+            ```
+
+            Ausgabe: `[3, 1]`. O(n) Prüfung/Kopie, O(k*n) Auswahl, eigener begrenzter
+            O(n) U64-Arbeitspuffer; die Gewichtsquelle bleibt unverändert. Eine
+            sequenzielle proportionale Auswahl bedeutet nicht eine gleichverteilte
+            Menge beliebiger Teilmengen. Nur reproduzierbare Simulationen.
+        """
+
+from .generator import Generator
+from .generator import seeded
+from .random_err import RandomErr
+from .generator import stream_version
+
+from .choice_index import choice_index
+
+from .shuffle import shuffle
+from .sample_indices import SampleMode, sample_indices
+from .weighted_choice_index import weighted_choice_index
+from .standard_normal_pair import NormalPair, standard_normal_pair
+from .choice_value import choice_value
+
+from .sample_values import sample_values
+from .weighted_sample_indices_with_replacement import weighted_sample_indices_with_replacement
+from .weighted_sample_indices_without_replacement import weighted_sample_indices_without_replacement
+
+from .normal_pair import normal_pair

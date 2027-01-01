@@ -1,0 +1,4 @@
+name = "math_complex_probe"
+
+[deps]
+phos_libs = { path = "../../.." }

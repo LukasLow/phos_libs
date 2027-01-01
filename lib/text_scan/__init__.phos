@@ -1,0 +1,318 @@
+api module:
+    docs:
+        summary "Text mit Quellpositionen lesen"
+        description """
+            `text_scan` liest Unicode-Skalarwerte aus einem gültigen `Str`, ohne sie
+            zu normalisieren oder Zeilenenden zu verändern. Die Position bezeichnet
+            den nächsten Skalarwert oder das Eingabeende.
+
+            ```phos
+            import "phos_libs":text_scan as scan
+
+            def main():
+                source := scan:cursor("ä\r\n😀")
+                print(scan:cursor_position(source))
+                print(scan:cursor_peek(source))
+                for _index in 0..4:
+                    print(scan:cursor_read(source!mut))
+                print(scan:cursor_position(source))
+                print(scan:cursor_peek(source))
+                print(scan:cursor_read(source!mut))
+            ```
+
+            Der Cursor beginnt bei Byteoffset 0, Zeile 1, Spalte 1. Nach den vier
+            Skalarwerten steht er bei Byteoffset 8, Zeile 2, Spalte 2. Peek am Ende
+            liefert `None`, Read den typisierten Fehler `ScanErr.EndOfInput` mit
+            der aktuellen `Position`. Beides verändert den Cursor nicht.
+
+            - `cursor(value)` dekodiert die Eingabe einmalig zu einer eigenen
+              Liste von Skalarwerten. Jeder `U32`-Eintrag belegt vier Bytes; die
+              Liste kann zusätzlich reservierte, noch ungenutzte Kapazität besitzen.
+              Peek/Read leihen diese Liste, statt sie pro Zugriff zu kopieren.
+            - `cursor_peek(state)` liefert `U32?`, ohne die Eingabe zu verbrauchen.
+            - `cursor_read(state!mut)` liefert `Result[U32, ScanErr]`.
+            - `cursor_position(state)` liefert eine unabhängige `Position` mit
+              den Feldern `byte_offset`, `line` und `column`.
+
+            Ein LF beginnt die nächste Zeile bei Spalte 1. Ein CRLF besteht aus
+            zwei Bytes und zwei lesbaren Skalarwerten, aber nur das LF beginnt die
+            nächste Zeile. Nach CR zeigt die Position auf LF in der bisherigen Zeile;
+            Parser müssen eine gegebenenfalls nötige CRLF-Normalisierung selbst regeln. CR allein zählt wie ein gewöhnlicher Skalarwert. Auch
+            Tabs und kombinierende Zeichen zählen jeweils als eine Spalte. Spalten
+            messen weder visuelle Breite noch Grapheme.
+
+            Verwende den Konstruktor und verändere die öffentlichen Cursorfelder
+            nicht direkt. Beim Lesen führen ein ungültiger Index zu
+            `ScanErr.InvalidIndex`, ein negativer Byteoffset oder Zeile/Spalte kleiner
+            als 1 zu `ScanErr.InvalidPosition`, ein Nicht-Skalarwert am angegebenen Index zu
+            `ScanErr.InvalidScalar` und drohender Positionsüberlauf zu
+            `ScanErr.PositionOverflow`. Alle diese Fehler lassen den Zustand
+            unverändert. Peek liefert bei ungültigem Index oder Nicht-Skalarwert
+            `None`. Die positionsbezogenen Prüfungen erfolgen beim Lesen; manuell
+            veränderte, nicht-negative Koordinaten werden nicht mit dem bereits
+            gelesenen Text abgeglichen. Der Cursor unterstützt
+            keine Rohbytes, Tokenisierung oder Streaming. Für nicht vertrauenswürdige
+            Bytes validiert `text:from_utf8_typed` zuerst die UTF-8-Eingabe.
+
+            ## UTF-8-Quelle ohne Vollkopie (Alpha)
+
+            `utf8_cursor()` erzeugt nur drei Koordinaten; die unveränderte Quelle
+            `Str` bleibt beim Aufrufer und wird bei jedem Zugriff lesend geliehen.
+            Ein Cursor gehört vertraglich zur selben unveränderten Quelle. Phos
+            unterstützt keine geliehenen Typfelder; die Quellidentität wird nicht
+            im Cursor gespeichert. Gleich positionierte Marken einer anderen Quelle
+            sind nicht als solche erkennbar. Die bisherige eigene Cursor-API bleibt erhalten.
+
+            ```phos
+            import "phos_libs":text_scan as scan
+
+            def main():
+                source := "ä\r\n😀"
+                state := scan:utf8_cursor()
+                origin := scan:utf8_mark(state)
+                print(scan:utf8_peek(source, state))
+                print(scan:utf8_consume_if(source, state!mut, 228))
+                print(scan:utf8_starts_with(source, state, "\r\n"))
+                print(scan:utf8_advance(source, state!mut, 2))
+                print(scan:utf8_position(state))
+                span := scan:utf8_span(source, state, origin) || scan:Utf8Span(0,0)
+                print(span, scan:utf8_copy_span(source, span))
+                print(scan:utf8_reset(source, state!mut, origin))
+                print(scan:utf8_position(state))
+            ```
+
+            - `utf8_peek` und `utf8_next` geben Skalar oder typisiertes `Utf8Err`
+              zurück. Am Ende melden beide `EndOfInput`; `utf8_eof` liefert
+              `Ok(true)`. Kein Zugriff konsumiert bei Fehlern.
+            - `utf8_advance` zählt Skalarwerte und ist atomar, auch wenn zu wenig
+              Eingabe verbleibt. Null ist ein erfolgreicher No-op, negative Anzahl
+              ein Fehler. `utf8_consume_if` liefert am Ende oder bei Abweichung
+              `Ok(false)`; `utf8_starts_with` vergleicht den Rest bytegenau ohne
+              Verbrauch. Der leere Präfix passt auch am Ende.
+            - `utf8_mark` liefert die aktuelle Position. `utf8_reset` prüft
+              Grenzen und Koordinaten anhand des Präfixes und übernimmt die Marke
+              erst bei Erfolg. Die Marke enthält keine Quellidentität.
+            - `utf8_span` liefert nur das halboffene Byteintervall aus Marke und
+              aktueller Position. Es prüft Grenzen, Reihenfolge und positive
+              Zeilen/Spalten, ohne den Präfix erneut zu dekodieren. Es beglaubigt
+              keine vom Aufrufer manipulierten Koordinaten. `utf8_copy_span` ist
+              die ausdrückliche Materialisierung **nur** dieses Intervalls; eine
+              geliehene `Str`-Rückgabe aus freiem Parameter ist nicht darstellbar.
+            - Byteoffset ab 0, Zeile und Skalarspalte ab 1. LF beginnt die nächste
+              Zeile; CR und LF bleiben getrennt, CR allein zählt als eine Spalte.
+              Tab ist eine Skalarspalte, kein Tabstopp. BOM/U+FEFF bleibt auch
+              am Anfang ein normaler Skalar (3 Bytes); Grammatik entscheidet,
+              ob es zu überspringen oder abzulehnen ist.
+            - Negative oder nicht ausgerichtete Byteoffsets, ungültige Grundkoordinaten
+              und Überlauf sind Fehler. Manuelle positive Koordinaten werden bei
+              Einzelzugriffen nicht vollständig verifiziert. `utf8_reset` dient
+              der validierenden Wiederherstellung.
+            - Initialisierung, Position, Peek/Next, Mark, Span und EOF benötigen
+              konstanten zusätzlichen Speicher. Advance ist linear in der Anzahl
+              konsumierter Skalarwerte; starts_with linear im Muster.
+              Reset validiert in O(Byteoffset), also **nicht** für unbeschränkt
+              häufiges Zurücksetzen während eines linearen Parsers geeignet.
+              Für häufige Vorschau mit derselben unveränderten Quelle reicht
+              `trial := state!copy`. Lesen auf `trial` lässt `state` unverändert.
+              Erst bei Erfolg übernimmt `state = trial!take` die drei Koordinaten.
+              Dieses Muster kostet pro Versuch O(1) zusätzlich zum Lesen und setzt
+              einen vertrauenswürdigen Ausgangscursor voraus.
+
+            ## Begrenzte Token und Zeilen
+
+            `utf8_take_while(source, state!mut, predicate, max_bytes)` liefert
+            einen Byte-Span für aufeinanderfolgende passende Skalarwerte;
+            `utf8_skip_while` liefert die konsumierte Bytezahl.
+            `utf8_skip_whitespace` verwendet ASCII-Whitespace (9–13 und 32),
+            `utf8_ascii_digit`, `utf8_ascii_alpha`, `utf8_ascii_alnum` und
+            `utf8_ascii_hex` sind weitere ASCII-Prädikate. Eigene
+            `def(U32) -> Bool`-Prädikate sind möglich. Kein Unicode-
+            Kategorie- oder Grammatikversprechen. Der erste nichtpassende
+            Skalar bleibt stehen; leerer Span/0 Bytes kann Erfolg bedeuten.
+
+            Das nichtnegative Limit zählt UTF-8-Bytes, kein Skalar wird
+            geteilt. Ein weiterer passender Skalar jenseits der Grenze
+            liefert `Utf8TokenErr.LimitExceeded(Position, limit)` mit
+            seiner ursprünglichen Position statt eines abgeschnittenen
+            Tokens. Negative Limits sind `InvalidLimit`, übrige Fehler
+            werden aus `Utf8Err` übernommen. Bei Fehler bleibt der Cursor
+            unverändert, nicht jedoch eventuelle Nebeneffekte eines
+            Aufrufer-Prädikats.
+
+            `utf8_take_line` liefert `Utf8Line.Line(content, ending)`,
+            wobei der Inhaltsspan LF/CRLF ausschließt und das Ende
+            `Lf`, `CrLf` oder `Unterminated` ist. Trennbytes werden
+            bei Erfolg konsumiert und zählen nicht zum Inhaltslimit.
+            CR alleine ist Inhalt; am Eingabeende gibt es keine künstliche
+            zusätzliche leere Zeile (`EndOfInput`). Kein Vollkopieren,
+            keine Textnormalisierung. Wie bisher bleibt die Quelle beim
+            Aufrufer; Spans sind keine gebundenen Ansichten.
+
+            ```phos
+            import "phos_libs":text_scan as scan
+
+            def non_ascii(point U32) -> Bool:
+                return point >= 128
+
+            def main():
+                source := "ä😀\r\n\n123 x\r"
+                state := scan:utf8_cursor()
+                print(scan:utf8_take_while(source, state!mut, non_ascii, 3))
+                print(scan:utf8_position(state))
+                print(scan:utf8_take_line(source, state!mut, 6))
+                print(scan:utf8_take_line(source, state!mut, 0))
+                print(scan:utf8_take_while(source, state!mut, scan:utf8_ascii_digit, 3))
+                print(scan:utf8_skip_whitespace(source, state!mut, 1))
+                print(scan:utf8_take_line(source, state!mut, 2))
+                print(scan:utf8_take_line(source, state!mut, 0))
+            ```
+
+            ```text
+            Err(LimitExceeded(Position { byte_offset: 2, line: 1, column: 2 }, 3))
+            Position { byte_offset: 0, line: 1, column: 1 }
+            Ok(Line(Utf8Span { begin: 0, end: 6 }, CrLf))
+            Ok(Line(Utf8Span { begin: 8, end: 8 }, Lf))
+            Ok(Utf8Span { begin: 9, end: 12 })
+            Ok(1)
+            Ok(Line(Utf8Span { begin: 13, end: 15 }, Unterminated))
+            Ok(EndOfInput)
+            ```
+
+            Die Grammatik von JSON, TOML oder Regex gehört nicht in diesen Cursor.
+
+            ## Inkrementelle geliehene Rohbytes
+
+            `utf8_chunk_cursor(byte_limit)` erzeugt einen getrennten Cursor
+            für geliehene `Slice[U8]`-Chunks. Der Aufrufer besitzt die Bytes.
+            `utf8_chunk_next(state!mut, data, last)` liefert
+            `Utf8ChunkResult(consumed, outcome)`. `consumed` zählt
+            ausschließlich akzeptierte Bytes aus **diesem** Chunk. Das Ergebnis ist
+            `Scalar(point, span, position)`, `NeedInput` oder
+            `EndOfInput`. Der Span ist ein absolutes halboffenes
+            Byteintervall; die Position liegt vor dem Skalar. Der Cursorzustand hält
+            nur Koordinaten und maximal drei ausstehende UTF-8-Bytes. Keine
+            Chunk-Kopie, kein zusammenhängendes Volltext-Backing, keine native I/O.
+            Ein geteilter Skalar benötigt einmalig einen kleinen Listenpuffer,
+            den spätere Aufrufe wiederverwenden. Solange eine Zeile geprüft wird,
+            bleibt der alte Präfix unverändert.
+
+            Bei einem Skalar wurde mindestens ein neues Byte akzeptiert. Bei
+            NeedInput wurden alle verfügbaren Bytes akzeptiert; ein leerer,
+            nicht endgültiger Chunk kann null Fortschritt bedeuten. Nach einem
+            Ergebnis mit Restbytes liefert der Aufrufer genau diesen Rest erneut.
+            `last=true` bezeichnet das Ende der aktuell gelieferten
+            Restslice; beim erneuten Aufruf des Rests dieselbe Angabe beibehalten.
+            Nach einem beobachteten EndOfInput bleibt EOF für leere Aufrufe
+            erhalten; nichtleere Eingabe danach ergibt AfterEnd.
+
+            Das nichtnegative Bytegesamtlimit zählt auch akzeptierte Teilpräfixe,
+            nicht die gesamte bereitgestellte Chunklänge. Der Cursor überschreitet
+            diese Grenze nie. Sein Byteoffset bezeichnet den Beginn des nächsten
+            vollständigen Skalars bzw. das Ende der zuletzt vollständigen
+            Sequenz; die zusätzlichen akzeptierten Präfixbytes stehen im Carry.
+            LF erhöht die Zeile (CRLF genau einmal beim LF), CR, Tab, BOM und
+            kombinierende Zeichen zählen unverändert als Skalarspalten.
+
+            `Utf8ChunkErr` unterscheidet InvalidLimit, InvalidState,
+            InvalidUtf8 (Beginn der fehlerhaften Sequenz), TruncatedUtf8 (Beginn
+            und erster fehlender Byteoffset bei endgültigem EOF), InputLimit
+            (Beginn und erster nicht erlaubter Byteoffset), PositionOverflow,
+            AfterEnd und LineLimit. Ein Fehler lässt den Zustand dieses Aufrufs
+            unverändert und meldet keinen erfolgreichen Teilverbrauch.
+            Bereits durch vorheriges NeedInput akzeptierte Teilbytes bleiben
+            erhalten. Keine automatische Vergiftung oder Resynchronisierung:
+            Der Aufrufer beendet den Scan oder korrigiert die gelieferten Bytes
+            ausdrücklich. Ungültige positive manuelle Koordinaten werden nicht
+            rückwirkend anhand verworfener Chunks authentifiziert.
+
+            `utf8_chunk_line_cursor(byte_limit, max_line_bytes)` und
+            `utf8_chunk_take_line` liefern entsprechend
+            `Utf8ChunkLineResult` mit NeedInput, EndOfInput oder
+            `Line(content, ending)`. Der absolute Inhaltsspan schließt
+            LF/CRLF aus, das Inhaltslimit ebenfalls. Ein CR am Chunkende wird
+            offen gehalten, bis das nächste Skalar oder das endgültige EOF
+            entscheidet; ein einzelner CR ist Inhalt. Unterminierter Inhalt
+            am EOF wird einmal ausgegeben, auch wenn der letzte leere Aufruf
+            null neue Bytes konsumiert. Keine künstliche leere Schlusszeile.
+            Der Aufrufer muss Bytes selbst behalten, falls er einen ausgegebenen
+            Span materialisieren möchte. Ein Fehler verwirft den temporären
+            Zustand dieses gesamten Zeilenaufrufs, nicht frühere NeedInput-
+            Aufrufe.
+
+            Marken und Reset setzen eine unveränderte vollständige Quelle voraus. Ein
+            Reset über bereits verworfene Chunks würde ein anderes
+            Aufbewahrungs-/Lebensdauermodell benötigen. Keine Grammar-,
+            Transport- oder I/O-Provider-Freigabe.
+
+            ```phos
+            import "phos_libs":text_scan as scan
+
+            def main() -> Result[None, scan:Utf8ChunkErr]:
+                cursor := scan:utf8_chunk_cursor(4)?
+                print(scan:utf8_chunk_next(cursor!mut,[195],false))
+                print(scan:utf8_chunk_next(cursor!mut,[169],true))
+                print(scan:utf8_chunk_next(cursor!mut,[],true))
+                lines := scan:utf8_chunk_line_cursor(4,0)?
+                print(scan:utf8_chunk_take_line(lines!mut,[13],false))
+                print(scan:utf8_chunk_take_line(lines!mut,[10],true))
+                print(scan:utf8_chunk_take_line(lines!mut,[],true))
+                return None
+            ```
+
+            Die erste Teilsequenz ergibt NeedInput mit einem akzeptierten Byte,
+            der zweite Aufruf liefert U+00E9 mit Span 0..2. Die geteilte CRLF-
+            Zeile liefert einen leeren Inhaltsspan 0..0 und CrLf; anschließend EOF.
+
+            ## Fehlerstellen anzeigen und Ausschnitte vergleichen
+
+            `utf8_error_context` nimmt die Position aus einem Fehler wie
+            `LimitExceeded` oder `EndOfInput`. Es prüft die Koordinaten wie ein
+            Reset in O(Byteoffset). Der Bereich `focus` umfasst den betroffenen
+            Skalar oder die leere Position am Ende. Für eigene Fehlerbereiche
+            nimmt `utf8_context` direkt einen Span und prüft ihn in konstanter Zeit.
+            Beide liefern absolute Bytebereiche ohne Allokation. `excerpt` zeigt
+            höchstens `max_bytes` Bytes. Zuerst zählt der Fehlerbereich ab seinem
+            Anfang, dann verteilen sich freie Bytes auf beide Seiten. Die Grenzen
+            rücken nach innen auf vollständige Skalare. Auch bei leerem Ausschnitt
+            bleibt der volle Fehlerbereich erhalten. Ein negatives Budget ist ein
+            Fehler. Die Anzeige von Steuerzeichen und Auslassungen übernimmt der
+            Aufrufer.
+
+            ```phos
+            import "phos_libs":text_scan as scan
+
+            def main():
+                source := "x\r\nä😀!"
+                position := scan:Position(5,2,2)
+                print(scan:utf8_error_context(source, position, 5))
+                print(scan:utf8_error_context(source, position, 3))
+                print(scan:utf8_span_equals(source, scan:Utf8Span(5,9), "😀"))
+                print(scan:utf8_span_equals(source, scan:Utf8Span(6,9), "😀"))
+            ```
+
+            Der direkte Vergleich prüft beide Grenzen und die Länge und vergleicht
+            den Inhalt ohne Kopie. Nur `utf8_copy_span` erzeugt einen eigenen String.
+        """
+
+from .position import Position
+from .cursor import Cursor
+from .cursor import cursor
+from .cursor_position import cursor_position
+from .cursor_peek import cursor_peek
+from .scan_err import ScanErr
+from .cursor_read import cursor_read
+from .utf8_cursor import Utf8Cursor, utf8_cursor
+from .utf8_err import Utf8Err
+from .utf8_position import utf8_position
+from .utf8_peek import utf8_peek, utf8_eof
+from .utf8_next import utf8_next
+from .utf8_advance import utf8_advance, utf8_consume_if
+from .utf8_starts_with import utf8_starts_with
+from .utf8_mark import utf8_mark, utf8_reset
+from .utf8_span import Utf8Span, utf8_span, utf8_copy_span, utf8_span_equals
+from .utf8_token_err import Utf8TokenErr
+from .utf8_classes import utf8_ascii_whitespace, utf8_ascii_digit, utf8_ascii_alpha, utf8_ascii_alnum, utf8_ascii_hex
+from .utf8_take_while import utf8_take_while, utf8_skip_while, utf8_skip_whitespace
+from .utf8_take_line import Utf8Line, Utf8LineEnding, utf8_take_line
+from .utf8_chunk import Utf8ChunkCursor, Utf8ChunkErr, Utf8ChunkOutcome, Utf8ChunkResult, utf8_chunk_cursor, utf8_chunk_position, utf8_chunk_next, Utf8ChunkLineCursor, Utf8ChunkLineOutcome, Utf8ChunkLineResult, utf8_chunk_line_cursor, utf8_chunk_line_position, utf8_chunk_take_line
+from .utf8_context import Utf8Context, utf8_context, utf8_error_context

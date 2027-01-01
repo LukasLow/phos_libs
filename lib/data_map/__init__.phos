@@ -1,0 +1,160 @@
+api module:
+    docs:
+        summary "Geordnete Schlüssel und zugehörige Werte"
+        description """
+            ```phos
+            import "phos_libs":data_map as map
+
+            def main():
+                symbols Map[Str, Int] := {"src/main.phos": 2}
+                path := "src/main.phos"
+                previous := map:put(symbols!mut, path!copy, 3) || -1
+                current := map:remove(symbols!mut, path) || -1
+                missing := map:remove(symbols!mut, path) || -1
+                print(previous, current, missing)
+                print(path, map:len(symbols))
+            ```
+
+            Die Ausgabe ist `2 3 -1` und danach `src/main.phos 0`. Der Pfad bleibt beim
+            Entnehmen verwendbar. Die Zahl −1 ist hier der selbst gewählte Ersatz für
+            `None`. Wenn jeder Wert zulässig ist, verwende `match` auf dem Optional.
+
+            ## Besitz und Konflikte
+
+            Die neuen Funktionen sind ein Entwurf im bestehenden Alpha-Paket `map`.
+
+            - `map:get(symbols, path)` kopiert einen Treffer. `map:contains(symbols, path)`
+              prüft den Schlüssel ohne Kopie. `map:entry(symbols, path, visit)` leiht dem
+              Callback das gespeicherte Paar und gibt dessen eigenes Ergebnis optional zurück.
+              `map:entry_utf8(symbols, bytes, visit)` sucht mit einem geliehenen UTF-8-
+              Byteausschnitt. Ungültige Bytes ergeben wie ein fehlender Name `None`.
+            - `map:insert(symbols!mut, path!take, 4)` verwirft den alten Wert.
+              `map:put(symbols!mut, path!take, 4)` und `map:remove(symbols!mut, path)`
+              geben ihn in den Besitz des Aufrufers. Auch Ressourcen sind möglich.
+            - `map:insert_new(symbols!mut, path!take, 4)` liefert bei einem Konflikt
+              `false` und gibt die übergebenen Werte frei. `map:get_or_insert` nimmt
+              einen bereits berechneten Standardwert und liefert `value` als Kopie und
+              `added` als Bool.
+            - `map:clone(symbols)` kopiert Schlüssel und Werte nach ihren Clone-Regeln.
+              `map:merge(symbols!mut, overlay!take, map:Conflict.Replace)` übernimmt
+              die Werte des Overlays. Mit `map:Conflict.Keep` gewinnt der vorhandene
+              Eintrag. `map:extend` verarbeitet eine Liste von `map:Pair` in Listenfolge.
+              Dadurch gewinnt bei Keep der erste und bei Replace der letzte Wert.
+
+            ## Reihenfolge und Speicher
+
+            `map:keys(symbols)`, `map:values(symbols)` und `map:entries(symbols)` erzeugen
+            Listen in aufsteigender Schlüsselreihenfolge. `map:fold(symbols, 0, step)`
+            leiht Akkumulator, Schlüssel und Wert je Aufruf. `map:filter_map(symbols!mut,
+            update)` ersetzt jeden Wert oder löscht ihn bei `None`.
+            `map:range(symbols, "a", "m", true, false)` liefert den Bereich ab a bis
+            vor m. `map:ordered(symbols, compare)` erzeugt einen unabhängigen,
+            sortierten Index für `map:tree_get` und `map:tree_range`. Vergleicher geben
+            negative Werte, null oder positive Werte zurück. Für alle Schlüssel
+            muss der Vergleich während der gesamten Nutzung dieselbe transitive
+            Ordnung liefern. Der Vergleich eines Schlüssels mit sich selbst ergibt
+            null. Beim Vertauschen der Argumente wechselt das Vorzeichen oder beide
+            Ergebnisse sind null. Aus a < b und b < c folgt a < c. Gleichwertige
+            Schlüssel müssen zu jedem dritten Schlüssel gleich stehen. Bei Gleichstand
+            bleibt der erste Schlüssel der ursprünglichen Baumreihenfolge erhalten.
+            Diese Regeln gelten auch für `map:sort`.
+
+            Der Compiler lehnt `==` und `!=` für ganze Werte von `TreeMap`,
+            `ArrayHashMap` und `StaticStringMap` in Dev und Prod ab. Die Diagnose
+            zeigt den Pfad zum Funktionswert, etwa `ArrayHashMap.index -> HashMap.hash_key`.
+            Vergleiche bei `TreeMap` und `ArrayHashMap` die gespeicherten Zeilen mit
+            `left.rows == right.rows` und bei `StaticStringMap` die Gruppen mit
+            `left.groups == right.groups`. Dabei zählt die Reihenfolge der Zeilen
+            innerhalb jeder Liste. Der Vergleich sagt nichts über das Verhalten der
+            Funktionen aus.
+
+            Für viele Pfade mit ganzzahligen IDs bietet `map:hash_map(map:string_hash,
+            map:string_equal, 7, 75)` einen dichten Index mit 75 Prozent Ziellast.
+            `string_hash` ist für vertrauenswürdige Symbole gedacht. Sein Ergebnis ist
+            kein dauerhaftes Dateiformat und kann sich zwischen Versionen ändern.
+            Gleiche Schlüssel müssen für jeden Seed gleich hashen. Hash und Gleichheit
+            müssen während der Benutzung stabil sein. `map:reserve(table!mut, 100,
+            false)` plant für insgesamt 100 Einträge, mit `true` für 100 zusätzliche.
+            Falls die Anzahl der Einträge oder Buckets auf der Zielplattform nicht
+            in eine Speichergröße passt, liefert `reserve` vor der ersten Reservierung
+            `Err("invalid capacity")`. Die vorhandenen Schlüssel bleiben auffindbar.
+            `map:hash_insert` wächst bei Bedarf. `map:insert_bounded` meldet bei
+            Platzmangel einen Fehler. Beide liefern bei Ersetzung `Ok(false)`.
+            `map:hash_get` liefert die ID, `map:index_of` die aktuelle Position.
+            `map:ordered_remove` verschiebt die Folgeeinträge, `map:swap_remove` setzt
+            den letzten an die freie Position. Nach Umsortieren der Zeilen von Hand
+            ist `map:reindex(table!mut)` nötig. Die übrigen Strukturfelder sind intern
+            zu behandeln. Bei fremden Schlüsseln bietet `map:secure_map()` einen
+            geschlüsselten Index für Stringwerte. Der Inhalt bleibt lesbar.
+
+            ## Überlagerungen und feste Tabellen
+
+            Wenn die Änderungen Vorrang haben, erzeugt `map:overlay(root, changes!take)`
+            einen eigenen sortierten Baum mit demselben Inhalt wie eine Kopie von root
+            und anschließendes Zusammenführen mit `map:Conflict.Replace`. Die Funktion
+            übernimmt die geänderten Paare und kopiert nur die übrigen Paare aus root.
+            Sie braucht dafür einen temporären Puffer. Für den direkten Einbau in
+            einen vorhandenen Baum bleibt `map:merge` verfügbar.
+
+            `map:chain_map(root!take)` beginnt mit einer Ebene. `map:child(chain!mut,
+            overlay!take)` legt Änderungen darüber. `map:resolve(chain, path, 0)` sucht
+            von oben, `map:resolve(chain, path, 1)` beginnt bei der Elternebene.
+            `map:parent(chain!mut)` nimmt die obere Ebene wieder ab und bewahrt die Wurzel.
+            Für mehrere Bindungen desselben Namens liefert `map:get_all` im MultiMap
+            die neueste zuerst. `map:intern(pool!mut, path)` erzeugt im eigenen
+            Symbolpool eine wiederverwendbare ID ab null.
+
+            `map:static_string_map` prüft die Eindeutigkeit mit einem Vergleich, der
+            die UTF-8-Bytelänge erhält. `map:longest_prefix` liefert den längsten Treffer.
+            `map:pack` schreibt Zeilen ins HLM1-Format. Erst `map:mapped_table(data!take)`
+            prüft Struktur, Text und eindeutige Schlüssel und baut den Leseindex.
+            `map:mapped_at` fragt die Position ab, `map:mapped_get` den Schlüssel.
+        """
+
+from .len import len
+from .get import get
+from .insert import insert
+from .put import put
+from .remove import remove
+from .contains import contains
+from .entry import entry
+from .keys import keys
+from .values import values
+from .clone import clone
+from .fold import fold
+from .insert_new import insert_new
+from .new_string_table import new_string_table
+from .clear import clear
+from .entries import Pair, entries
+from .get_or_insert import Lookup, get_or_insert
+from .filter_map import filter_map
+from .extend import Conflict, extend
+from .merge import merge
+from .overlay import overlay
+from .range import range
+from .hash_map import HashMap, ArrayHashMap, string_hash, string_equal, hash_map, reindex, rehash, is_randomized
+from .index_of import index_of
+from .capacity import capacity
+from .reserve import reserve
+from .shrink import shrink
+from .reset import reset
+from .insert_bounded import insert_bounded, hash_insert
+from .at import at
+from .replace_key import replace_key
+from .ordered_remove import ordered_remove, remove_key
+from .swap_remove import swap_remove
+from .pop import pop
+from .sort import sort
+from .statistics import Statistics, statistics
+from .intern import Symbols, symbols, intern
+from .ordered import TreeMap, ordered, tree_get, tree_range
+from .multi_map import MultiMap, multi_map, add, latest, get_all, remove_latest
+from .chain_map import ChainMap, chain_map, child, parent, resolve
+from .counter import Counter, counter, frequency, adjust, subtract, total, most_common
+from .secure_map import SecureMap, secure_map, secure_put, secure_visit, secure_copy
+from .keyword_list import KeywordList, keywords, keyword_get, select, keyword_merge
+from .static_string_map import StaticStringMap, static_string_map, static_get, longest_prefix
+from .mapped_table import MappedTable, pack, mapped_table, mapped_at, mapped_get
+from .hash_get import hash_get
+from .count import count
+from .entry_utf8 import entry_utf8

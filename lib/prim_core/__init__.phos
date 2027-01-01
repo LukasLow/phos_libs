@@ -1,0 +1,35 @@
+api module:
+    docs:
+        summary "Grundoperationen für Gleitkommazahlen, UTF-8 und Systemzugriff."
+        description """
+            `import "phos_libs":prim_core as core`
+
+            `bits32` und `bits64` liefern die Bitmuster von F32 und F64.
+            `from_bits32` und `from_bits64` stellen den Wert daraus wieder her.
+            `argument_count()` zählt die Argumente ohne den Programmnamen.
+            `argument_bytes(index)` zählt ab null und gibt bei einem ungültigen
+            Index eine leere Liste zurück. Auch ein leeres Argument liefert
+            eine leere Liste. Prüfe deshalb zuerst die Zahl der Argumente.
+        """
+        example:
+            word := core:bits64(1.5)
+            print(core:from_bits64(word))
+
+from .bits32 import bits32
+from .from_bits32 import from_bits32
+from .sqrt32 import sqrt32
+from .fma32 import fma32
+from .bits64 import bits64
+from .from_bits64 import from_bits64
+from .sqrt64 import sqrt64
+from .fma64 import fma64
+from .write_stdout import write_stdout
+from .write_stderr import write_stderr
+from .argument_count import argument_count
+from .argument_bytes import argument_bytes
+from .read_file import read_file
+from .reserved_bytes import reserved_bytes
+from .text_byte import text_byte
+from .text_slice import text_slice
+from .text_from_bytes import text_from_bytes
+from .utf8_width import utf8_width

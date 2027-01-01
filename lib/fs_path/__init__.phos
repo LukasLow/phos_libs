@@ -1,0 +1,396 @@
+api module:
+    docs:
+        summary "Dateipfade ohne Dateisystemzugriff verarbeiten"
+        description """
+            `fs_path` arbeitet ohne Dateisystemzugriff. Für UTF-8-Pfade wählt
+            `PathFlavor` die POSIX- oder Windows-Regeln unabhängig vom Host.
+            Native Unix-Bytes und Windows-Codeeinheiten lassen sich separat
+            verlustfrei aufbewahren.
+
+            ## Kurzformen für Dateinamen
+
+            Für `file_name` und `extension` ist `/` der einzige Trenner.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def main():
+                print(path:file_name("/tmp/archive.tar.gz/"))
+                print(path:extension("/tmp/archive.tar.gz/"))
+                print(path:extension(".env"))
+                print(path:extension("file."))
+                print(path:file_name("/"))
+            ```
+
+            Die Ausgabe ist:
+
+            ```text
+            Some("archive.tar.gz")
+            Some("gz")
+            None
+            Some("")
+            None
+            ```
+
+            - `file_name(value Str) -> Str?` liefert die letzte Namenskomponente.
+              Abschließende Schrägstriche und Punkt-Komponenten (`.`) werden ignoriert.
+              Der leere Pfad, eine Wurzel, ein einzelner Punkt und eine abschließende
+              Elternkomponente (`..`) liefern `None`. Elternkomponenten werden nicht
+              aufgelöst.
+            - `extension(value Str) -> Str?` liefert den Teil des Dateinamens hinter
+              dem letzten Punkt, ohne den Punkt selbst. Ein führender Punkt allein
+              begründet keine Erweiterung: `.env` liefert `None`, `.env.local` liefert
+              `Some("local")`. `file.` liefert `Some("")`, nicht `None`.
+            - Beide Funktionen liefern eigene Zeichenketten. Unicode wird unverändert
+              erhalten; es findet keine Normalisierung statt.
+
+            Diese Kurzformen erkennen weder Windows-Laufwerke noch UNC-Präfixe.
+            Rückwärtsschrägstriche und Doppelpunkte sind gewöhnliche Zeichen; ein mit
+            `//` beginnender Pfad hat keine besondere UNC-Bedeutung. Für Windows-Textpfade
+            verwende die explizite Syntax im nächsten Abschnitt.
+
+            Diese Funktionen öffnen keine Dateien, prüfen weder Existenz noch gültige
+            Dateinamen und lösen keine symbolischen Links auf. Die Ergebnisse eignen
+            sich nicht zum Nachweis, dass ein Pfad innerhalb eines Verzeichnisses liegt.
+
+            Im Unterschied zu Go `path.Base` und `path.Ext` werden abschließende
+            Punkt-Komponenten bei der Namenssuche ignoriert. `path.Ext` in Go prüft
+            die letzte Komponente des Originaltextes und enthält den Trennpunkt im
+            Ergebnis, während Phos die Erweiterung des gefundenen Dateinamens
+            ohne Trennpunkt zurückgibt. Die Funktionen dürfen nicht als Prüfung
+            nicht vertrauenswürdiger Archivpfade eingesetzt werden.
+
+            ## Explizite Pfadsyntax (Alpha, Schritt 1)
+
+            Die neue API wählt die Syntax ausdrücklich. `lexical_parse(value, flavor)`
+            liefert `Result[PathParts, PathErr]`. Sie öffnet keine Datei, normalisiert
+            kein `..` und ermittelt kein Arbeitsverzeichnis. Die alte API bleibt unverändert.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def describe() -> Result[Bool, path:PathErr]:
+                relative := path:lexical_parse("C:dir\\archive.tar.gz", path:PathFlavor.Windows)?
+                print(relative.root, relative.components, relative.trailing_separator)
+                print(path:lexical_is_absolute(relative), path:lexical_basename(relative))
+                print(path:lexical_stem(relative), path:lexical_extension(relative))
+                print(path:lexical_parent(relative))
+                unc := path:lexical_parse("//host/share/dir/", path:PathFlavor.Windows)?
+                print(unc.root, unc.components, unc.trailing_separator)
+                print(path:lexical_is_absolute(unc))
+                return true
+
+            def main():
+                print(describe())
+            ```
+
+            - `PathParts.root` ist einer der klaren Fälle:
+              `Relative`, `PosixRoot`, `WindowsRooted` (aktives Laufwerk),
+              `DriveRelative(letter)`, `DriveAbsolute(letter)`,
+              `Unc(server, share)`. Nur POSIX-Wurzel, vollständiges
+              Windows-Laufwerk mit Wurzel und UNC mit Host/Share sind absolut.
+              `C:dir` und `\dir` sind nicht absolut. Groß-/Kleinschreibung
+              von Laufwerken und Namen bleibt erhalten.
+            - `PathParts.components` enthält alle nichtleeren Teile nach der Wurzel,
+              inklusive `.` und `..`; die UNC-Host-/Share-Angaben bleiben im
+              Wurzeltyp. Wiederholte Separatoren erzeugen keine Leerkomponenten.
+              `trailing_separator` zeigt einen abschließenden Separator im
+              ursprünglichen Text an, auch bei reinen Wurzeln. Mehrere POSIX-
+              Anfangsseparatoren ergeben **eine** POSIX-Wurzel; kein UNC und
+              keine implementationsabhängige Doppel-Slash-Semantik.
+            - POSIX trennt nur an `/`. Windows trennt an `/` und `\`,
+              auch gemischt. `C:` bezeichnet ein laufwerksrelatives leeres
+              Komponentenpaket. UNC benötigt genau zwei führende Separatoren,
+              nichtleeren Server und Share und einen Separator zwischen beiden.
+              `.` und `..` sind für diese beiden Wurzelteile unzulässig.
+            - NUL wird in beiden Varianten abgelehnt. Windows-Doppelpunkt ist
+              nur hinter einem ASCII-Laufwerksbuchstaben zulässig. Malformed UNC
+              und Device-/Verbatim-/NT-Namensräume (`\\?\`, `\\.\`, `\??\`)
+              haben eigene Fehler; ihre Sonderregeln werden nicht interpretiert.
+              Der Parser prüft keine Namenszulässigkeit, Reservierungen
+              wie DOS-Gerätenamen, Zugriffsrechte oder Dateisystemgrenzen.
+            - `lexical_basename(parts)` liefert die rohe letzte Komponente,
+              auch `.` oder `..`, oder `None` bei leerem Komponentenpaket.
+              `lexical_stem` und `lexical_extension` liefern keine Namen für
+              diese beiden Sonderkomponenten. Sonst gilt die letzte Punktposition
+              außer einem einzigen führenden Punkt; `.env` hat keine Endung,
+              `file.` hat die leere Endung `Some("")`, `archive.tar.gz` hat
+              Stamm `archive.tar`.
+            - `lexical_parent` entfernt genau eine rohe Komponente und liefert
+              `None` für Wurzeln oder leere Komponentenpakete. Wurzeltyp und
+              Pfadsyntax bleiben erhalten; die neue Elternstruktur besitzt ihre
+              Komponenten und setzt das Original-Trennermerkmal auf false.
+
+            Die folgenden Operationen erweitern die Repräsentation um lexikalische
+            Transformationen. Sichere relative Teilpfade erfordern weiterhin getrennte,
+            bewusst restriktive Regeln. Symlinkauflösung bleibt fs, Archivregeln #24,
+            URL-Pfade #22.
+
+            ## Rein lexikalische Transformationen (Alpha, Schritt 1b)
+
+            `lexical_render(parts)` erzeugt eine kanonische Schreibweise aus der
+            vom Parser gelieferten Struktur. `lexical_split(parts)` zerlegt sie in
+            `PathSplit(head PathParts, tail Str?)`: Kopf ohne letzte rohe Komponente,
+            Ende ist diese Komponente; Wurzel/leer haben kein Ende. Die Struktur
+            repräsentiert keinen unveränderten Originaltext. Manipulierte öffentliche
+            Felder werden nicht neu validiert; beim Arbeiten mit Eingaben die
+            String-Operationen verwenden, die jeweils erneut parsen.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def describe() -> Result[Bool, path:PathErr]:
+                clean := path:lexical_normalize("C:/a/./b/../c/", path:PathFlavor.Windows)?
+                print(path:lexical_render(clean))
+                route := path:lexical_relative_to("C:/base/target", "c:/base/other", path:PathFlavor.Windows)?
+                print(path:lexical_render(route))
+                extended := path:lexical_with_extension("archive.tar.gz", path:PathFlavor.Posix, None)?
+                print(path:lexical_render(extended))
+                print(path:lexical_normalize("/../a", path:PathFlavor.Posix))
+                print(path:lexical_join("C:/base", "D:other", path:PathFlavor.Windows))
+                return true
+
+            def main():
+                print(describe())
+            ```
+
+            - Render verwendet einen Separator je Grenze (`/` POSIX, `\` Windows),
+              setzt den Wurzelpräfix vollständig zusammen,
+              behält das Trailing-Merkmal als höchstens einen Schlussseparator und
+              stellt leere relative Komponenten als `.` dar. Leeres DriveRelative
+              bleibt z. B. `C:`. Wurzel- und Laufwerksschreibweise bleiben erhalten.
+              UNC-Wurzeln werden mit abschließendem Separator dargestellt.
+            - Split ignoriert das Schlussseparator-Merkmal bei der Auswahl der
+              letzten rohen Komponente; der Kopf erhält false. Anders als Go
+              Split liefert ein Schlussseparator nicht automatisch ein leeres
+              Ende; es ist die semantische Zerlegung der bereits geparsten Teile.
+            - `lexical_normalize(value, flavor)` entfernt `.` und löst
+              `..` gegen eine vorherige gewöhnliche Komponente auf. Unaufgelöstes
+              `..` bleibt bei relativen oder laufwerksrelativen Pfaden erhalten.
+              Bei POSIX-Wurzel, Windows-Wurzel (auch aktuelles Laufwerk), absolutem
+              Drive oder UNC liefert ein Schritt oberhalb der Wurzel
+              `Err(AboveRoot(component_index))`, statt zu klemmen.
+              Normalisierung entfernt das Trailing-Merkmal; kein Dateisystemzugriff.
+            - `lexical_join(left, right, flavor)` erlaubt als RHS nur
+              `Relative`. Absolute, aktuell-laufwerksgebundene und
+              laufwerksrelative RHS werden mit `RootedRight` abgelehnt,
+              auch auf demselben Laufwerk. Kein implizites Ersetzen des LHS,
+              kein implizites Clean. Die rohen Punktsegmente bleiben erhalten.
+              Bei leerem RHS wird das Schlussseparator-Merkmal des LHS beibehalten.
+            - `lexical_with_extension(value, flavor, extension Str?)`
+              ändert die letzte gewöhnliche Namenskomponente; `None` entfernt
+              die bestehende letzte Endung, `Some("")` setzt ausdrücklich den
+              leeren Suffix mit Punkt, `Some("tar.gz")` hängt den neuen Suffix
+              einschließlich interner Punkte an. RHS-Suffix enthält den
+              führenden Trennpunkt nicht; ein übergebener Punkt ist Teil des
+              Suffixtextes. Bei Wurzeln, leerem Pfad, `.` oder `..` gilt
+              `MissingName`. NUL, Separatoren und Windows-Doppelpunkt im
+              Suffix liefern `InvalidExtension(offset)` (Byteoffset im Suffix).
+              Das Trailing-Merkmal bleibt erhalten; keine Dateitypbehauptung.
+            - `lexical_relative_to(target, base, flavor)` interpretiert base
+              als Verzeichnis, normalisiert beide Enden und vergleicht
+              kompatible Wurzeln. Ordinary relative, DriveRelative,
+              DriveAbsolute, WindowsRooted und UNC bleiben getrennte Klassen;
+              inkompatible Wurzeln liefern `IncompatibleRoots`.
+              Nur ASCII-Laufwerksbuchstaben werden beim Wurzelvergleich
+              gefaltet. UNC-Server/Share und alle Komponenten werden exakt
+              verglichen, nicht nach einer vermuteten
+              Dateisystem-Groß-/Kleinschreibungsregel. Ein verbleibendes `..`
+              in einem relativen Ende wird mit `UnresolvedParent` abgelehnt.
+              Gleiche Enden ergeben den relativen Leerpfad (Render `.`).
+              Ergebnisse können Elternsegmente enthalten. Es gibt keine
+              cwd-/Laufwerksauflösung.
+
+            Diese Operationen validieren keine echte Pfadbegrenzung. Insbesondere
+            `join("root","../outside")` ist absichtlich lexikalisch möglich,
+            und relative_to kann `..` liefern. Symlinks, reservierte Namen,
+            Kollisionen, Aliasnamen und Plattformgrenzen bleiben außerhalb.
+            Archive (#24) müssen ursprüngliche Namen nach eigenen Regeln prüfen.
+
+            ## Komponentenpräfix und restriktive relative Form (Alpha, Schritt 2)
+
+            `lexical_starts_with(value, prefix, flavor)` liefert `Result[Bool, PathErr]`.
+            `lexical_strip_prefix(value, prefix, flavor)` liefert bei einem passenden Präfix
+            die besitzende relative Reststruktur, sonst `PrefixMismatch`. Beide Eingaben
+            werden in der angegebenen Syntax geparst (Fehler werden weitergegeben). Der
+            Vergleich beginnt mit kompatiblen Wurzeltypen und vergleicht dann ganze, rohe
+            Komponenten. Nur ASCII-Laufwerksbuchstaben werden gefaltet; UNC- und
+            Namenskomponenten bleiben exakt. `/ab` beginnt nicht komponentenweise mit
+            `/a`. Anders als Normalize bleiben `.` und `..` signifikant. Wiederholte
+            Separatoren sind wie beim Parser keine Komponenten; Trailing-Merkmale zählen
+            nicht für den Vergleich. Ein leerer relativer Präfix passt nur zu einer
+            relativen Wurzel. Ein gleicher Pfad liefert einen leeren relativen Rest
+            (Render `.`, kein Schlussseparator); bei nichtleerem Rest bleibt das
+            Trailing-Merkmal der Quelle erhalten. Ein Rest kann `..` enthalten.
+
+            `lexical_safe_relative(value, flavor)` prüft eine restriktive *lexikalische*
+            Form. Die Parserfehler bleiben erhalten. Nur gewöhnlich relative,
+            nichtleere Komponentenfolgen ohne rohe `.`/ `..` sind zulässig
+            (`NotRelative`, `EmptyRelative`, `UnsafeComponent(index)`, 0-basierter
+            Komponentenindex). Es findet keine Normalisierung statt. Wiederholte
+            Separatoren und das Trailing-Merkmal werden wie im Parser behandelt.
+            Im Windows-Modus werden zusätzlich ASCII-Steuerzeichen, die reservierten
+            Zeichen Anführungszeichen, Stern, spitze Klammern, Fragezeichen, Pipe,
+            Schlusspunkt/-Leerzeichen sowie die dokumentierten DOS-Gerätenamen mit und
+            ohne Suffix abgewiesen. Laufwerks-/UNC-/Device-/ADS-Syntax wird bereits vom
+            Parser ausgeschlossen bzw. als nicht gewöhnlich relativ abgelehnt.
+            POSIX behandelt Rückwärtsschrägstriche und Doppelpunkte weiterhin als
+            gewöhnliche Zeichen; eine POSIX-Prüfung ist insbesondere kein Windows-Test.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def describe() -> Result[Bool, path:PathErr]:
+                print(path:lexical_starts_with("/a/b", "/a", path:PathFlavor.Posix))
+                print(path:lexical_starts_with("/ab", "/a", path:PathFlavor.Posix))
+                suffix := path:lexical_strip_prefix("C:/base/child/", "c:/base", path:PathFlavor.Windows)?
+                print(path:lexical_render(suffix))
+                print(path:lexical_safe_relative("a/../b", path:PathFlavor.Posix))
+                print(path:lexical_safe_relative("NUL.txt", path:PathFlavor.Windows))
+                safe := path:lexical_safe_relative("photos/2026", path:PathFlavor.Posix)?
+                print(path:lexical_render(safe))
+                return true
+
+            def main():
+                print(describe())
+            ```
+
+            Dieser Vertrag prüft weder Existenz, tatsächliche Verzeichnisgrenzen,
+            Symlinks, Reparse Points, Dateisystemkollisionen, Aliasnamen, maximale Längen
+            noch alle Dateisystemregeln. Archivpfade (#24) müssen ursprüngliche Namen,
+            eigene portable Namensregeln und Kollisionsregeln separat prüfen. URL-Pfade
+            (#22) haben eine andere Syntax. Symlinkauflösung bleibt fs. Keine
+            Sicherheitszusage für das anschließende Öffnen oder Extrahieren.
+
+            ## Arbeitsverzeichnis, gemeinsame Pfade und Namen (Alpha)
+
+            `lexical_absolute(value, cwd, flavor)` liefert normalisierte `PathParts`.
+            Das angegebene Arbeitsverzeichnis muss auch bei absolutem Ziel eine
+            absolute Wurzel besitzen (`ExpectedAbsolute`). Ein absolutes Ziel ersetzt
+            die Basis. Bei `\ordner` bleibt ihr Laufwerk oder ihre UNC-Freigabe
+            erhalten. `c:ordner` braucht eine Basis auf Laufwerk C
+            (`IncompatibleRoots` bei anderem Laufwerk oder UNC). Bei relativen Zielen
+            zählt `AboveRoot` die rohen Komponenten der Basis mit. Die Funktion
+            liest weder das aktuelle Verzeichnis noch den Zustand anderer Laufwerke.
+
+            `lexical_common(left, right, flavor)` liefert den längsten gemeinsamen
+            Pfad aus ganzen rohen Komponenten. Es gelten die Vergleichsregeln von
+            `lexical_starts_with`. Die erste Schreibweise der Wurzel bleibt erhalten.
+            Inkompatible Wurzeln ergeben `IncompatibleRoots`. Das Ergebnis hat kein
+            Schlussseparator-Merkmal. Bei `/a/b` und `/a/beta` ist es `/a`.
+
+            `lexical_valid_name(name, flavor)` prüft **eine** nichtleere Komponente.
+            NUL, Trenner, `.` und `..` sind unzulässig. Unter Windows gelten auch
+            das Doppelpunktverbot und die Regeln von `lexical_safe_relative`.
+            Reserviert sind CON, PRN, AUX, NUL, CONIN$, CONOUT$ sowie COM und LPT
+            mit einer Ziffer 1–9 oder ¹, ², ³. Die Prüfung ignoriert ASCII-Groß- und Kleinschreibung,
+            Leerzeichen vor dem ersten Punkt und die Erweiterung.
+
+            `lexical_classify_name(name, flavor)` unterscheidet `NameKind.Ordinary`
+            (gültig), `Current` (`.`), `Parent` (`..`), `ReservedDevice` und `Invalid`.
+            Leere Namen, verbotene Zeichen und Windows-Schlusszeichen ergeben
+            `Invalid`, bevor die Gerätebasis geprüft wird. `PathParts.root` beschreibt
+            Laufwerke und Freigaben. Mounts, Junctions und Symlinks erfordern
+            Dateisystemzugriff und sind hier nicht feststellbar.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def describe() -> Result[Bool, path:PathErr]:
+                here := path:lexical_absolute("c:../src", "C:/work/build", path:PathFlavor.Windows)?
+                print(path:lexical_render(here))
+                shared := path:lexical_common("/a/b", "/a/beta", path:PathFlavor.Posix)?
+                print(path:lexical_render(shared))
+                print(path:lexical_valid_name("NUL.txt", path:PathFlavor.Windows))
+                print(path:lexical_absolute("D:logs", "C:/work", path:PathFlavor.Windows))
+                return true
+
+            def main():
+                print(describe())
+            ```
+
+            ## Home und Variablen (Alpha)
+
+            `lexical_expand_home(value, home, flavor)` ersetzt nur eine erste
+            Komponente `~` bei gewöhnlich relativen Pfaden. Nur dann muss `home`
+            absolut sein. `~anna`, `C:~` und `ordner/~` bleiben unberührt.
+            Die Funktion normalisiert keine Elternsegmente.
+
+            `expand_variables(value, lookup, missing)` gibt `Result[Str, PathErr]`
+            zurück. Die Funktion ruft für jedes `$NAME` einmal das übergebene
+            `lookup def(Str) -> Str?` auf. Namen beginnen mit einem ASCII-Buchstaben
+            oder Unterstrich, danach sind auch Ziffern erlaubt. `$$` wird zu einem
+            Dollar. Andere Schreibweisen einschließlich `${NAME}` bleiben wörtlich.
+            Ein leerer Wert ist definiert. Bei `None` meldet `MissingVariable.Reject`
+            `UnknownVariable` am Byteoffset des Dollars, `Keep` erhält den Ausdruck,
+            `Empty` entfernt ihn. NUL im Eingabetext oder Ersatz ergibt `Nul`
+            am Eingabeoffset bzw. am Dollar. Keine rekursive Ersetzung und kein
+            automatischer Umgebungszugriff. Das Ergebnis kann selbst eine Wurzel
+            oder `..` enthalten. Anschließend die benötigte Pfadsyntax prüfen.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def lookup(key Str) -> Str?:
+                if key == "USER":
+                    return "Mira"
+                return None
+
+            def describe() -> Result[Bool, path:PathErr]:
+                value := path:expand_variables("~/$USER/docs", lookup, path:MissingVariable.Reject)?
+                expanded := path:lexical_expand_home(value, "/home", path:PathFlavor.Posix)?
+                print(path:lexical_render(expanded))
+                print(path:expand_variables("$UNKNOWN", lookup, path:MissingVariable.Reject))
+                return true
+
+            def main():
+                print(describe())
+            ```
+
+            ## Native Pfaddaten (Alpha)
+
+            `from_native(units!take)` übernimmt `NativeUnits.Unix(List[U8])` oder
+            `NativeUnits.Windows(List[U16])` als `Result[NativePath, PathErr]`.
+            `to_native(path!take)` gibt dieselben Daten einschließlich der Variante
+            zurück. Ein eingebetteter Nullwert ergibt `Nul(index)` in Bytes bzw.
+            16-Bit-Codeeinheiten. Die Operationen dekodieren und normalisieren nichts.
+            So bleiben ungültiges UTF-8 und einzelne Surrogate erhalten. Die
+            Textfunktionen erwarten weiterhin `Str`. Öffentliche Felder eines selbst
+            konstruierten `NativePath` sind kein Nachweis einer Prüfung.
+
+            ```phos
+            import "phos_libs":fs_path as path
+
+            def preserve() -> Result[path:NativeUnits, path:PathErr]:
+                raw List[U8] := [47, 255]
+                native := path:from_native(path:NativeUnits.Unix(raw!take))?
+                return path:to_native(native!take)
+
+            def main():
+                print(preserve())
+                wide List[U16] := [55296, 0]
+                print(path:from_native(path:NativeUnits.Windows(wide!take)))
+            ```
+        """
+
+from .file_name import file_name
+from .extension import extension
+from .path_parts import PathFlavor, PathRoot, PathParts
+from .path_err import PathErr
+from .lexical_parse import lexical_parse
+from .lexical_name import lexical_basename, lexical_stem, lexical_extension
+from .lexical_parent import lexical_parent, lexical_is_absolute
+from .lexical_render import lexical_render
+from .lexical_normalize import lexical_normalize
+from .lexical_join import lexical_join
+from .lexical_split import PathSplit, lexical_split
+from .lexical_with_extension import lexical_with_extension
+from .lexical_relative import lexical_relative_to
+from .lexical_prefix import lexical_starts_with, lexical_strip_prefix
+from .lexical_safe_relative import lexical_safe_relative
+from .lexical_classify_name import NameKind, lexical_classify_name, lexical_valid_name
+from .lexical_absolute import lexical_absolute
+from .lexical_common import lexical_common
+from .lexical_expand_home import lexical_expand_home
+from .native import NativeUnits, NativePath, from_native, to_native
+from .expand_variables import MissingVariable, expand_variables

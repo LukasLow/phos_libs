@@ -1,5 +1,0 @@
-[package]
-name = "io_buffered"
-
-[deps]
-io_stream = "current"

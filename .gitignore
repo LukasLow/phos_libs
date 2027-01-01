@@ -1,5 +1,5 @@
 .DS_Store
 /.phos/
 .dist/
-**/.dev/results/
-**/.dev/target/
+/.dev/*/results/
+/.dev/*/target/

@@ -1,5 +1,0 @@
-[package]
-name = "algo_sort"
-
-[deps]
-data_list = "current"

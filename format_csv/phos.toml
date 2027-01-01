@@ -1,5 +1,0 @@
-[package]
-name = "format_csv"
-
-[deps]
-io_stream = "current"

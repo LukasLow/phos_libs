@@ -1,8 +1,0 @@
-[package]
-name = "code_embed"
-
-[deps]
-fs_path = "current"
-prim_core = "current"
-text_helpers = "current"
-text_string = "current"

@@ -1,0 +1,293 @@
+api module:
+    docs:
+        summary "Zeitspannen und Einheiten"
+        description """
+            `time_duration` verarbeitet exakte Zeitspannen ohne Gleitkomma (Alpha).
+            Die vier ursprünglichen Konvertierungen bleiben unverändert; hinzu
+            kommen signierte Dauern, Rundung, geprüfte Arithmetik, exakte
+            Verhältnisse und zusammengesetztes Parse/Format.
+            Eine Sekunde sind exakt 1 000 000 000 Nanosekunden. Die Funktionen mit
+            `I64` unterstützen auch negative Zeitspannen; die Varianten mit dem
+            Suffix `_u64` unterstützen den gesamten vorzeichenlosen Zahlenbereich.
+
+            ```phos
+            import "phos_libs":time_duration as duration
+
+            def main():
+                print(duration:seconds_to_nanoseconds(-2))
+                print(duration:nanoseconds_to_seconds(-1500000000))
+                print(duration:seconds_to_nanoseconds(9223372037))
+                print(duration:nanoseconds_to_seconds_u64(18446744073709551615))
+            ```
+
+            Die Ausgabe:
+
+            ```text
+            Ok(-2000000000)
+            -1
+            Err(Overflow)
+            18446744073
+            ```
+
+            | Funktion | Ergebnis |
+            | --- | --- |
+            | `duration:seconds_to_nanoseconds(seconds I64)` | `Result[I64, duration:DurationErr]` |
+            | `duration:nanoseconds_to_seconds(nanoseconds I64)` | `I64` |
+            | `duration:seconds_to_nanoseconds_u64(seconds U64)` | `Result[U64, duration:DurationErr]` |
+            | `duration:nanoseconds_to_seconds_u64(nanoseconds U64)` | `U64` |
+
+            Die Umrechnung in Nanosekunden ist exakt. Sie liefert
+            `duration:DurationErr.Overflow`, wenn die Zeitspanne nicht in den Zieltyp passt.
+            Mit `I64` sind ganze Sekunden von −9 223 372 036 bis 9 223 372 036
+            gültig; mit `U64` von 0 bis 18 446 744 073. Null bleibt Null.
+
+            Die Rückrichtung liefert ganze Sekunden durch ganzzahlige Division und
+            verwirft den Rest; negative Werte werden gegen null statt gegen minus
+            unendlich abgeschnitten. Anders als bei der Multiplikation kann diese
+            Division durch die positive Konstante nicht überlaufen. Sie liefert daher
+            keinen `Result`-Wert.
+
+            | Nanosekunden (`I64`) | Ganze Sekunden |
+            | ---: | ---: |
+            | −1 | 0 |
+            | −999 999 999 | 0 |
+            | −1 000 000 000 | −1 |
+            | −1 000 000 001 | −1 |
+
+            Das entspricht der ganzzahligen Division `time.Duration(ns) / time.Second`
+            in Go, nicht einer Abrundung oder Gleitkommaumrechnung. Für eine exakte
+            Zeitspanne den ursprünglichen Nanosekundenwert aufbewahren. Die Umrechnung
+            liest keine Uhr und enthält keine Kalender- oder Zeitzonenlogik.
+
+            ## Signierte Dauer und explizite Rundung (Alpha)
+
+            `duration:Duration(nanoseconds I64)` ist eine exakte, signierte Dauer im vollen
+            I64-Nanosekundenbereich. Jeder I64-Wert ist gültig. Die vier bisherigen
+            Umrechnungen bleiben unverändert.
+
+            `duration:from_units(amount I64, unit duration:Unit) -> Result[duration:Duration, duration:DurationErr]`
+            prüft vor der Multiplikation beide Grenzen. `duration:Unit` umfasst
+            `Nanosecond`, `Microsecond`, `Millisecond`, `Second`, `Minute`,
+            `Hour` und `Day24h` (exakt 24 Stunden, kein lokaler Kalendertag).
+            `duration:unit_nanoseconds(unit duration:Unit) -> I64` liefert den exakten positiven Faktor.
+
+            `duration:split_units(value duration:Duration, unit duration:Unit) -> duration:Parts` trennt den ganzzahligen Anteil
+            (gegen null) vom signierten Rest `fractional_nanoseconds`. Der Rest
+            liegt betragsmäßig unter dem Einheitenfaktor, selbst bei I64.MIN.
+            Damit bleibt die Dauer exakt und der Rest ist keine Gleitkommazahl.
+            `duration:whole_units(value duration:Duration, unit duration:Unit, rounding duration:Rounding) -> I64` liefert wahlweise ganze
+            Einheiten gegen null, gegen minus/plus unendlich oder zur nächsten
+            Einheit (genaue Halbwerte vom Nullpunkt weg). Dies rundet den **Zählwert**,
+            nicht die Dauer zurück zu Nanosekunden: deren Rückmultiplikation kann
+            an den Grenzen überlaufen und ist deshalb separat zu prüfen.
+
+            ```phos
+            import "phos_libs":time_duration as duration
+
+            def main():
+                span := duration:from_units(-1500, duration:Unit.Millisecond) || duration:Duration(0)
+                parts := duration:split_units(span, duration:Unit.Second)
+                print(parts.whole)
+                print(parts.fractional_nanoseconds)
+                print(duration:whole_units(span, duration:Unit.Second, duration:Rounding.Floor))
+                print(duration:whole_units(span, duration:Unit.Second, duration:Rounding.Ceil))
+                print(duration:whole_units(span, duration:Unit.Second, duration:Rounding.Nearest))
+            ```
+
+            ```text
+            -1
+            -500000000
+            -2
+            -1
+            -2
+            ```
+
+            Die exakte Zusammensetzung gebrochener Eingaben ist über den Parser
+            und die geprüfte Arithmetik möglich. Eine implizite Float-Konvertierung
+            wäre nicht verlustfrei.
+
+            ## Geprüfte Arithmetik
+
+            | Funktion | Ergebnis |
+            | --- | --- |
+            | `duration:checked_add(left duration:Duration, right duration:Duration)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+            | `duration:checked_sub(left duration:Duration, right duration:Duration)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+            | `duration:checked_mul(value duration:Duration, factor I64)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+            | `duration:checked_div(value duration:Duration, divisor I64)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+            | `duration:checked_abs(value duration:Duration)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+            | `duration:checked_neg(value duration:Duration)` | `Result[duration:Duration, duration:ArithmeticErr]` |
+
+            `duration:compare(left duration:Duration, right duration:Duration) -> Int` liefert -1, 0 oder 1. `duration:checked_add` und
+            `duration:checked_sub` verarbeiten zwei Durations, `duration:checked_mul` und
+            `duration:checked_div` skalieren eine Duration mit einem I64-Integer.
+            Division schneidet gegen null ab. `duration:checked_abs` und `duration:checked_neg`
+            liefern bei I64.MIN einen Fehler, nicht eine gesättigte Dauer.
+
+            `duration:remainder(value duration:Duration, divisor duration:Duration) -> Result[duration:Duration, duration:ArithmeticErr]` ist der signierte Rest der beiden
+            Nanosekundenwerte und hat, falls nicht Null, das Vorzeichen von value.
+            `duration:ratio(numerator duration:Duration, denominator duration:Duration) -> Result[duration:Ratio, duration:ArithmeticErr]` ist ein exakter, dimensionsloser Wert
+            `duration:Ratio(whole, remainder, divisor)` mit ganzen Anteilen und signiertem
+            Rest, also mathematisch whole + remainder/divisor. Keine implizite
+            Float-Rundung. Der Grenzfall I64.MIN / -1 ist Overflow; der Rest bei
+            I64.MIN % -1 ist hingegen exakt null und wird ohne Maschinenrestbildung
+            geliefert.
+
+            `duration:round_multiple(value duration:Duration, multiple duration:Duration, rounding duration:Rounding) -> Result[duration:Duration, duration:ArithmeticErr]` rundet auf Vielfache einer
+            **positiven** Duration. Dieselben vier Modi wie `duration:whole_units`; halb
+            vom Nullpunkt weg. Im Gegensatz zum Zählwert kann hier das Ergebnis
+            außerhalb von I64 liegen: `duration:ArithmeticErr.Overflow`, kein Saturieren.
+            `duration:ArithmeticErr.ZeroDivisor` kennzeichnet Nullteiler,
+            `duration:ArithmeticErr.InvalidMultiple` nichtpositive Rundungsvielfache.
+            Der neue Fehlertyp lässt die alte `duration:DurationErr`-API unverändert.
+
+            ```phos
+            import "phos_libs":time_duration as duration
+
+            def main():
+                span := duration:Duration(-15)
+                multiple := duration:Duration(10)
+                sum := duration:checked_add(span, multiple) || duration:Duration(0)
+                print(sum.nanoseconds)
+                rounded := duration:round_multiple(span, multiple, duration:Rounding.Nearest) || duration:Duration(0)
+                print(rounded.nanoseconds)
+                exact := duration:ratio(span, multiple) || duration:Ratio(0, 0, 1)
+                print(exact.whole, exact.remainder, exact.divisor)
+                print(duration:checked_div(span, 0))
+            ```
+
+            ```text
+            -5
+            -20
+            -1 -5 10
+            Err(ZeroDivisor)
+            ```
+
+            Parse/Format und zusammengesetzte Eingabe sind unten beschrieben.
+
+            ## Zusammengesetzte Eingabe und kanonische Ausgabe
+
+            `duration:parse_duration(text Str) -> Result[duration:Duration, duration:ParseErr]`
+            akzeptiert ein optionales einziges Vorzeichen vor der gesamten
+            Angabe sowie eine oder mehrere Zahlen mit Einheit ns, us/µs/μs, ms,
+            s, m oder h. Jede Einheit höchstens einmal (die drei Schreibweisen
+            für Mikrosekunden sind dieselbe Einheit); Reihenfolge frei.
+            Ein Dezimalpunkt erlaubt `.5s` oder `1.s`, aber mindestens eine
+            Ziffer pro Zahl ist nötig. Jede Teilangabe muss **exakt** in ganze
+            Nanosekunden umrechenbar sein; kein stilles Abschneiden/Float.
+            `0`, `+0`, `-0` sind zulässig; keine anderen einheitenlosen
+            Werte, Zwischenvorzeichen, Leerzeichen oder Exponenten. Maximal
+            128 Eingabebytes. Exakt 24 Stunden sind `24h`, nicht `1d`: kein lokaler Kalendertag.
+
+            `duration:ParseErr` unterscheidet Syntax, unbekannte/doppelte Einheit,
+            `Precision` (Bruchteile unter einem ns), `Overflow` und `TooLong`.
+            Das Vorzeichen betrifft die Summe aller Komponenten, nicht nur
+            die erste. Beide I64-Grenzen sind exakt möglich.
+            `duration:format_duration(value duration:Duration) -> Str` erzeugt kanonische ASCII:
+            ein Minus falls negativ, Stunden nur wenn nötig, Minuten wenn
+            Stunden oder Minuten vorkommen, immer Sekunden mit optionalem
+            exaktem Dezimalbruch bis neun Stellen; keine unnötigen Nachnullen.
+            Zero ist `0s`. Anders als Go werden auch kleine Dauern in
+            Sekunden mit Bruch dargestellt. Parse/Format ergibt jeden I64-Wert
+            exakt zurück, keine Kalenderinterpretation.
+
+            ```phos
+            import "phos_libs":time_duration as duration
+
+            def main():
+                span := duration:parse_duration("-1h2m3.004s") || duration:Duration(0)
+                print(span.nanoseconds)
+                print(duration:format_duration(span))
+                print(duration:format_duration(duration:Duration(-9223372036854775807 - 1)))
+                print(duration:parse_duration("0.1ns"))
+                print(duration:parse_duration("1us2µs"))
+            ```
+
+            ```text
+            -3723004000000
+            -1h2m3.004s
+            -2562047h47m16.854775808s
+            Err(Precision)
+            Err(DuplicateUnit)
+            ```
+
+
+            ## Ausgabe mit fester Präzision
+
+            `duration:format_duration_with_precision(value duration:Duration, precision Int, rounding duration:Rounding) -> Result[Str, duration:FormatErr]`
+            rundet die Dauer vor der Ausgabe auf ein ganzzahliges Vielfaches von
+            10^(9 − precision) Nanosekunden und verwendet die oben beschriebene
+            Stunden-/Minuten-/Sekundenform. Die Präzision bezeichnet **genau**
+            0 bis 9 Nachkommastellen der Sekunden, einschließlich Nachnullen.
+            Bei 0 entfällt der Dezimalpunkt. Die Rundung ist obligatorisch:
+            `TowardZero`, `Floor`, `Ceil` oder `Nearest` (Halbwerte vom Nullpunkt
+            weg). Die Funktion benutzt ausschließlich ganzzahlige Arithmetik.
+
+            Ein Übertrag in die nächste Minute oder Stunde wird vor der
+            Formatierung verarbeitet; eine zu null gerundete Dauer hat kein
+            Minuszeichen. `FormatErr.InvalidPrecision` bezeichnet einen Wert
+            außerhalb 0..9, `FormatErr.Overflow` einen gerundeten Wert außerhalb
+            des signierten I64-Nanosekundenbereichs. Es gibt keine Sättigung
+            oder stilles Abschneiden. Bei Präzision 9 ist jeder I64-Wert exakt
+            darstellbar und die Rückumwandlung ist exakt. Bei weniger Stellen
+            kann Information durch Rundung verloren gehen; für die verlustfreie
+            kanonische Ausgabe bleibt `format_duration` unverändert.
+
+            ```phos
+            import "phos_libs":time_duration as duration
+
+            def main():
+                span := duration:Duration(-59999500000)
+                text_0 := duration:format_duration_with_precision(span, 3, duration:Rounding.Nearest) || "Fehler"
+                print(text_0)
+                text_1 := duration:format_duration_with_precision(span, 3, duration:Rounding.TowardZero) || "Fehler"
+                print(text_1)
+                text_2 := duration:format_duration_with_precision(duration:Duration(1), 9, duration:Rounding.Nearest) || "Fehler"
+                print(text_2)
+                text_3 := duration:format_duration_with_precision(duration:Duration(-1), 0, duration:Rounding.TowardZero) || "Fehler"
+                print(text_3)
+                print(duration:format_duration_with_precision(span, 10, duration:Rounding.Nearest))
+                print(duration:format_duration_with_precision(duration:Duration(9223372036854775807), 0, duration:Rounding.Ceil))
+            ```
+
+            ```text
+            -1m0.000s
+            -59.999s
+            0.000000001s
+            0s
+            Err(InvalidPrecision)
+            Err(Overflow)
+            ```
+
+            ## Offene Schnittstellen
+
+            `time_duration` bleibt Alpha und enthält keine Uhr oder Frist.
+            Die Schnittstellen zu #39 (monotone Zeitpunkte) und #26 (Deadline-Policy)
+            sind noch abzustimmen; keine Systemprovider-Freigabe. Ein lokaler
+            Kalendertag ist nicht notwendig eine Dauer von exakt 24 Stunden.
+        """
+
+from .duration_err import DurationErr
+from .seconds_to_nanoseconds import seconds_to_nanoseconds
+from .nanoseconds_to_seconds import nanoseconds_to_seconds
+from .seconds_to_nanoseconds_u64 import seconds_to_nanoseconds_u64
+from .nanoseconds_to_seconds_u64 import nanoseconds_to_seconds_u64
+from .duration import Duration
+from .unit import Unit, unit_nanoseconds
+from .from_units import from_units
+from .split_units import Parts, split_units
+from .whole_units import Rounding, whole_units
+from .arithmetic_err import ArithmeticErr
+from .compare import compare
+from .checked_add import checked_add
+from .checked_sub import checked_sub
+from .checked_mul import checked_mul
+from .checked_div import checked_div
+from .checked_neg import checked_neg
+from .checked_abs import checked_abs
+from .remainder import remainder
+from .ratio import Ratio, ratio
+from .round_multiple import round_multiple
+from .parse_err import ParseErr
+from .parse_duration import parse_duration
+from .format_err import FormatErr
+from .format_duration import format_duration, format_duration_with_precision

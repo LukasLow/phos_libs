@@ -6,10 +6,9 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
+from package_selection import ROOT, load_packages, module_imports
 
-ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = tomllib.loads((ROOT / "phos.repo.toml").read_text())
+PACKAGES = load_packages()
 
 
 def stage(work, names):
@@ -24,7 +23,7 @@ def stage(work, names):
         if dest.exists():
             continue
         dest.mkdir(parents=True)
-        deps = tomllib.loads((source / "phos.toml").read_text()).get("deps", {})
+        deps = module_imports(source)
         pending.extend(deps)
         for file in source.iterdir():
             if not file.is_file() or file.suffix not in {".phos", ".rs", ".c", ".h"}:
@@ -38,7 +37,7 @@ def stage(work, names):
             if file.name == "__init__.phos" and (source / "access.phos").exists():
                 text = "from .access import _at\n" + text
             for dep in deps:
-                text = re.sub(rf'^(import|from) "{dep}"', rf'\1 probe:{dep}', text, flags=re.M)
+                text = re.sub(rf'^(import|from) (?:"phos_libs":|\.\.){dep}\b', rf'\1 probe:{dep}', text, flags=re.M)
             (dest / file.name).write_text(text)
     return directory.parent
 

@@ -1,0 +1,4 @@
+name = "archive_compression_probe"
+
+[deps]
+phos_libs = { path = "../../.." }

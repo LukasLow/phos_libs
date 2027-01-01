@@ -1,0 +1,76 @@
+api module:
+    docs:
+        summary "Abbruch, vererbte Fristen und lokale Werte für Aufrufe"
+        description """
+            ```phos
+            import "phos_libs":code_context as context
+            import "phos_libs":time_deadline as deadline
+            import "phos_libs":time_clock as time
+
+            def label(active context:Context) -> Str:
+                return context:value(active, "job") || "?"
+
+            def main() -> Result[None, deadline:DeadlineErr]:
+                base := context:root(deadline:at(time:Instant(110, 7)))
+                parent := context:with_value(base, "job", "parent")
+                request := context:derive(parent, deadline:at(time:Instant(200, 7)))?
+                child := context:with_value(request, "job", "worker")
+                print(context:bind_callback(child, label))
+                print(label(parent))
+                print(deadline:expired_at(child.limit, time:Instant(109, 7)))
+                print(deadline:expired_at(child.limit, time:Instant(110, 7)))
+                context:cancel(parent)
+                print(context:cancelled(child))
+                return Ok(None)
+            ```
+
+            Die ersten beiden Zeilen zeigen `worker` und `parent`. Das Kind überschattet
+            den Wert nur für seinen Zweig. Es erbt die frühere Frist bei 110, daher
+            folgen `Ok(false)`, `Ok(true)` und nach dem Abbruch des Elternkontexts `true`.
+
+            ## Vertrag des Alpha-Entwurfs
+
+            - `context:root(limit)` beginnt eine unabhängige Kette mit einer absoluten
+              Frist. `context:derive(parent, requested)` nimmt die frühere Frist. Bei
+              verschiedenen Uhrdomänen entsteht `Err(DifferentClock)` ohne Kind.
+              `context:derive(parent, parent.limit)` übernimmt die Frist unverändert.
+              Für die Restzeit verwende `deadline:remaining_at(child.limit, sample)`.
+            - `context:with_value(parent, key, value)` erzeugt ein eigenes Kind mit
+              derselben Frist und einem weiteren Paar aus zwei Strings.
+              `context:value(child, key)` liefert eine eigene Kopie des nächsten
+              Treffers oder `None`. Leere Werte sind gültig. Nutze eindeutige Schlüssel.
+            - `context:cancel(active)` wirkt dauerhaft auf diesen Kontext und alle
+              vorhandenen und zukünftigen Nachkommen. Mehrfacher Abbruch ist erlaubt.
+              Eltern und Geschwister bleiben unberührt. `context:cancelled(active)`
+              prüft ausschließlich das Signal. Der Besitzer kann früher als das Kind
+              freigegeben werden. Freigabe allein löst keinen Abbruch aus.
+            - Prüfe vor jedem Arbeitsschritt `context:check_at(active, sample)`. Wie
+              bei `phos api docs '"time_deadline"'` muss die Stichprobe von derselben monotonen
+              Uhr stammen. Zuerst gilt `Deadline(DifferentClock)`, dann ab Gleichheit
+              `Deadline(Expired)`, sonst bei Abbruch `Cancelled`. Ein Zeittest setzt
+              kein Signal. Ein erfolgreicher Test garantiert keinen späteren Abschluss.
+              Es gibt keine automatische Unterbrechung, Timer oder Warteschlange.
+            - `context:bind_callback(selected, callback)` ruft die Funktion einmal
+              synchron mit dem geliehenen Kontext auf und reicht ihr Ergebnis weiter.
+              Auch bei `Err` wird die umgebende Bindung wiederhergestellt.
+              `context:current()` liefert währenddessen einen eigenen Kontext mit
+              demselben Signal, außerhalb `None`. Verschachtelte Aufrufe verwenden
+              die innerste Bindung. Neue Threads erhalten den Kontext nur explizit.
+              Auch ein bereits abgebrochener Kontext kann gebunden werden, etwa zum
+              Aufräumen. Der Callback entscheidet anhand von `check_at` selbst.
+
+            Erzeuge Kontexte über die Funktionen des Moduls. Übergib sie geliehen
+            oder mit `!take`. Das Signal ist eine eigene Ressource mit schreibgeschützter
+            Kennung. Weder `!copy` noch das Einsetzen eines geliehenen Signals in einen
+            zweiten Kontext sind zulässig. Verwende `context:current()`, wenn du die
+            aktuelle Bindung über das Ende eines Callbacks hinaus behalten möchtest.
+            Jeder Aufruf erwirbt eine eigene Referenz. Rückkehr, `?` und `!drop` geben
+            sie wieder frei. Das Feld `limit` bleibt öffentlich. Verwende für eine
+            kürzere Frist `context:derive`, damit die Elternfrist berücksichtigt wird.
+        """
+
+from .state import Context, root, cancel, cancelled, value
+from .derive import derive
+from .with_value import with_value
+from .binding import bind_callback, current
+from .check_at import ContextErr, check_at

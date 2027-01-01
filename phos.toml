@@ -1,0 +1,5 @@
+[package]
+name = "phos_libs"
+
+[lib]
+path = "lib"

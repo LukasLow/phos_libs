@@ -1,0 +1,132 @@
+api module:
+    docs:
+        summary "Unicode-Normalisierung, Grapheme und Textsuche"
+        description """
+            Ein sichtbares Zeichen kann mehrere Unicode-Skalarwerte und UTF-8-Bytes
+            umfassen. Im Beispiel besteht das é aus einem e und einem kombinierenden
+            Akzent. Das sind drei Bytes, zwei Skalarwerte und ein Graphem.
+
+            ```phos
+            import "phos_libs":text_string as text
+            import "phos_libs":prim_byte as byte
+
+            def main():
+                value := "é"
+                print(text:byte_len(value), text:code_point_count(value), text:grapheme_count(value))
+                data List[U8] := [0, 255]
+                print(byte:read_u16_be(data, 0))
+            ```
+
+            ## UTF-8 und Unicode
+
+            - `text:from_utf8(data)` liefert `Result[Str, Str]`. Der Fehler nennt den
+              ersten ungültigen Byteoffset. `from_utf8_lossy` setzt dafür U+FFFD ein.
+            - `byte_len` zählt Bytes. `code_points` liefert `List[U32]`,
+              `code_point_count` zählt wie `len` die Skalarwerte. `graphemes` und
+              `grapheme_count` verwenden erweiterte Graphemcluster nach UAX #29.
+            - `slice_bytes(value, begin, end)` akzeptiert leere Bereiche. Beide
+              Grenzen müssen auf UTF-8-Grenzen liegen. Das Ende ist exklusiv.
+            - `nfc` und `nfd` normalisieren kanonisch. `nfkc` und `nfkd` beziehen
+              Kompatibilitätszeichen ein. So ergibt `text:nfkc("①ﬁ")` den Text `1fi`.
+            - `lower`, `upper` und `casefold` arbeiten ohne Sprachregion. Die Faltung
+              von `Straße` ergibt `strasse`. Türkisches `İ` wird zu `i` mit kombinierendem
+              Punkt. `ascii_lower`, `ascii_upper` und `is_ascii` beschränken sich auf ASCII.
+            - `trim_whitespace` entfernt Unicode-Whitespace an den Rändern, `words`
+              teilt an Folgen davon. `lines` trennt an LF und CRLF und lässt das
+              zusätzliche leere Feld nach einem letzten Zeilenende weg.
+
+            Die Tabellen basieren auf der Unicode Character Database 17.0.0. Die Lizenz
+            liegt in `text_string/LICENSE`. Die Tabellenzugriffe und Hilfsfunktionen
+            der Normalisierung sind intern, auch wenn sie in der Exportliste stehen.
+
+            ## Suchen und Ersetzen
+
+            Die folgenden Operationen arbeiten auf `Str`. Alle Offsets beginnen bei null und zählen Bytes.
+
+            - `find` und `rfind` liefern `Int?`. Ein leeres Muster trifft vorne bzw.
+              hinten. `starts_with` und `ends_with` prüfen Präfix und Suffix.
+            - `count`, `split` und `replace` verarbeiten Treffer ohne Überlappung.
+              Ein leeres Muster ergibt einen Fehler. `split` erhält leere Felder.
+              `join(pieces, separator)` verbindet die Teile wieder.
+            - Zusätzlich bietet `text` die Funktionen `strip_prefix`, `strip_suffix`
+              und `cut`. Letztere liefert beim ersten Treffer `Cut?` mit den Feldern
+              `before` und `after`. `split_n` und `replace_n` begrenzen die Anzahl
+              der Treffer. Null lässt die Eingabe ungeteilt bzw. unverändert.
+              Negative Limits, negative Wiederholungen und Größenüberlauf bei
+              `repeat` ergeben Fehler.
+
+            ## Typisierte UTF-8-Fehler
+
+            `text` exportiert `from_utf8_typed(data List[U8]) -> Result[Str, DecodeErr]`.
+            `DecodeErr.InvalidUtf8(byte_offset)` meldet eine ungültige Sequenz.
+            `DecodeErr.IncompleteUtf8(byte_offset)` meldet eine am Eingabeende
+            unvollständige Sequenz. Der nullbasierte Byteoffset entspricht der Länge
+            des gültigen Präfixes.
+
+            Das Beispiel `examples/typed_errors/main.phos` führt `DecodeErr` und
+            `io:IoErr` mit `from` und `?` in einem Anwendungsfehler zusammen.
+            Die Bytequelle im Beispiel ist simuliert.
+        """
+
+from .byte_len import byte_len
+from .from_utf8 import from_utf8
+from .from_utf8_lossy import from_utf8_lossy
+from .slice_bytes import slice_bytes
+from .find import find
+from .rfind import rfind
+from .starts_with import starts_with
+from .ends_with import ends_with
+from .strip_prefix import strip_prefix
+from .strip_suffix import strip_suffix
+from .count import count
+from .split_n import split_n
+from .join import join
+from .replace_n import replace_n
+from .split import split
+from .replace import replace
+from .repeat import repeat
+from .is_ascii import is_ascii
+from .lines import lines
+from .code_points import code_points
+from .code_point_count import code_point_count
+from .unicode_word import unicode_word
+from .decode import decode
+from .encode import encode
+from .ascii_lower import ascii_lower
+from .ascii_upper import ascii_upper
+from .properties import properties
+from .mapping import mapping
+from .boundaries import boundaries
+from .grapheme_count import grapheme_count
+from .graphemes import graphemes
+from .canonical_order import canonical_order
+from .compose_pair import compose_pair
+from .expand import expand
+from .normalize import normalize
+from .lower import lower
+from .upper import upper
+from .casefold import casefold
+from .nfc import nfc
+from .nfd import nfd
+from .nfkc import nfkc
+from .nfkd import nfkd
+from .builder import builder
+from .builder import Builder
+from .builder_byte_len import builder_byte_len
+from .builder_append import builder_append
+from .builder_reserve import builder_reserve
+from .builder_clear import builder_clear
+from .builder_finish import builder_finish
+from .builder_append_code_point import builder_append_code_point
+from .view import view
+from .view import View
+from .view_size import view_size
+from .view_get import view_get
+from .view_slice import view_slice
+from .view_to_text import view_to_text
+from .words import words
+from .trim_whitespace import trim_whitespace
+from .cut import cut
+from .cut import Cut
+from .decode_err import DecodeErr
+from .from_utf8_typed import from_utf8_typed

@@ -1,5 +1,0 @@
-[package]
-name = "stat_statistics"
-
-[deps]
-math_numerics = "current"

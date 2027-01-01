@@ -1,0 +1,4 @@
+name = "diffbench"
+
+[deps]
+phos_libs = { path = "../../../.." }

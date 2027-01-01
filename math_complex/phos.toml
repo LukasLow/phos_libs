@@ -1,5 +1,0 @@
-[package]
-name = "math_complex"
-
-[deps]
-math_numerics = "current"

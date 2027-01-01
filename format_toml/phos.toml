@@ -1,7 +1,0 @@
-[package]
-name = "format_toml"
-
-[deps]
-prim_core = "current"
-text_scan = "current"
-text_string = "current"

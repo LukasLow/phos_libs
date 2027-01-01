@@ -1,0 +1,47 @@
+api module:
+    docs:
+        summary "Prüfsummen für Dateiformate"
+        description """
+            `checksum:crc32(data Slice[U8]) -> U32` berechnet CRC-32/ISO-HDLC
+            (auch als ZIP-/gzip-CRC32 bekannt), mit dem reflektierten Polynom
+            `0xEDB88320`, initialem Register `0xFFFFFFFF` und abschließendem XOR
+            mit `0xFFFFFFFF`. Die leere Eingabe ergibt 0.
+
+            `checksum:crc32_update(previous U32, data Slice[U8]) -> U32` setzt
+            die Berechnung mit einer bereits finalisierten Prüfsumme fort. Der
+            Startwert für einen neuen Datenstrom ist 0; ein leerer Block lässt
+            die bisherige Prüfsumme unverändert. Die Blockaufteilung ändert das
+            Ergebnis nicht. Die Funktionen akzeptieren ganze `List[U8]` und
+            geliehene Ausschnitte (`Slice[U8]`) ohne Kopie, verändern die Daten
+            nicht und benötigen konstanten zusätzlichen Speicher.
+
+            Auf AArch64 mit CRC-Erweiterung verarbeitet die CPU acht Bytes pro
+            Schritt und die übrigen Bytes einzeln. Die Laufzeit prüft die Unterstützung
+            vor dem ersten Hardwarezugriff. Auf allen anderen Systemen verwendet
+            Phos eine vorberechnete Tabelle mit 256 Einträgen und einem Zugriff
+            pro Byte. Die Tabelle benötigt keine Heap-Allokation. Der x86-Befehl
+            `CRC32` berechnet die andere Variante CRC32C und wird hier nicht verwendet.
+
+            ```phos
+            import "phos_libs":hash_crc as checksum
+
+            def main():
+                data List[U8] := [49, 50, 51, 52, 53, 54, 55, 56, 57]
+                first := checksum:crc32(data[0..4])
+                whole := checksum:crc32(data)
+                print(whole)
+                print(checksum:crc32_update(first, data[4..9]) == whole)
+                print(checksum:crc32([]))
+                print(checksum:crc32_update(whole, []) == whole)
+            ```
+
+            Die Ausgabe ist 3421780262 (hexadezimal CBF43926), true, 0, true,
+            jeweils in einer eigenen Zeile.
+
+            CRC32 erkennt viele versehentliche Datenfehler, bietet aber keine
+            Authentizität, keinen Schutz vor absichtlicher Veränderung und ist
+            kein kryptografischer Hash.
+        """
+
+from .crc32 import crc32
+from .crc32_update import crc32_update

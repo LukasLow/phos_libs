@@ -1,7 +1,0 @@
-[package]
-name = "text_diff"
-
-[deps]
-data_list = "current"
-prim_core = "current"
-text_string = "current"

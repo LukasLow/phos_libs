@@ -1,5 +1,0 @@
-[package]
-name = "time_clock"
-
-[deps]
-time_duration = "current"

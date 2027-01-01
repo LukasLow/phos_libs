@@ -1,6 +1,0 @@
-[package]
-name = "time_zone"
-
-[deps]
-prim_core = "current"
-time_datetime = "current"

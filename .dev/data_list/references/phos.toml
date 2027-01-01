@@ -1,0 +1,4 @@
+name = "data_list_probe"
+
+[deps]
+phos_libs = { path = "../../.." }

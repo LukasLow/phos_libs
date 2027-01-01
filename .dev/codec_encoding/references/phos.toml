@@ -1,0 +1,4 @@
+name = "codec_encoding_probe"
+
+[deps]
+phos_libs = { path = "../../.." }
