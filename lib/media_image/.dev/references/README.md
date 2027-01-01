@@ -9,7 +9,7 @@ cd "$work"
 phos init consumer
 cd consumer
 phos mod get /absolute/path/to/phos_libs
-cp /absolute/path/to/phos_libs/lib/media_image/.dev/references/pulsar.phos main.phos
+cp /absolute/path/to/phos_libs/lib/media_image/cmd/pulsar.phos main.phos
 phos run main.phos -p prod
 ```
 
