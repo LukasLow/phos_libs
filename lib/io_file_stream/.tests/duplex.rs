@@ -247,7 +247,7 @@ def main():
             "    print(stream:close_duplex(port!take))\n    print(stream:close_duplex(port!take))",
         ] {
             let code = format!(
-                "import \"io_file_stream\" as stream\nfrom \"io_file_stream\" import FileDuplex\n\ndef reject(port FileDuplex!take):\n{body}\n\ndef main():\n    print(0)\n"
+                "import \"phos_libs\":io_file_stream as stream\nfrom \"phos_libs\":io_file_stream import FileDuplex\n\ndef reject(port FileDuplex!take):\n{body}\n\ndef main():\n    print(0)\n"
             );
             project.write("main.phos", &code);
             let rejected = project.invoke("check", &["main.phos", "-p", profile]);
