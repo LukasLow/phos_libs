@@ -1,0 +1,86 @@
+import "phos_libs":format_json as json
+import "phos_libs":text_string as text
+from .types import LogLevel
+from .event import Event, EventField, EventValue, EventErr, LogOutcome
+from .enabled import enabled
+from .logger import validate_field
+from .format_event import level_name, needs_escape, append_escape, append_scalar
+
+# Keep log's historical long control escapes. Consume escape pairs together
+# so a literal backslash followed by n stays literal. The final LF belongs
+# to the JSON Lines writer and is excluded from the record byte limit.
+def safe_line(encoded Str, terminated Bool) -> Result[Str, EventErr]:
+    points List[U32] := text:code_points(encoded)
+    output text:Builder := text:builder()
+    escaped := false
+    for point in points!take:
+        if escaped:
+            escaped = false
+            match point:
+                98: append_escape(output.data!mut, 8)
+                116: append_escape(output.data!mut, 9)
+                110: append_escape(output.data!mut, 10)
+                102: append_escape(output.data!mut, 12)
+                114: append_escape(output.data!mut, 13)
+                _:
+                    text:builder_append(output!mut, "\\")
+                    append_scalar(output.data!mut, point)
+        elseif point == 92:
+            escaped = true
+        elseif point == 10:
+            if terminated:
+                text:builder_append(output!mut, "\n")
+            return text:builder_finish(output!mut)
+        elseif needs_escape(point):
+            append_escape(output.data!mut, point)
+        else:
+            append_scalar(output.data!mut, point)
+        if text:builder_byte_len(output) > 65536:
+            return Err(EventErr.RecordTooLong)
+    return Err(EventErr.RecordTooLong)
+
+def field_value(field EventField) -> json:JsonValue:
+    match field.value:
+        Text(value): return json:JsonValue.String(value!copy)
+        Integer(value): return json:JsonValue.Number(f"{value}")
+        Flag(value): return json:JsonValue.Bool(value!copy)
+        Redacted: return json:JsonValue.String("[REDACTED]")
+
+# Keep duplicate names as ordered array entries, never JSON object keys.
+def append_fields(items List[json:JsonValue]!mut, fields Slice[EventField]) -> Result[None, EventErr]:
+    for index in 0..len(fields):
+        if index in 0..len(fields):
+            field := fields[index]!read
+            validate_field(field)?
+            members List[json:JsonMember] := [json:JsonMember("name", json:JsonValue.String(field.name!copy)), json:JsonMember("value", field_value(field))]
+            items.append(json:JsonValue.Object(members!take))
+    return None
+
+def encode_record(minimum LogLevel, event Event, context Slice[EventField], terminated Bool) -> Result[LogOutcome, EventErr]:
+    if not enabled(minimum, event.level):
+        return LogOutcome.Filtered
+    if text:byte_len(event.target) > 256 or text:byte_len(event.message) > 4096:
+        return Err(EventErr.TextTooLong)
+    if len(context) > 64 or len(event.fields) > 64 or len(context) + len(event.fields) > 64:
+        return Err(EventErr.TooManyFields)
+    items List[json:JsonValue] := []
+    append_fields(items!mut, context)?
+    append_fields(items!mut, event.fields)?
+    members List[json:JsonMember] := []
+    members.append(json:JsonMember("level", json:JsonValue.String(level_name(event.level))))
+    members.append(json:JsonMember("target", json:JsonValue.String(event.target!copy)))
+    members.append(json:JsonMember("message", json:JsonValue.String(event.message!copy)))
+    members.append(json:JsonMember("fields", json:JsonValue.Array(items!take)))
+    root := json:JsonValue.Object(members!take)
+    # Root + four values + three nodes per field. Reserve one byte for LF.
+    limits := json:JsonWriteLimits(65537, 4, 197, 64, 4096, 20, 32)
+    result Result[Str, json:JsonWriteErr] := json:stringify_json_line(root, limits, json:JsonWriteOptions(0, false))
+    match result!take:
+        Ok(encoded):
+            line := safe_line(encoded, terminated)?
+            return LogOutcome.Line(line!take)
+        Err(_cause):
+            return Err(EventErr.RecordTooLong)
+
+def format_record(minimum LogLevel, event Event, context Slice[EventField]) -> Result[LogOutcome, EventErr]:
+    return encode_record(minimum, event, context, false)?

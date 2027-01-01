@@ -1,0 +1,25 @@
+import "phos_libs":codec_base85 as base85
+from "phos_libs":prim_core import read_file, text_from_bytes
+from .main import ticks
+
+def main():
+    data := read_file("input.bin") || []
+    source := read_file("encoded.bin") || []
+    text := text_from_bytes(source) || ""
+    variant := base85:Variant.Ascii85
+    repeats := 32
+    if len(data) <= 64:
+        repeats = 10000
+    for _batch in 0..8:
+        begin := ticks()
+        for _iteration in 0..repeats:
+            decoded := base85:decode(text, variant) || []
+            if decoded != data:
+                return
+        print(ticks() - begin)
+    for _batch in 0..8:
+        begin := ticks()
+        for _iteration in 0..repeats:
+            if not base85:validate(text, variant):
+                return
+        print(ticks() - begin)

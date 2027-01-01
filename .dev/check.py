@@ -4,7 +4,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import tomllib
 
 from package_selection import ROOT, load_packages, selected_packages
 
@@ -19,16 +18,16 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run([compiler, *args], cwd=folder, check=True, env=env)
 
     run(work, "init", "consumer")
+    run(app, "mod", "get", root)
     for name, path in packages.items():
         folder = (root / path).resolve()
-        if (folder != root / name or "_" not in name
-                or not (folder / "__init__.phos").is_file()
-                or tomllib.loads((folder / "phos.toml").read_text())["package"]["name"] != name):
-            raise ValueError(f"{name}: expected {name}/__init__.phos")
-        run(app, "mod", "get", folder)
+        if folder != root / "lib" / name or "_" not in name:
+            raise ValueError(f"Unexpected module directory {folder}")
         for profile in ("dev", "prod"):
             run(folder, "test", ".", "-p", profile)
-    imports = "".join(f'import "{name}"\n' for name in packages)
+    first, *rest = packages
+    imports = f'from "phos_libs" import {first}\n'
+    imports += "".join(f'import "phos_libs":{name}\n' for name in rest)
     program = imports + "\ndef main():\n    print(1)\n"
     expected = ["1"]
     if "prim_bit" in packages:

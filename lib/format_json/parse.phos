@@ -1,0 +1,358 @@
+import "phos_libs":data_list as list
+import "phos_libs":data_map as map
+from .json_value import JsonMember, JsonValue
+from .json_parse_err import JsonParseErr
+from .json_limits import JsonLimits
+from .json_err import JsonErr
+from .json_number_err import JsonNumberErr
+from .decode_string import decode_bytes
+from .validate_number import number_bytes
+
+
+# Internal token kinds:
+# 0 null; 1 true; 2 false; 3 number; 4 string;
+# 5 [; 6 ]; 7 {; 8 }; 9 colon; 10 comma.
+type ParseToken all:
+    kind Int
+    text Str
+    next Int
+
+def json_at(data List[U8], index Int) -> U8?:
+    if index in 0..len(data):
+        return data[index]
+    return None
+
+def json_whitespace(item U8) -> Bool:
+    return item == 32 or item == 9 or item == 10 or item == 13
+
+def number_byte(item U8) -> Bool:
+    return (item >= 48 and item <= 57) or item == 45 or item == 43 or item == 46 or item == 101 or item == 69
+
+def number_start(item U8) -> Bool:
+    return item == 45 or (item >= 48 and item <= 57)
+
+def skip_json_space(data List[U8], begin Int) -> Int:
+    index := begin
+    while index < len(data):
+        found := json_at(data, index)
+        if found == None:
+            return index
+        item U8 := found
+        if json_whitespace(item):
+            index += 1
+        else:
+            return index
+    return index
+
+# The native boundary lends exactly the selected part. Existing Phos
+# grammar remains the single string/number validator; errors are rebased.
+def!rs parse_string_range(data List[U8], begin Int, end Int) -> Result[Str, JsonParseErr]:
+    result := rs(data, begin, end) -> Result[Str, JsonParseErr] {
+        let bytes = data.get(begin as usize..end as usize).ok_or(JsonParseErr::UnexpectedEnd(begin))?;
+        decode_bytes(bytes).map_err(|cause| {
+            let at = match &cause {
+                JsonErr::ExpectedQuote(at) | JsonErr::UnexpectedEnd(at) |
+                JsonErr::RawControl(at) | JsonErr::InvalidEscape(at) |
+                JsonErr::InvalidHex(at) | JsonErr::InvalidSurrogate(at) |
+                JsonErr::TrailingInput(at) | JsonErr::InvalidUtf8(at) => *at,
+            };
+            JsonParseErr::InvalidString(begin + at, cause)
+        })
+    }
+    return result?
+
+def!rs parse_number_range(data List[U8], begin Int, end Int, max_bytes Int) -> Result[Str, JsonParseErr]:
+    result := rs(data, begin, end, max_bytes) -> Result[Str, JsonParseErr] {
+        let bytes = data.get(begin as usize..end as usize).ok_or(JsonParseErr::UnexpectedEnd(begin))?;
+        number_bytes(bytes, max_bytes).map_err(|cause| {
+            let at = match &cause {
+                JsonNumberErr::InvalidNumber(at) | JsonNumberErr::TrailingInput(at) => *at,
+                _ => 0,
+            };
+            JsonParseErr::InvalidNumber(begin + at, cause)
+        })?;
+        std::str::from_utf8(bytes).map(str::to_owned).map_err(|err| JsonParseErr::InvalidUtf8(begin + err.valid_up_to() as i64))
+    }
+    return result?
+
+def string_token(data List[U8], begin Int, limits JsonLimits) -> Result[ParseToken, JsonParseErr]:
+    index := begin + 1
+    escaped := false
+    while index < len(data):
+        if index - begin >= limits.max_token_bytes:
+            return Err(JsonParseErr.TokenByteLimit(index))
+        found := json_at(data, index)
+        if found == None:
+            return Err(JsonParseErr.UnexpectedEnd(index))
+        item U8 := found
+        if not escaped and item == 34:
+            end := index + 1
+            value := parse_string_range(data, begin, end)?
+            return ParseToken(4, value!take, end)
+        if index - begin - 1 >= limits.max_string_bytes:
+            return Err(JsonParseErr.StringByteLimit(index))
+        if escaped:
+            escaped = false
+        else:
+            escaped = item == 92
+        index += 1
+    return Err(JsonParseErr.UnexpectedEnd(index))
+
+def number_token(data List[U8], begin Int, limits JsonLimits) -> Result[ParseToken, JsonParseErr]:
+    index := begin
+    while index < len(data):
+        found := json_at(data, index)
+        if found == None:
+            return Err(JsonParseErr.UnexpectedEnd(index))
+        item U8 := found
+        if number_byte(item):
+            if index - begin >= limits.max_token_bytes:
+                return Err(JsonParseErr.TokenByteLimit(index))
+            index += 1
+        else:
+            break
+    text := parse_number_range(data, begin, index, limits.max_token_bytes)?
+    return ParseToken(3, text!take, index)
+
+def keyword_token(data List[U8], begin Int, word List[U8], kind Int, max_bytes Int) -> Result[ParseToken, JsonParseErr]:
+    index := begin
+    for expected in word:
+        if index - begin >= max_bytes:
+            return Err(JsonParseErr.TokenByteLimit(index))
+        found := json_at(data, index)
+        if found == None:
+            return Err(JsonParseErr.UnexpectedEnd(index))
+        if found != expected:
+            return Err(JsonParseErr.UnexpectedToken(index))
+        index += 1
+    return ParseToken(kind, "", index)
+
+def next_json_token(data List[U8], begin Int, limits JsonLimits) -> Result[ParseToken, JsonParseErr]:
+    if limits.max_token_bytes == 0:
+        return Err(JsonParseErr.TokenByteLimit(begin))
+    found := json_at(data, begin)
+    if found == None:
+        return Err(JsonParseErr.UnexpectedEnd(begin))
+    item U8 := found
+    if number_start(item):
+        return number_token(data, begin, limits)?
+    match item:
+        110: return keyword_token(data, begin, [110, 117, 108, 108], 0, limits.max_token_bytes)?
+        116: return keyword_token(data, begin, [116, 114, 117, 101], 1, limits.max_token_bytes)?
+        102: return keyword_token(data, begin, [102, 97, 108, 115, 101], 2, limits.max_token_bytes)?
+        34: return string_token(data, begin, limits)?
+        91: return ParseToken(5, "", begin + 1)
+        93: return ParseToken(6, "", begin + 1)
+        123: return ParseToken(7, "", begin + 1)
+        125: return ParseToken(8, "", begin + 1)
+        58: return ParseToken(9, "", begin + 1)
+        44: return ParseToken(10, "", begin + 1)
+        _: return Err(JsonParseErr.UnexpectedToken(begin))
+
+
+# State: root 0 needs value / 1 complete; array 2 initial / 3 after comma /
+# 4 after value; object 5 initial / 6 key required / 7 colon required /
+# 8 value required / 9 after value.
+type ParseFrame all:
+    state Int
+    array List[JsonValue]
+    members List[JsonMember]
+    names Map[Str, Bool]
+    key Str
+
+def new_frame(state Int) -> ParseFrame:
+    array List[JsonValue] := []
+    members List[JsonMember] := []
+    names Map[Str, Bool] := {}
+    return ParseFrame(state, array!take, members!take, names!take, "")
+
+def pop_frame(stack List[ParseFrame]!mut, offset Int) -> Result[ParseFrame, JsonParseErr]:
+    last := list:pop(stack!mut)
+    match last!take:
+        Some(value): return value!take
+        None: return Err(JsonParseErr.UnexpectedToken(offset))
+
+def!rs take_token_text(token ParseToken!mut) -> Str:
+    return rs(token) -> Str { std::mem::take(&mut token.text) }
+
+def!rs take_frame_key(frame ParseFrame!mut) -> Str:
+    return rs(frame) -> Str { std::mem::take(&mut frame.key) }
+
+def!rs finish_array(frame ParseFrame!take) -> JsonValue:
+    return rs(frame) -> JsonValue { JsonValue::Array(frame.array) }
+
+def!rs finish_object(frame ParseFrame!take) -> JsonValue:
+    return rs(frame) -> JsonValue { JsonValue::Object(frame.members) }
+
+def!rs finish_root(frame ParseFrame!take, offset Int) -> Result[JsonValue, JsonParseErr]:
+    result := rs(frame, offset) -> Result[JsonValue, JsonParseErr] {
+        frame.array.into_iter().next().ok_or(JsonParseErr::UnexpectedEnd(offset))
+    }
+    return result?
+
+def check_limits(limits JsonLimits) -> Result[None, JsonParseErr]:
+    if limits.max_input_bytes < 0 or limits.max_depth < 0 or limits.max_depth > 128 or limits.max_tokens < 0 or limits.max_token_bytes < 0 or limits.max_string_bytes < 0 or limits.max_members < 0:
+        return Err(JsonParseErr.InvalidLimit)
+    return None
+
+def!rs check_utf8(data List[U8]) -> Result[None, JsonParseErr]:
+    result := rs(data) -> Result[None, JsonParseErr] {
+        std::str::from_utf8(data).map(|_| ()).map_err(|err| JsonParseErr::InvalidUtf8(err.valid_up_to() as i64))
+    }
+    return result?
+
+def wants_value(state Int) -> Bool:
+    return state == 0 or state == 2 or state == 3 or state == 8
+
+def check_member(frame ParseFrame, limits JsonLimits, offset Int) -> Result[None, JsonParseErr]:
+    if (frame.state == 2 or frame.state == 3) and len(frame.array) >= limits.max_members:
+        return Err(JsonParseErr.MemberLimit(offset))
+    if (frame.state == 5 or frame.state == 6 or frame.state == 8) and len(frame.members) >= limits.max_members:
+        return Err(JsonParseErr.MemberLimit(offset))
+    return None
+
+def accept_value(frame ParseFrame!mut, value JsonValue!take, offset Int) -> Result[None, JsonParseErr]:
+    match frame.state:
+        0:
+            frame.array.append(value!take)
+            frame.state = 1
+        2:
+            frame.array.append(value!take)
+            frame.state = 4
+        3:
+            frame.array.append(value!take)
+            frame.state = 4
+        8:
+            key Str := take_frame_key(frame!mut)
+            frame.members.append(JsonMember(key!take, value!take))
+            frame.state = 9
+        _: return Err(JsonParseErr.UnexpectedToken(offset))
+    return None
+
+def scalar_value(token ParseToken!mut, offset Int) -> Result[JsonValue, JsonParseErr]:
+    match token.kind:
+        0: return JsonValue.Null
+        1: return JsonValue.Bool(true)
+        2: return JsonValue.Bool(false)
+        3:
+            text Str := take_token_text(token!mut)
+            return JsonValue.Number(text!take)
+        4:
+            text Str := take_token_text(token!mut)
+            return JsonValue.String(text!take)
+        _: return Err(JsonParseErr.UnexpectedToken(offset))
+
+# One explicit stack; no parse routine calls itself. The hard hierarchy cap
+# also bounds recursive Drop of the returned nested value on errors.
+def parse_bytes(data List[U8], limits JsonLimits) -> Result[JsonValue, JsonParseErr]:
+    check_limits(limits)?
+    if len(data) > limits.max_input_bytes:
+        return Err(JsonParseErr.InputLimit(limits.max_input_bytes))
+    check_utf8(data)?
+    stack List[ParseFrame] := []
+    stack.append(new_frame(0))
+    index := 0
+    tokens := 0
+    while true:
+        index = skip_json_space(data, index)
+        offset := index
+        frame := pop_frame(stack!mut, offset)?
+        if frame.state == 1:
+            if index != len(data):
+                return Err(JsonParseErr.TrailingInput(index))
+            return finish_root(frame!take, offset)?
+        if index == len(data):
+            return Err(JsonParseErr.UnexpectedEnd(index))
+        if tokens >= limits.max_tokens:
+            return Err(JsonParseErr.TokenCountLimit(index))
+        found := json_at(data, index)
+        if found == None:
+            return Err(JsonParseErr.UnexpectedEnd(index))
+        first U8 := found
+        closing := (first == 93 and (frame.state == 2 or frame.state == 4)) or (first == 125 and (frame.state == 5 or frame.state == 9))
+        # Reject exhausted capacity before decoding/copying the next member.
+        # A legal close needs no new member; after a comma it is not legal.
+        if not closing:
+            check_member(frame, limits, offset)?
+        # Reject a wrong grammar delimiter before allocating token payload.
+        if (frame.state == 5 or frame.state == 6) and not closing and first != 34:
+            return Err(JsonParseErr.UnexpectedToken(offset))
+        if frame.state == 7 and first != 58:
+            return Err(JsonParseErr.UnexpectedToken(offset))
+        if (frame.state == 4 or frame.state == 9) and not closing and first != 44:
+            return Err(JsonParseErr.UnexpectedToken(offset))
+        if wants_value(frame.state) and (first == 91 or first == 123) and len(stack) >= limits.max_depth:
+            return Err(JsonParseErr.DepthLimit(offset))
+        token := next_json_token(data, index, limits)?
+        index = token.next
+        tokens += 1
+        kind := token.kind
+        # Closing is allowed only for an initially empty container or
+        # after a complete member, never after a comma.
+        if (kind == 6 and (frame.state == 2 or frame.state == 4)) or (kind == 8 and (frame.state == 5 or frame.state == 9)):
+            parent := pop_frame(stack!mut, offset)?
+            if kind == 6:
+                accept_value(parent!mut, finish_array(frame!take), offset)?
+            else:
+                accept_value(parent!mut, finish_object(frame!take), offset)?
+            stack.append(parent!take)
+        else:
+            if wants_value(frame.state):
+                if kind == 5 or kind == 7:
+                    stack.append(frame!take)
+                    if kind == 5:
+                        stack.append(new_frame(2))
+                    else:
+                        stack.append(new_frame(5))
+                else:
+                    value := scalar_value(token!mut, offset)?
+                    accept_value(frame!mut, value!take, offset)?
+                    stack.append(frame!take)
+            else:
+                if frame.state == 5 or frame.state == 6:
+                    if kind != 4:
+                        return Err(JsonParseErr.UnexpectedToken(offset))
+                    name Str := take_token_text(token!mut)
+                    if map:get(frame.names, name) != None:
+                        return Err(JsonParseErr.DuplicateName(offset))
+                    map:insert(frame.names!mut, name!copy, true)
+                    frame.key = name!take
+                    frame.state = 7
+                else:
+                    if frame.state == 7 and kind == 9:
+                        frame.state = 8
+                    else:
+                        if frame.state == 4 and kind == 10:
+                            frame.state = 3
+                        else:
+                            if frame.state == 9 and kind == 10:
+                                frame.state = 6
+                            else:
+                                return Err(JsonParseErr.UnexpectedToken(offset))
+                stack.append(frame!take)
+    return Err(JsonParseErr.UnexpectedEnd(index))
+
+# Borrow the source bytes without making a complete second input.
+def!rs parse(source Str, limits JsonLimits) -> Result[JsonValue, JsonParseErr]:
+    result := rs(source, limits) -> Result[JsonValue, JsonParseErr] {
+        parse_bytes(source.as_bytes(), limits)
+    }
+    return result?
+
+test "bounded single document":
+    limits := JsonLimits(32, 2, 16, 8, 6, 2)
+    match parse("[null,{}]", limits):
+        Ok(_value): assert true
+        Err(_error): assert false
+    match parse("[[[]]]", limits):
+        Ok(_value): assert false
+        Err(error):
+            match error:
+                JsonParseErr.DepthLimit(offset): assert offset == 2
+                _: assert false
+
+test "empty parser stack retains the current byte offset":
+    frames List[ParseFrame] := []
+    match pop_frame(frames!mut, 7):
+        Ok(_frame): assert false
+        Err(cause): assert cause == JsonParseErr.UnexpectedToken(7)

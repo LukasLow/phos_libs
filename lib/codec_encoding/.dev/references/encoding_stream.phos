@@ -1,0 +1,109 @@
+import "phos_libs":codec_encoding as encoding
+
+# Feed each chunk in full, even when a destination byte is not enough.
+def encode_chunks(state encoding:EncodingEncoder!mut, data List[U8], chunk Int, cap Int) -> List[U8]:
+    out List[U8] := []
+    buffer List[U8] := [165, 165, 165, 165, 165, 165, 165, 165, 165]
+    pos := 0
+    while pos < len(data):
+        end := pos + chunk
+        if end > len(data):
+            end = len(data)
+        while pos < end:
+            step := encoding:encoder_update(state!mut, data[pos..end], buffer[0..cap]!mut)
+            match step!take:
+                encoding:EncodingStreamStep.Progress(consumed, written):
+                    if not (consumed > 0 or written > 0):
+                        print("stream fixture invariant failed")
+                        return []
+                    if not (consumed <= end - pos and written <= cap):
+                        print("stream fixture invariant failed")
+                        return []
+                    pos += consumed
+                    for index in 0..written:
+                        if index in 0..len(buffer):
+                            out.append(buffer[index])
+                encoding:EncodingStreamStep.Failed(_consumed, _written, cause):
+                    print(cause)
+                    print("stream fixture invariant failed")
+                    return []
+                encoding:EncodingStreamStep.Finished(_written):
+                    print("stream fixture invariant failed")
+                    return []
+    while true:
+        step := encoding:encoder_finish(state!mut, buffer[0..cap]!mut)
+        match step!take:
+            encoding:EncodingStreamStep.Progress(consumed, written):
+                if not (consumed == 0 and written > 0 and written <= cap):
+                    print("stream fixture invariant failed")
+                    return []
+                for index in 0..written:
+                    if index in 0..len(buffer):
+                        out.append(buffer[index])
+            encoding:EncodingStreamStep.Finished(written):
+                if not (written <= cap):
+                    print("stream fixture invariant failed")
+                    return []
+                for index in 0..written:
+                    if index in 0..len(buffer):
+                        out.append(buffer[index])
+                break
+            encoding:EncodingStreamStep.Failed(_consumed, _written, cause):
+                print(cause)
+                print("stream fixture invariant failed")
+                return []
+    for index in cap..len(buffer):
+        if index in 0..len(buffer):
+            if buffer[index] != 165:
+                print("stream fixture suffix modified")
+                return []
+    return out
+
+def decode_chunks(state encoding:EncodingDecoder!mut, data List[U8], chunk Int, cap Int) -> List[U8]:
+    out List[U8] := []
+    buffer List[U8] := [165, 165, 165, 165, 165, 165, 165, 165, 165]
+    pos := 0
+    while pos < len(data):
+        end := pos + chunk
+        if end > len(data):
+            end = len(data)
+        while pos < end:
+            step := encoding:decoder_update(state!mut, data[pos..end], buffer[0..cap]!mut)
+            match step!take:
+                encoding:EncodingStreamStep.Progress(consumed, written):
+                    if not (consumed > 0 or written > 0):
+                        print("stream fixture invariant failed")
+                        return []
+                    if not (consumed <= end - pos and written <= cap):
+                        print("stream fixture invariant failed")
+                        return []
+                    pos += consumed
+                    for index in 0..written:
+                        if index in 0..len(buffer):
+                            out.append(buffer[index])
+                encoding:EncodingStreamStep.Failed(_consumed, _written, cause):
+                    print(cause)
+                    print("stream fixture invariant failed")
+                    return []
+                encoding:EncodingStreamStep.Finished(_written):
+                    print("stream fixture invariant failed")
+                    return []
+    step := encoding:decoder_finish(state!mut)
+    match step!take:
+        encoding:EncodingStreamStep.Finished(written):
+            if not (written == 0):
+                print("stream fixture invariant failed")
+                return []
+        encoding:EncodingStreamStep.Progress(_consumed, _written):
+            print("stream fixture invariant failed")
+            return []
+        encoding:EncodingStreamStep.Failed(_consumed, _written, cause):
+            print(cause)
+            print("stream fixture invariant failed")
+            return []
+    for index in cap..len(buffer):
+        if index in 0..len(buffer):
+            if buffer[index] != 165:
+                print("stream fixture suffix modified")
+                return []
+    return out

@@ -1,0 +1,36 @@
+from .workloads import case_widths, round_count, slots, turn
+import "phos_libs":data_deque as deque
+
+# Each value is unique and indexes its own last observed address.
+# Iteration preserves the physical split. Never dereference a saved address.
+def!rs observe(queue deque:Deque[Int], previous List[Usize]!mut) -> Int:
+    return rs(queue, previous) -> Int {
+        let mut moved = 0;
+        previous.resize(queue.items.len(), 0);
+        for value in &queue.items {
+            let slot = &mut previous[*value as usize];
+            let address = value as *const i64 as usize;
+            if *slot != 0 && *slot != address {
+                moved += 1;
+            }
+            *slot = address;
+        }
+        moved
+    }
+
+def main():
+    widths := case_widths(1)
+    for width in widths:
+        queue deque:Deque[Int] := deque:bounded(width)
+        for value in 0..width:
+            queue.push_back(value)
+        previous List[Usize] := []
+        observe(queue, previous!mut)
+        right := 0
+        left := 0
+        for _step in 0..round_count(width):
+            turn(queue!mut, width // 4 + 1)
+            right += observe(queue, previous!mut)
+            turn(queue!mut, 1 - width // 4)
+            left += observe(queue, previous!mut)
+        print(width, slots(queue), right, left)

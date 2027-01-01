@@ -1,0 +1,49 @@
+from "phos_libs":math_numerics import fabs, is_finite
+from .stats_err import StatsErr
+
+# Neumaier sum. Keep the low part separate until the final rounding.
+type Total all:
+    high F64
+    low F64
+
+def add(total Total!mut, value F64):
+    combined := total.high + value
+    if fabs(total.high) >= fabs(value):
+        total.low += (total.high - combined) + value
+    else:
+        total.low += (value - combined) + total.high
+    total.high = combined
+
+def!rs mean(data Slice[F64]) -> Result[F64, StatsErr]:
+    count := len(data)
+    if count == 0:
+        return Err(StatsErr.Empty)
+    size := rs(count) -> F64 { count as f64 }
+    total := Total(0.0, 0.0)
+    constant := true
+    first := 0.0
+    for index in 0..len(data):
+        if index in 0..len(data):
+            value := data[index]
+            if index == 0:
+                first = value
+            elseif value != first:
+                constant = false
+            if not is_finite(value):
+                return Err(StatsErr.NonFiniteInput)
+            add(total!mut, value)
+    if constant:
+        return first
+    result := (total.high + total.low) / size
+    if not is_finite(result):
+        # The mean can fit even when the unscaled sum cannot.
+        factor := 1.0
+        while factor < size:
+            factor *= 2.0
+        scaled := Total(0.0, 0.0)
+        for value in data:
+            add(scaled!mut, value / factor)
+        result = (scaled.high + scaled.low) / (size / factor)
+    if not is_finite(result):
+        return Err(StatsErr.NumericOverflow)
+    return result

@@ -1,0 +1,45 @@
+api module:
+    docs:
+        summary "Bytefolgen mit ReadOutcome lesen und Fehler über IoErr weitergeben"
+        description """
+            Ein Reader stellt die Methode `read(self!mut, buf Slice[U8]!mut) -> Result[ReadOutcome, IoErr]`
+            bereit. Der Compiler leitet diese Anforderung aus dem Aufruf ab.
+
+            Bei nicht leerem Puffer gibt `Data(count)` an, wie viele Bytes ab dem
+            Pufferanfang gültig sind. Der Wert muss zwischen 1 und der Pufferlänge
+            liegen. Kurze Lesevorgänge sind erlaubt. Ein Reader darf den Puffer
+            nicht behalten. Das Ende der Eingabe meldet er mit `Eof`. Tritt nach
+            bereits gelesenen Bytes ein Fehler auf, liefert er zunächst die Bytes
+            und meldet den Fehler beim nächsten Lesen. Ein Fehler liefert keine
+            neuen gültigen Bytes. Für leere Puffer gilt hier keine Leseanforderung.
+
+            ```phos
+            from "phos_libs":io_stream import IoErr, ReadOutcome
+
+            type Source all:
+                done Bool
+
+            def Source.read(self!mut, buf Slice[U8]!mut) -> Result[ReadOutcome, IoErr]:
+                if self.done:
+                    return ReadOutcome.Eof
+                pos := 0
+                if pos in 0..len(buf):
+                    buf[pos] = 65
+                    self.done = true
+                    return ReadOutcome.Data(1)
+                return Err(IoErr.UnexpectedEof)
+
+            def pull[Reader](source Reader!mut, buf Slice[U8]!mut) -> Result[ReadOutcome, IoErr]:
+                return source.read(buf!mut)?
+
+            def main():
+                source := Source(false)
+                buf List[U8] := [0]
+                print(pull(source!mut, buf[0..1]!mut))
+                print(buf)
+                print(pull(source!mut, buf[0..1]!mut))
+            ```
+        """
+
+from .io_err include IoErr
+from .read_outcome include ReadOutcome

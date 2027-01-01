@@ -1,8 +1,0 @@
-[package]
-name = "code_embed"
-
-[deps]
-fs_path = { path = "../fs_path" }
-prim_core = { path = "../prim_core" }
-text_helpers = { path = "../text_helpers" }
-text_string = { path = "../text_string" }

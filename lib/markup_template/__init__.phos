@@ -1,0 +1,289 @@
+api module:
+    docs:
+        summary "Textvorlagen mit benannten Platzhaltern"
+        description """
+            `template:render(pattern Str, values Map[Str, Str]) -> Result[Str, TemplateErr]`
+            ersetzt `{name}` mit dem zugehörigen Text aus der Map. Namen beginnen mit
+            `A-Z`, `a-z` oder `_`; danach sind zusätzlich `0-9` erlaubt. Die Namen
+            unterscheiden Groß- und Kleinschreibung. `{{` und `}}` ergeben jeweils
+            wörtlich eine öffnende oder schließende Klammer. Wiederholte Platzhalter
+            sind erlaubt; ein vorhandener Schlüssel mit leerem Text ist kein Fehler.
+
+            ```phos
+            import "phos_libs":markup_template as template
+
+            def main():
+                values Map[Str, Str] := {"name": "Welt", "next": "{name}", "empty": ""}
+                print(template:render("Hallo {name}! {{{name}}}", values))
+                print(template:render("{next}/{empty}", values))
+                print(template:render("{unbekannt}", values))
+                print(template:render("{}", values))
+            ```
+
+            Die Ausgabe ist:
+
+            ```text
+            Ok("Hallo Welt! {Welt}")
+            Ok("{name}/")
+            Err(UnknownName("unbekannt", 0))
+            Err(MissingName(0))
+            ```
+
+            `TemplateErr` unterscheidet folgende Fehler:
+
+            - `UnknownName(name, offset)`: Der Name fehlt in der Map.
+            - `MissingName(offset)`: Ein Platzhalter hat keinen Namen (`{}`).
+            - `InvalidName(offset)`: Ein Zeichen gehört nicht zu einem erlaubten Namen.
+            - `UnclosedPlaceholder(offset)`: Ein Platzhalter endet ohne `}`.
+            - `UnexpectedClose(offset)`: Ein einzelnes `}` außerhalb eines Platzhalters.
+
+            Positionen zählen Unicode-Skalare ab null in der Vorlage, weder UTF-8-Bytes
+            noch sichtbare Spalten. Bei `UnknownName`, `MissingName` und
+            `UnclosedPlaceholder` zeigen sie auf das öffnende `{`; sonst auf das
+            betroffene Zeichen. Die erste erkannte ungültige Stelle liefert einen Fehler
+            anstelle einer Teilausgabe.
+
+            Die Map bleibt unverändert. Ersetzungstexte sind wörtlich, werden niemals
+            nochmals als Vorlage gelesen und führen keinen Code aus. Es gibt weder
+            Ausdrücke noch Aufrufe, Schleifen, bedingte Blöcke oder Compiler-Templates.
+            Der Parser liest die Vorlage einmal und kopiert Ersetzungstexte; der
+            Speicherbedarf wächst mit der Eingabe und Ausgabe. Eine Ausgabegrenze
+            wird nicht erzwungen. HTML, SQL und andere Zielformate werden nicht
+            maskiert; dafür sind deren eigene kontextspezifische APIs nötig.
+
+            ## Begrenzte Ausgabe
+
+            `template:render_limited(pattern Str, values Map[Str, Str], max_bytes Int) -> Result[Str, BoundedTemplateErr]`
+            verwendet dieselbe Grammatik, begrenzt aber die UTF-8-Bytes der Ausgabe.
+            Eine negative Grenze wird zuerst abgewiesen. Danach gilt die erste beim
+            Lesen erkannte Störung: Ein syntaktisch ungültiger oder unbekannter
+            Platzhalter wird an seiner Quellposition gemeldet; bei einem gültigen
+            Ausgabetoken, das die Grenze überschreiten würde, folgt sofort
+            `OutputLimitExceeded(limit, offset)`. Der Offset zählt Unicode-Skalare
+            des Tokenanfangs. Spätere Fehler verdrängen frühere nicht.
+
+            ```phos
+            import "phos_libs":markup_template as template
+
+            def main():
+                values Map[Str, Str] := {"name": "ä🙂", "empty": ""}
+                print(template:render_limited("{name}", values, 6))
+                print(template:render_limited("{name}", values, 5))
+                print(template:render_limited("{empty}", values, 0))
+            ```
+
+            ```text
+            Ok("ä🙂")
+            Err(OutputLimitExceeded(5, 0))
+            Ok("")
+            ```
+
+            `Template(error)` enthält den bisherigen `TemplateErr`. `InvalidLimit(limit)`
+            signalisiert negative Grenzen; `OutputTooLarge(size)` signalisiert eine
+            nicht darstellbare Plattformkapazität, `AllocationFailed(size)` eine
+            fehlgeschlagene Reservierung. Fehler liefern niemals Teilausgaben.
+
+            Zwei Durchläufe: zuerst zählen und prüfen, dann genau die ermittelte
+            Mindestkapazität fallibel reservieren und aus geliehenen Map-Werten
+            schreiben. Kein Eingabe- oder Ersatztext wird vollständig kopiert;
+            allein ein unbekannter Name wird für seinen Fehler übernommen.
+            Der Allokator darf die tatsächlich bereitgestellte Kapazität aufrunden.
+            Die Laufzeit hängt zusätzlich von Anzahl und Länge der Namen und
+            Map-Suchen ab. Eine Arbeits- oder Eingabegrenze ist dies nicht.
+
+            ## Wiederverwendbare kompilierte Vorlage
+
+            `template:compile_template(pattern Str!take, max_pattern_bytes Int, max_tokens Int)`
+            übernimmt den Vorlagentext und liefert `CompiledTemplate` mit
+            Byteintervallen und ursprünglichen Skalarpositionen. Die Grammatik
+            bleibt unverändert: einzelne literale Unicode-Skalare, doppelte
+            Klammern und benannte Platzhalter. Jeder solche Token einschließlich
+            jedes wiederholten Platzhalters zählt genau einmal. Auch die Maskierung
+            doppelter Klammern zählt als ein Token. Die beiden Limits sind
+            nichtnegative Byte-/Anzahlgrenzen, keine Prozessspeichergrenze.
+            Eine zu große Vorlage wird zuerst abgewiesen; danach vor einem
+            weiteren Token das Tokenlimit geprüft, dann dessen Syntax.
+            Map-Werte werden bei dieser Kompilierung nicht gelesen.
+
+            `template:render_compiled(compiled, values, max_bytes)` verwendet dieselbe
+            Bytegrenze, wörtliche Ersetzungen und Fehlerpriorität wie
+            `render_limited` für eine gültig kompilierte Vorlage. Der Compiler
+            der Sprache führt dabei keinen Code aus. Die Vorlage kann mit
+            verschiedenen Maps erneut geliehen verwendet werden.
+
+            ```phos
+            import "phos_libs":markup_template as template
+
+            def main() -> Result[None, template:TemplateCompileErr]:
+                pattern := "{name}/{name}"
+                compiled := template:compile_template(pattern!take, 20, 3)?
+                first Map[Str, Str] := {"name": "ä🙂"}
+                second Map[Str, Str] := {"name": "A"}
+                print(template:render_compiled(compiled, first, 13))
+                print(template:render_compiled(compiled, first, 12))
+                print(template:render_compiled(compiled, second, 3))
+                print(template:compile_template("a}", 2, 1))
+                print(template:compile_template("a}", 2, 2))
+                return None
+            ```
+
+            ```text
+            Ok("ä🙂/ä🙂")
+            Err(BoundedTemplateErr(OutputLimitExceeded(12, 7)))
+            Ok("A/A")
+            Err(TokenLimitExceeded(1, 1))
+            Err(Template(UnexpectedClose(1)))
+            ```
+
+            `TemplateCompileErr` enthält `InvalidLimits`,
+            `PatternLimitExceeded(limit)`, `TokenLimitExceeded(limit, offset)`,
+            `Template(error)` und `AllocationFailed(tokens)`.
+            Bei Fehler wird kein Teilplan geliefert; die besitzübernehmende
+            Funktion gibt den übergebenen String nicht zurück.
+            `CompiledRenderErr` übernimmt `BoundedTemplateErr` und ergänzt
+            `InvalidCompiledToken(index)`. Kompilieren und Rendern sind bewusst
+            getrennte Phasen: Ein Syntaxfehler der Kompilierung wird unabhängig
+            von einem späteren Ausgabelimit gemeldet.
+
+            Öffentliche Planfelder nicht verändern. Da die Sprache keine
+            verborgenen Typfelder für solche Invarianten erzwingt, prüft
+            `render_compiled` vor der Ausgabe jede Tokenart, UTF-8-Grenze,
+            lückenlose Reihenfolge und Skalarposition sowie Vollständigkeit
+            gegen die geliehene unveränderte Vorlage. Fehler in einem
+            künstlich konstruierten Plan liefern keinen Teiltext oder Panic.
+            Diese Sicherheitsprüfung braucht weiterhin Arbeit pro Token und
+            bei einem Namen pro ASCII-Byte; Vorabkompilierung verspricht
+            keine konstante Zeit oder allgemeine Geschwindigkeitssteigerung.
+            Die Ausgabe wird erst nach Prüf-/Zählpass exakt fallibel reserviert
+            und im zweiten Pass aus geliehenen Quellen und Map-Werten erzeugt.
+
+            `render_limited` teilt den Token-Scanner mit `compile_template`,
+            materialisiert dabei keinen Tokenvektor und behält seine bisherige
+            Fehlerpriorität. Die alte unbeschränkte `render`-API bleibt
+            unverändert. Pfade und Blöcke sind nur über die separate Alpha-API unten verfügbar.
+
+            ## Schlüssel und Writer
+
+            `template:required_keys(compiled)` liefert eine eigene Liste der eindeutigen
+            Schlüssel in Reihenfolge ihres ersten Auftretens. Ungültige Pläne ergeben
+            `CompiledRenderErr.InvalidCompiledToken(index)`. Die Abfrage braucht keine Map.
+
+            `template:write_compiled(compiled, values, max_bytes, writer!mut)` liefert
+            `Result[Int, TemplateWriteErr]`. Die Erfolgszahl zählt übertragene UTF-8-Bytes.
+            Ein Writer implementiert `write(self!mut, buf Slice[U8]) -> Result[Int, io:IoErr]`.
+            Ein kurzer erfolgreicher Aufruf bestätigt ein Präfix. Es folgt nur der Rest.
+            Ein Fehler bestätigt im selben Aufruf keine weiteren Bytes. Ein Writer,
+            der bereits etwas angenommen hat, muss zunächst diese Zahl zurückgeben.
+
+            ```phos
+            import "phos_libs":markup_template as template
+            import "phos_libs":io_stream as io
+
+            type Sink all:
+                data List[U8]
+
+            def Sink.write(self!mut, buf Slice[U8]) -> Result[Int, io:IoErr]:
+                pos := 0
+                if pos in 0..len(buf):
+                    self.data.append(buf[pos])
+                    return 1
+                return 0
+
+            def main():
+                plan := template:compile_template("{x}{x}", 6, 2) || template:CompiledTemplate("", [])
+                values Map[Str, Str] := {"x": "ä"}
+                sink := Sink([])
+                print(template:required_keys(plan))
+                print(template:write_compiled(plan, values, 3, sink!mut))
+                print(sink.data)
+                print(template:write_compiled(plan, values, 4, sink!mut))
+                print(sink.data)
+            ```
+
+            ```text
+            Ok(["x"])
+            Err(CompiledRenderErr(BoundedTemplateErr(OutputLimitExceeded(3, 3))))
+            []
+            Ok(4)
+            [195, 164, 195, 164]
+            ```
+
+            Vor dem ersten Aufruf gelten alle Prüfungen von `render_compiled`.
+            Bei einem solchen Fehler enthält `CompiledRenderErr(error)` den Grund.
+            Eine leere Ausgabe ruft den Writer nie auf. Sonst stehen bis zu 8192
+            Bytes im Puffer. Ein Fenster kann mitten im UTF-8-Skalar enden.
+
+            - `NoProgress(written)` meldet null angenommene Bytes bei nichtleerem Angebot.
+            - `InvalidCount(written, count)` meldet eine negative oder zu große Angabe.
+            - `WriteFailed(written, cause)` erhält den ursprünglichen `io:IoErr`.
+
+            Jeder dieser Fehler beendet den Vorgang sofort. `written` zählt alle zuvor
+            bestätigten Bytes. Sie bleiben beim Empfänger. Ein erneuter Aufruf beginnt
+            von vorn. Der Aufrufer behält den Writer und entscheidet über Flush und Close.
+
+            ## Pfade und Blöcke (Alpha)
+
+            `template:compile_blocks(pattern, max_pattern_bytes, max_tokens, max_depth)`
+            erzeugt einen eigenen `BlockTemplate`. Die Grenzen gelten für UTF-8-Quellbytes,
+            Token und gleichzeitig geöffnete Blöcke. Ein Token ist eine Aktion in
+            Klammern oder ein zusammenhängender Text bis zur nächsten Klammer. Eine
+            doppelte Klammer beginnt einen Texttoken und ergibt ein Zeichen.
+            Alle Zweige werden auf gültige Syntax geprüft.
+
+            - `{user.name}` sucht genau den Schlüssel `user.name`. Jedes Segment folgt
+              den Regeln eines Platzhalternamens. Eine Objektauflösung findet nicht statt.
+            - `{?user.name}…{/}` zeigt den Inhalt bei nichtleerem Wert. Auch `"0"` zählt.
+            - `{#items}…{/}` wiederholt den Inhalt für jeden String aus der Listen-Map.
+              `{.}` steht für den innersten Eintrag, auch wenn dieser leer ist.
+            - `{html:user.name}` und `{html:.}` ersetzen im Text die Zeichen
+              `& < > " '` durch `&amp; &lt; &gt; &#34; &#39;`. Das ist ausschließlich
+              für HTML-Text vorgesehen. Keine Kontextanalyse für Attribute, Skripte oder URLs.
+              Andere Werte werden unverändert eingesetzt und nie als Vorlage ausgewertet.
+
+            ```phos
+            import "phos_libs":markup_template as template
+
+            def main():
+                values Map[Str, Str] := {"user.name": "Ada"}
+                lists Map[Str, List[Str]] := {"items": ["A", "<"]}
+                match template:compile_blocks("{?user.name}{user.name}{#items} {html:.}{/}{/}", 64, 8, 2):
+                    Ok(plan):
+                        print(template:render_blocks(plan, values, lists, 10, 2))
+                        print(template:render_blocks(plan, values, lists, 10, 1))
+                    Err(error):
+                        print(error)
+            ```
+
+            ```text
+            Ok("Ada A &lt;")
+            Err(IterationLimitExceeded(1, 23))
+            ```
+
+            `template:render_blocks(plan, values, lists, max_bytes, max_iterations)` prüft
+            die Struktur des geliehenen Plans und zählt die Ausgabe nach dem Escaping.
+            Nur aktive Zweige verlangen Daten. Das gemeinsame Iterationslimit zählt
+            jeden betretenen Listeneintrag aller Ebenen, auch bei leerem Rumpf.
+            Die Ausgabe wird nach erfolgreicher Prüfung reserviert und in einem
+            zweiten Durchlauf erzeugt. Es gibt keine Teilausgabe und keine Codeausführung.
+
+            `BlockErr` meldet negative Grenzen als `InvalidLimits`. Bei Überschreitung
+            nennen `PatternLimitExceeded`, `TokenLimitExceeded`, `DepthLimitExceeded`,
+            `IterationLimitExceeded` und `OutputLimitExceeded` das Limit und außer beim
+            Quellbytebudget die Skalarposition des Tokens. `AllocationFailed` betrifft
+            die Ausgabereservierung. Für Syntaxfehler gelten `UnclosedExpression`,
+            `InvalidExpression`, `UnexpectedClose`, `UnexpectedEnd` und `UnclosedBlock`.
+            `UnknownName` und `UnknownList` enthalten Schlüssel und Skalarposition.
+            Writer und statische Schlüsselabfrage nehmen die einfache kompilierte Vorlage.
+            Die tatsächlich benötigten Daten einer Blockvorlage hängen von ihren Zweigen ab.
+        """
+
+from .template_err include TemplateErr
+from .render include render
+from .bounded_template_err include BoundedTemplateErr
+from .render_limited include render_limited
+from .scanner include TemplateToken, TemplateTokenKind
+from .compiled_template include CompiledTemplate, TemplateCompileErr, CompiledRenderErr, compile_template, render_compiled
+from .required_keys include required_keys
+from .write_compiled include write_compiled, TemplateWriteErr
+from .compile_blocks include BlockTemplate, BlockToken, BlockKind, BlockErr, compile_blocks
+from .render_blocks include render_blocks

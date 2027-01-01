@@ -1,0 +1,4 @@
+import "phos_libs":data_list as list
+
+def is_sorted[Item Ord](items Slice[Item]) -> Bool:
+    return list:is_sorted(items)

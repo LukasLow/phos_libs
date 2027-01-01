@@ -1,0 +1,155 @@
+from "phos_libs":prim_core import text_byte
+import "phos_libs":text_string as text
+from "phos_libs":text_scan import Utf8Line, Utf8Span, utf8_cursor, utf8_take_line, utf8_copy_span
+from .toml_types import TomlEntry, TomlErr
+
+def toml_at(source Str, offset Int) -> Int:
+    return text_byte(source, offset) || -1
+
+def toml_space(byte Int) -> Bool:
+    return byte == 32 or byte == 9
+
+def toml_bare(byte Int) -> Bool:
+    return (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or (byte >= 48 and byte <= 57) or byte == 45 or byte == 95
+
+def toml_hex(byte Int) -> Int:
+    if byte >= 48 and byte <= 57:
+        return byte - 48
+    if byte >= 65 and byte <= 70:
+        return byte - 55
+    if byte >= 97 and byte <= 102:
+        return byte - 87
+    return -1
+
+# Only lexical validation; escaped code points are never materialized.
+# All 8 hex digits fit in Int without overflow.
+def toml_escape(source Str, begin Int, end Int, line Int) -> Result[Int, TomlErr]:
+    if begin + 1 >= end:
+        return Err(TomlErr.InvalidEscape(begin,line))
+    kind := toml_at(source,begin + 1)
+    if kind == 98 or kind == 116 or kind == 110 or kind == 102 or kind == 114 or kind == 34 or kind == 92:
+        return begin + 2
+    count := 0
+    if kind == 117:
+        count = 4
+    elseif kind == 85:
+        count = 8
+    else:
+        return Err(TomlErr.InvalidEscape(begin,line))
+    if end - begin - 2 < count:
+        return Err(TomlErr.InvalidEscape(begin,line))
+    scalar := 0
+    for offset in 0..count:
+        digit := toml_hex(toml_at(source,begin + 2 + offset))
+        if digit < 0:
+            return Err(TomlErr.InvalidEscape(begin,line))
+        scalar = scalar * 16 + digit
+    if scalar > 1114111 or (scalar >= 55296 and scalar <= 57343):
+        return Err(TomlErr.InvalidEscape(begin,line))
+    return begin + 2 + count
+
+def toml_skip_spaces(source Str, begin Int, end Int) -> Int:
+    offset := begin
+    while offset < end and toml_space(toml_at(source,offset)):
+        offset += 1
+    return offset
+
+# Internally return only coordinates, so the entry bound is checked before
+# allocating selected field strings and no partial list escapes on error.
+type TomlLexeme all:
+    key_offset Int
+    key_end Int
+    value_offset Int
+    value_end Int
+
+def toml_line(source Str, begin Int, end Int, line Int) -> Result[TomlLexeme?, TomlErr]:
+    # Controls are disallowed even inside comments or literal strings. LF
+    # and paired CRLF have already been removed by the shared scanner.
+    for offset in begin..end:
+        byte := toml_at(source,offset)
+        if (byte >= 0 and byte < 32 and byte != 9) or byte == 127:
+            return Err(TomlErr.InvalidCharacter(offset,line))
+    key_start := toml_skip_spaces(source,begin,end)
+    if key_start == end or toml_at(source,key_start) == 35:
+        return None
+    first := toml_at(source,key_start)
+    if first == 91 or first == 34 or first == 39:
+        return Err(TomlErr.UnsupportedSyntax(key_start,line))
+    if not toml_bare(first):
+        return Err(TomlErr.InvalidKey(key_start,line))
+    key_end := key_start
+    while key_end < end and toml_bare(toml_at(source,key_end)):
+        key_end += 1
+    equal := toml_skip_spaces(source,key_end,end)
+    if equal < end and toml_at(source,equal) == 46:
+        return Err(TomlErr.UnsupportedSyntax(equal,line))
+    if equal >= end or toml_at(source,equal) != 61:
+        return Err(TomlErr.ExpectedEquals(equal,line))
+    value_start := toml_skip_spaces(source,equal + 1,end)
+    if value_start >= end or toml_at(source,value_start) == 35:
+        return Err(TomlErr.ExpectedString(value_start,line))
+    quote := toml_at(source,value_start)
+    if quote != 34 and quote != 39:
+        return Err(TomlErr.UnsupportedSyntax(value_start,line))
+    if value_start + 2 < end and toml_at(source,value_start + 1) == quote and toml_at(source,value_start + 2) == quote:
+        return Err(TomlErr.UnsupportedSyntax(value_start,line))
+    offset := value_start + 1
+    while offset < end:
+        byte := toml_at(source,offset)
+        if byte == quote:
+            value_end := offset + 1
+            rest := toml_skip_spaces(source,value_end,end)
+            if rest < end and toml_at(source,rest) != 35:
+                return Err(TomlErr.TrailingText(rest,line))
+            return Some(TomlLexeme(key_start,key_end,value_start,value_end))
+        if quote == 34 and byte == 92:
+            offset = toml_escape(source,offset,end,line)?
+        else:
+            offset += 1
+    return Err(TomlErr.UnterminatedString(value_start,line))
+
+def toml_copy(source Str, begin Int, end Int, line Int) -> Result[Str, TomlErr]:
+    result := utf8_copy_span(source,Utf8Span(begin=begin,end=end))
+    match result!take:
+        Ok(value):
+            return value!take
+        Err(_cause):
+            return Err(TomlErr.ScanFailure(begin,line))
+
+# A strict flat string-only subset of TOML 1.0, not a general document parser.
+# Caps are logical input bytes and result count; fixed ceilings avoid an
+# accidentally unbounded call. No implicit unescape, coercion or normalization.
+def parse_strings(source Str, max_bytes Int, max_entries Int) -> Result[List[TomlEntry], TomlErr]:
+    if max_bytes < 0 or max_bytes > 1048576 or max_entries < 0 or max_entries > 4096:
+        return Err(TomlErr.InvalidLimits)
+    size := text:byte_len(source)
+    if size > max_bytes:
+        return Err(TomlErr.InputLimitExceeded(max_bytes))
+    entries List[TomlEntry] := []
+    state := utf8_cursor()
+    while state.byte_offset < size:
+        line Int := state.line
+        begin Int := state.byte_offset
+        next := utf8_take_line(source,state!mut,max_bytes)
+        match next!take:
+            Err(_cause):
+                return Err(TomlErr.ScanFailure(begin,line))
+            Ok(item):
+                match item!take:
+                    Utf8Line.EndOfInput:
+                        return Err(TomlErr.ScanFailure(begin,line))
+                    Utf8Line.Line(span,_ending):
+                        found := toml_line(source,span.begin,span.end,line)?
+                        match found!take:
+                            None:
+                                _empty := true
+                            Some(lexeme):
+                                if len(entries) >= max_entries:
+                                    return Err(TomlErr.EntryLimitExceeded(lexeme.key_offset,line))
+                                key := toml_copy(source,lexeme.key_offset,lexeme.key_end,line)?
+                                for prior in entries:
+                                    if prior.key == key:
+                                        return Err(TomlErr.DuplicateKey(lexeme.key_offset,line))
+                                value := toml_copy(source,lexeme.value_offset,lexeme.value_end,line)?
+                                entries.append(TomlEntry(key!take,value!take,lexeme.key_offset,lexeme.value_offset,line))
+    return entries!take

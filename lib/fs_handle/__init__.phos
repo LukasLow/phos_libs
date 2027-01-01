@@ -1,0 +1,193 @@
+api module:
+    docs:
+        summary "Besitzgebundene Datei-Handles"
+        description """
+            Öffnet reguläre Dateien im angegebenen Modus. Read und Update
+            erwarten eine vorhandene Datei. CreateNew erstellt exklusiv,
+            Truncate leert eine vorhandene Datei, Append schreibt nur am Ende.
+            Dateien werden über einen nicht kopierbaren File-Wert verwaltet.
+
+            read und write können weniger Bytes als angefragt verarbeiten.
+            Bei einem nichtleeren Lesepuffer bedeutet null gelesene Bytes EOF;
+            write_all versucht alle Bytes zu schreiben und meldet fehlenden
+            Fortschritt. seek setzt einen absoluten, nichtnegativen Offset;
+            read_at und write_at arbeiten auf Unix mit absoluten Offsets,
+            ohne die aktuelle Dateiposition zu ändern; auf anderen Systemen
+            liefern sie Unsupported. Kurze Lese- und Schreibvorgänge sind
+            möglich, ebenso EOF bei read_at. truncate setzt die Dateilänge,
+            kann die Datei kürzen oder mit Nullbytes erweitern und lässt
+            die aktuelle Position unverändert. Negative Offsets und Längen
+            liefern InvalidOffset. Append erlaubt weder read noch seek,
+            positionale Zugriffe oder truncate. sync verlangt Schreibzugriff.
+            close verbraucht das Handle und versucht bei schreibbaren Dateien
+            eine vollständige Synchronisation. Automatisches Freigeben ersetzt
+            nicht die prüfbare Synchronisation durch close.
+
+            metadata liest Größe, Schreibschutz und verfügbare Zeitstempel
+            eines offenen Handles. entry_metadata fragt den letzten
+            Pfadeintrag ab, ohne einen finalen Symlink zu verfolgen.
+            Zeitstempel sind vorzeichenbehaftete Nanosekunden seit der
+            Unix-Epoche; nicht gemeldete Werte sind None. Auf Unix werden
+            zusätzlich Geräte-/Inode-Identität, Linkzahl, Modus und
+            Blockgröße abgefragt, andernfalls sind diese Felder None.
+            same_file vergleicht Geräte-/Inode-Identitäten offener Handles
+            und meldet Unsupported, wenn die Identität nicht verfügbar ist.
+            set_permissions setzt die gewöhnlichen Unix-rwx-Bits
+            (0 bis 511), ohne Sonderbits zu setzen. Außerhalb von Unix
+            wird Unsupported gemeldet. Keine API für Eigentümer oder ACLs.
+            set_times setzt Zugriffs- und/oder Änderungszeit als
+            vorzeichenbehaftete Nanosekunden seit der Unix-Epoche. None
+            lässt das jeweilige Feld unverändert; zwei None oder nicht
+            darstellbare Zeitwerte liefern InvalidInput. Beide Zeitwerte
+            werden vor dem Betriebssystemaufruf geprüft.
+            Beide Operationen verlangen ein schreibbares, geöffnetes
+            Handle. Das Betriebssystem entscheidet über Berechtigung und
+            Unterstützung; die Zeitauflösung kann vom Dateisystem
+            abhängen. Keine Zusage atomarer Metadatenänderungen.
+            Die Abfragen ändern keine Metadaten und bestätigen weder
+            unveränderte Dateiinhalte noch sichere Pfadauflösung.
+
+            Nur vertrauenswürdige lokale Pfade und stabile Verzeichnisse.
+            Ein beobachteter finaler Symlink wird abgelehnt; diese Prüfung
+            schützt nicht gegen konkurrierenden böswilligen Dateisystemtausch.
+            Kein sicherheitskritischer Dateisystem-Sandbox-Mechanismus.
+            open_directory öffnet einen nicht kopierbaren sequentiellen
+            Verzeichnis-Cursor, keine rekursive Auflistung. Ein beobachteter
+            finaler Symlink oder ein anderer Eintrag als ein Verzeichnis
+            wird abgelehnt. next_entry liest einen Eintrag, read_directory
+            eine Liste mit höchstens 1 bis 1024 Einträgen pro Aufruf (Limit
+            außerhalb dieses Bereichs: InvalidInput). Die Reihenfolge
+            ist nicht festgelegt. EOF bleibt bis zum Schließen erhalten.
+            Der Name enthält die vom Betriebssystem kodierten Bytes
+            (auf Unix native Namensbytes; keine plattformübergreifende
+            Pfaddarstellung). Metadatenfehler am Eintrag bleiben beim
+            Namen erhalten. Ein Iterationsfehler nach gültigen Einträgen
+            liefert zuerst die gültige Liste, danach bleibt der Fehler
+            beim Cursor gespeichert. close_directory verbraucht den Cursor;
+            beim automatischen Freigeben endet die Auflistung.
+            try_lock versucht eine vom Betriebssystem bereitgestellte
+            Dateisperre auf dem offenen Handle (exclusive = true exklusiv,
+            false gemeinsam). Es wartet nicht auf die Freigabe einer
+            konkurrierenden Sperre. Eine belegte Sperre oder eine zweite
+            Sperranforderung desselben Handles ergibt Busy; unlock auf
+            einem nicht gesperrten gültigen Handle ergibt NotLocked.
+            Schließen oder automatisches Freigeben beendet den Besitz
+            des OS-Handles. Die Sperrwirkung, zulässige Zugriffsmodi und
+            Unterstützung sind vom Betriebssystem und Dateisystem
+            abhängig. Keine Zugriffskontroll- oder Sandbox-Garantie.
+            lock verlangt zusätzlich die ausdrückliche Angabe
+            wait_for_lock: false entspricht try_lock; true ruft die
+            blockierende OS-Sperre auf. Bei einer konkurrierenden
+            Sperre kann dieser Aufruf unbegrenzt warten, auch bei
+            gegenseitigem Warten mehrerer Besitzer. Es gibt keine
+            Zeitgrenze oder automatische Freigabe fremder Sperren.
+            Eine zweite Sperranforderung
+            desselben Handles wird weiterhin mit Busy abgelehnt.
+
+            same_contents vergleicht zwei reguläre Dateien byteweise
+            mit zwei festen 16-KiB-Lesepuffern. Es liest bis zu einer
+            Abweichung oder EOF; kein Gesamtbyte- oder Zeitlimit und
+            keine Garantie bei gleichzeitiger Änderung der Dateien.
+            Die Dateien werden schreibgeschützt geöffnet; beobachtete
+            finale Symlinks werden abgelehnt. read_link liefert auf Unix
+            die nativen Bytes des Linkziels, auch bei einem ungültigen
+            UTF-8-Namen oder einem nicht vorhandenen Ziel, ohne den
+            letzten Link zu verfolgen. Auf anderen Plattformen liefert
+            read_link Unsupported. Das Ergebnis ist keine Prüfung oder
+            Auflösung eines sicheren Pfades.
+
+            copy_new öffnet die Quelle zum Lesen und erstellt das Ziel
+            exklusiv (CreateNew). Ein bereits vorhandener Zieleintrag,
+            auch dieselbe Datei, ein Hardlink oder Symlink, wird nicht
+            überschrieben. Die Quelle muss eine reguläre Datei sein;
+            ein beobachteter finaler Symlink wird abgelehnt. Die Bytes
+            werden mit einem festen 16-KiB-Puffer übertragen und das
+            Ziel bei Erfolg synchronisiert geschlossen.
+            copy_with_times_new übernimmt zusätzlich die vor dem Lesen
+            abgefragte Zugriffs- und Änderungszeit, soweit beide verfügbar
+            sind (sonst Unsupported). Keine Übernahme von Eigentümer,
+            Berechtigungen oder anderen Metadaten.
+            ACHTUNG: Nach erfolgreicher Zielerstellung kann bei einem
+            späteren Fehler eine unvollständige Zieldatei zurückbleiben.
+            Das Ziel wird weder automatisch gelöscht noch ersetzt, und
+            eine Wiederholung überschreibt diesen Eintrag nicht.
+            Keine atomare Kopie, kein Gesamtbyte-/Zeitlimit, keine
+            Garantie für unveränderliche Quelldaten oder sichere
+            Pfadauflösung. Nur vertrauenswürdige lokale Pfade.
+
+            remove löscht ausdrücklich genau den angegebenen
+            regulären Dateieintrag oder finalen symbolischen Link;
+            das Linkziel wird nicht verfolgt. Beobachtete Verzeichnisse
+            und Spezialdateien liefern NotRegular, ein fehlender
+            Eintrag NotFound. Keine rekursive Löschung oder automatische
+            Bereinigung, insbesondere nicht nach einem Kopierfehler.
+            Die Prüfung und Löschung sind getrennte Betriebssystemaufrufe
+            für vertrauenswürdige lokale Pfade und stabile Verzeichnisse,
+            keine Garantie gegen konkurrierenden böswilligen Austausch.
+
+            rename_replace benennt eine reguläre Datei ausdrücklich um
+            und darf eine vorhandene reguläre Zieldatei ersetzen.
+            Beobachtete finale Symlinks, Verzeichnisse und Spezialdateien
+            werden an beiden Pfaden abgelehnt. Ein nicht vorhandenes
+            Ziel ist zulässig; eine fehlende Quelle ergibt NotFound.
+            Gleiche Pfade oder zwei Namen derselben Datei werden nach
+            der regulären Prüfung an die OS-Umbenennung weitergegeben;
+            deren Behandlung hängt vom Betriebssystem ab.
+            Eine Umbenennung über Dateisystemgrenzen kann scheitern.
+            Fehler des Betriebssystems bleiben typisiert; kein
+            automatisches Kopieren oder Löschen bei Fehlern. Keine
+            plattformübergreifende Atomaritäts- oder Absturzfestigkeits-
+            zusage. Pfadprüfungen und Umbenennung sind getrennte
+            Betriebssystemaufrufe, nur für vertrauenswürdige lokale
+            Pfade und stabile Verzeichnisse, keine Eingrenzungs- oder
+            Schutzgarantie gegen gleichzeitigen Pfadtausch.
+
+            replace_atomically ist eine ausdrückliche Ersetzung durch
+            die Daten des Aufrufers. Zuerst wird ein neuer
+            Geschwistereintrag exklusiv erstellt (höchstens 16 Versuche
+            mit den Endungen .replace-0 bis .replace-15); vorhandene
+            Einträge werden nicht überschrieben. Danach werden die
+            Daten vollständig geschrieben, das Staging-Handle
+            synchronisiert geschlossen und erst dann rename_replace
+            auf das Ziel angewandt. Vor der Umbenennung wird das
+            bestehende Ziel nicht verändert. Beobachtete finale Links,
+            Verzeichnisse und Spezialdateien als Ziel werden abgelehnt.
+            Bei einem Fehler vor der Staging-Erstellung liefert
+            ReplaceErr.FileErr die Ursache. Bei einem Fehler nach
+            Erstellung liefert ReplaceErr.StageFailed den Staging-Pfad
+            und die Ursache. Der Eintrag kann unvollständig sein und
+            wird nicht automatisch gelöscht. Der Aufrufer muss den
+            gemeldeten Pfad vor einer möglichen expliziten Bereinigung
+            prüfen; keine Garantie, dass er nach einem OS-Fehler
+            weiterhin auf dieselbe Datei verweist.
+            Die Veröffentlichung nutzt die OS-Umbenennung im selben
+            Verzeichnis, ohne portable Atomaritäts- oder
+            Absturzfestigkeitsgarantie (keine Verzeichnissynchronisation).
+            Kein Schutz vor konkurrierendem böswilligen Pfadtausch,
+            keine Eingrenzung oder Zeitgrenze. Nur vertrauenswürdige
+            lokale Pfade und stabile Verzeichnisse.
+        """
+
+from .handle include File, FileErr, Mode, open, close
+from .read include read
+from .write include write
+from .write_all include write_all
+from .seek include seek
+from .position include position
+from .sync include sync
+from .read_at include read_at
+from .write_at include write_at
+from .truncate include truncate
+from .metadata include Identity, Metadata, EntryKind, EntryMetadata, metadata, entry_metadata
+from .same_file include same_file
+from .directory include DirectoryCursor, DirectoryEntry, open_directory, close_directory, next_entry
+from .read_directory include read_directory
+from .set_permissions include set_permissions
+from .set_times include set_times
+from .lock include try_lock, lock, unlock
+from .same_contents include same_contents
+from .read_link include read_link
+from .copy_new include copy_new, copy_with_times_new
+from .remove include remove
+from .rename_replace include rename_replace
+from .replace_atomically include ReplaceErr, replace_atomically
