@@ -1,0 +1,254 @@
+api module:
+    docs:
+        summary "Messreihen und laufende Statistiken auswerten"
+        description """
+            ```phos
+            import "phos_libs":stat_statistics as stats
+
+            def main():
+                result := stats:summarize([1.0, 2.0, 3.0]) || stats:Summary(0, 0.0, None)
+                print(result.mean)
+                print(result.sample_variance)
+                print(stats:summarize([]))
+                cancelled := stats:summarize([10000000000000000.0, 1.0, -10000000000000000.0]) || stats:Summary(0, 0.0, None)
+                print(cancelled.mean)
+            ```
+
+            Die Ausgaben sind `2`, `Some(1.0)`, `Err(Empty)` und
+            `0.3333333333333333`.
+
+            `summarize(data)` liest eine geliehene `Slice[F64]` (eine Liste oder einen
+            Ausschnitt ohne Kopie) einmal von links nach rechts. `Summary` enthält
+            `count`, den arithmetischen `mean` und `sample_variance` mit dem Nenner
+            `count - 1`. Bei einem Einzelwert ist die Varianz `None`, nicht null.
+            Konstante Reihen mit mindestens zwei Werten ergeben Varianz null.
+
+            Für die Varianz nutzt die Methode weiterhin ein zentriertes Welford-Verfahren:
+            Der dafür benötigte laufende Mittelwert wird relativ zum ersten Wert geführt.
+            Die Varianz wird bereits bei jedem Schritt normalisiert, damit nicht erst
+            eine möglicherweise überlaufende Quadratsumme gespeichert und danach geteilt wird.
+            Der ausgegebene Mittelwert nutzt zusätzlich eine Neumaier-kompensierte Summe
+            der unveränderten Eingabewerte. So geht der Restwert im Beispiel nicht schon
+            bei der Subtraktion des ersten Werts verloren. Falls Zwischensumme, Korrektur
+            oder deren Addition nicht endlich sind, dient der zentrierte Mittelwert
+            weiterhin als Rückfall: Eine darstellbare konstante Reihe aus sehr großen
+            Werten muss nicht wegen der unnormierten Summe scheitern.
+            Konstante Reihen behalten den exakten zentrierten Mittelwert; es entsteht
+            kein zusätzlicher Durchlauf und keine Kopie. Zeit linear zur Eingabe,
+            zusätzlicher Speicher konstant. Die Varianz bleibt bei erfolgreicher
+            Auswertung nichtnegativ, da die Rekurrenz nur nichtnegative Beiträge
+            addiert. Berechnungen in F64 sind nicht exakt: Die Eingabereihenfolge kann
+            das gerundete Ergebnis beeinflussen. Rundungsfehler, Unterlauf oder
+            Auslöschung bleiben bei anderen extremen Größenverhältnissen möglich;
+            auch die kompensierte Summe ist keine exakt gerundete Mehrpräzisionsrechnung.
+            Beim Rückfall auf das zentrierte Verfahren kann wieder dessen
+            Auslöschungsverhalten auftreten. Die Genauigkeit der Varianzrekurrenz
+            ist unverändert. Bei sehr großen Reihen kann auch die
+            F64-Umwandlung der Anzahl runden.
+
+            `StatsErr.Empty` bezeichnet eine leere Reihe; `NonFiniteInput` weist NaN
+            oder ±Unendlich zurück, `NumericOverflow` einen nichtendlichen
+            Zwischen- oder Endwert. Es wird keine Teilauswertung zurückgegeben.
+            Eine generische Variante ist noch nicht vorhanden. Die inkrementelle
+            Akkumulator-API ist als separate Alpha-Schnittstelle unten beschrieben.
+
+            ## Inkrementelle Auswertung (Alpha)
+
+            ```phos
+            from "phos_libs":stat_statistics import accumulator, push, finish
+
+            def main():
+                state := accumulator()
+                print(finish(state))
+                print(push(state!mut, 1.0))
+                print(finish(state))
+                print(push(state!mut, 2.0))
+                print(push(state!mut, 3.0))
+                print(finish(state))
+            ```
+
+            `accumulator()` erzeugt einen leeren, anwendungsgebundenen Zustand;
+            `push(state!mut, value)` verarbeitet genau einen endlichen F64-Wert,
+            `finish(state)` liest einen Snapshot ohne den Zustand zu leeren.
+            Weitere Beobachtungen können folgen. Bei einem Fehler bleibt der
+            Zustand vor diesem Push vollständig erhalten. Keine Eingabekopie, keine
+            gespeicherte Messreihe, zusätzlicher Speicher O(1); Zeit pro Push O(1).
+            Die Felder des Akkumulators sind wegen der aktuellen Phos-Typregeln
+            sichtbar, aber interne Buchführung: nur über `accumulator()` erzeugen
+            und mit `push` verändern; manuell konstruierte Zustände sind nicht unterstützt.
+
+            `OnlineSummary` enthält `count`, `sum` (F64?), `min`, `max`, `mean`,
+            `sample_variance` (F64?), `population_variance` (F64),
+            `sample_stddev` (F64?), `population_stddev` (F64).
+            Stichprobenvarianz verwendet n−1, Populationsvarianz n, die
+            Standardabweichungen sind ihre Quadratwurzeln. Leere Reihen liefern
+            `Err(Empty)`. Bei einem Einzelwert ist die Stichprobenvarianz und
+            -Standardabweichung `None`; die Populationsvarianz und
+            -Standardabweichung sind mathematisch null.
+
+            Die zusätzliche Summe läuft Neumaier-kompensiert und ist `None`, wenn
+            ihre Zwischensumme, Korrektur oder abschließende Addition nicht endlich ist.
+            Ein endlicher Mittelwert ist auch dann möglich, etwa bei zwei
+            F64-Maximalwerten. Kein stiller Nullwert für eine nicht verfügbare Summe.
+            Der Rückfall auf den zentrierten Mittelwert und allgemeine F64-
+            Rundungsgrenzen entsprechen der Batch-Methode. Ein Überlauf der
+            normalisierten Stichprobenvarianz oder Anzahl weist den Push ab, selbst
+            wenn nur die Populationsvarianz noch darstellbar wäre. Nichtendliche
+            Beobachtungen werden abgelehnt. Kein exakt gerundeter Summator;
+            Unterlauf kann bei extrem kleinen Differenzen auftreten.
+
+            ## Teilreihen, Gewichte und Rangwerte (Alpha-Entwurf)
+
+            ```phos
+            import "phos_libs":stat_statistics as stats
+
+            def main():
+                left := stats:accumulator()
+                right := stats:accumulator()
+                _ := stats:push(left!mut, 1.0)
+                _ := stats:push(right!mut, 3.0)
+                match stats:merge(left, right):
+                    Ok(state): print(state.count, left.count, right.count)
+                    Err(error): print(error)
+                data := [3.0, 1.0, 2.0]
+                print(stats:weighted(data, [1.0, 1.0, 0.0]))
+                print(stats:median(data), stats:quantile(data, 0.25))
+                print(stats:variance(data, None, 1))
+                print(stats:variance(data, Some(2.0), 0))
+                print(stats:histogram(data, [2.0, 3.0]))
+                print(stats:moving_mean(data, 2))
+                print(stats:quantile(data, 1.1))
+                print(data)
+            ```
+
+            Der erste Aufruf druckt `2 1 1`. `merge(left, right)` liefert einen
+            eigenen, weiter nutzbaren Zustand. Eine leere Seite ist das neutrale
+            Element. Beide Eingaben bleiben auch bei Überlauf unverändert. Zeit und
+            Zusatzspeicher sind konstant. Die Zusammenführung kombiniert zentrierte
+            Teilmittel und bereits normierte Varianzen. Sie führt beide Bestandteile
+            der kompensierten Summe getrennt nach. Ein anderer Zusammenführungsbaum
+            kann die letzte Rundung ändern.
+
+            `weighted(data, weights)` verwendet **Zuverlässigkeitsgewichte**.
+            Im Beispiel zählen nur 3 und 1. Der Mittelwert ist 2, die Populationsvarianz
+            1 und die korrigierte Stichprobenvarianz 2. Für die Populationsvarianz
+            teilt die Funktion die gewichtete Summe der quadratischen Abweichungen
+            durch die Gewichtssumme W. Der korrigierte Nenner ist W − Σw²/W.
+            Ein gemeinsamer Faktor ändert das Ergebnis mathematisch nicht.
+            Bei nur einem positiven Gewicht ist `sample_variance` gleich `None`.
+            Nullgewichte lassen die Messung nach der Endlichkeitsprüfung aus.
+            Negative oder ausschließlich nullwertige Gewichte ergeben `InvalidWeight`.
+            Verschwindet ein positives Gewicht beim binären Skalieren, folgt
+            `NumericOverflow`. Zeit O(n), Zusatzspeicher O(1).
+
+            `mean` berechnet den kompensierten Mittelwert ohne Varianz.
+            `geometric_mean` verlangt positive und `harmonic_mean` nichtnegative
+            Werte (`InvalidDomain`). Eine Null ergibt beim harmonischen Mittel null.
+            `variance(data, known_mean, correction)` und `stddev` verwenden den
+            Nenner n − correction. Für die Population gilt 0, für die übliche
+            Stichprobe 1. Erlaubt sind ganze Zahlen von 0 bis n − 1
+            (`InvalidCorrection`). `Some(wert)` setzt das Zentrum ausdrücklich,
+            `None` berechnet es. Die Standardabweichung wird vor dem Zurückskalieren
+            aus der normierten Varianz gezogen. Damit bleibt sie auch bei sehr großen
+            oder kleinen Messwerten nutzbar.
+
+            `quantile(data, p)` interpoliert linear nach Hyndman–Fan Typ 7
+            an der nullbasierten Position p · (n − 1). Die Grenzen 0 und 1
+            liefern Minimum und Maximum. `percentile` verwendet 0 bis 100,
+            `median` entspricht p = 0,5. `quartiles` berechnet in einer Sortierung
+            `lower`, `median`, `upper` und `iqr` (oberes minus unteres Quartil).
+            `modes` liefert alle häufigsten Werte aufsteigend, bei gleicher Häufigkeit
+            alle verschiedenen Werte. Beide Vorzeichen der Null zählen zusammen.
+            Alle Rangfunktionen prüfen die Werte, kopieren einmal und sortieren nur
+            die Kopie. Zeit O(n log n), Platz O(n). Das Beispiel druckt die Liste
+            zuletzt unverändert als `[3.0, 1.0, 2.0]`.
+
+            `histogram(data, edges)` liefert für k streng aufsteigende Schnittpunkte
+            k + 1 Zähler. Gleichheit zählt rechts. Mit den Grenzen 2 und 3 entstehen
+            die Klassen unter 2, [2, 3) und ab 3. Leere Daten liefern nur Nullzähler,
+            leere Grenzen eine einzige Klasse. Ungeordnete oder doppelte Grenzen
+            ergeben `InvalidEdges`. Zeit O(k + n log(k + 2)), Platz O(k + 1).
+            `moving_mean(data, width)` liefert alle n − width + 1 vollständigen,
+            überlappenden Fenster in Eingabereihenfolge. Breiten außerhalb 1 bis n
+            ergeben `InvalidWindow`. Beim Hinzufügen und Entfernen bleiben die
+            Rundungsreste als getrennte Summanden erhalten. So ergibt das letzte
+            Fenster von [2¹¹⁰, 2⁵⁵, 1, 1, 1] bei Breite 3 wieder genau 1.
+            Ein ganzzahliger Übertrag hält Vielfache von 2¹⁰²³ getrennt. Auch wenn
+            die Summe für F64 zu groß ist, lässt sich das nächste Fenster durch
+            Entfernen und Hinzufügen je eines Werts berechnen. Die Zeit beträgt
+            O(n). Außer der Ergebnisliste ist der Speicher durch das F64-Format
+            begrenzt. Die Liste der Restterme belegt erst bei Rundung Heap-Speicher.
+
+            ## Wertepaar und Normalverteilung (Alpha-Entwurf)
+
+            ```phos
+            import "phos_libs":stat_statistics as stats
+
+            def main():
+                xs := [1.0, 2.0, 3.0]
+                ys := [3.0, 5.0, 7.0]
+                print(stats:linear_regression(xs, ys))
+                print(stats:correlation(xs, ys))
+                print(stats:covariance(xs, ys, 1))
+                dist := stats:NormalDist(10.0, 2.0)
+                print(stats:cdf(dist, 10.0))
+                print(stats:samples(dist, [0.5]))
+                print(stats:inv_cdf(dist, 0.0))
+            ```
+
+            Die Gerade hat Steigung 2 und Achsenabschnitt 1. Die Pearson-Korrelation
+            ist 1, die Stichprobenkovarianz 2. `covariance` verwendet dieselbe
+            Korrektur wie `variance`. `correlation` braucht zwei veränderliche Reihen,
+            `linear_regression` mindestens zwei verschiedene x-Werte
+            (`ConstantInput`). Die lineare Kleinste-Quadrate-Anpassung mit
+            Achsenabschnitt und beide Paarstatistiken kosten O(n) Zeit und O(1)
+            Zusatzspeicher. Für Paare und Gewichte ist bei unterschiedlichen Längen
+            `LengthMismatch` der Fehler. Alle Eingaben bleiben geliehen.
+
+            `NormalDist(mean, stddev)` wird bei jedem Aufruf geprüft. Die
+            Standardabweichung muss positiv sein (`InvalidScale`). `pdf` liefert
+            die Dichte und `cdf` die kumulierte Wahrscheinlichkeit.
+            `inv_cdf` erwartet 0 < p < 1. `samples` transformiert je einen vom
+            Aufrufer gelieferten unabhängigen, gleichverteilten Wert aus diesem
+            offenen Intervall in eine normalverteilte Beobachtung. Die neue Liste
+            hat dieselbe Länge. Der Aufrufer wählt die Zufallsquelle. Im Beispiel
+            wird aus 0,5 der Mittelwert 10. Ungültige Wahrscheinlichkeiten liefern
+            `InvalidProbability`. Für n Ziehungen fallen O(n) Zeit und O(n) Platz
+            für das Ergebnis an.
+
+            Alle hier beschriebenen Operationen rechnen mit F64. Nichtendliche
+            Messwerte und Parameter werden abgewiesen. Nichtendliche Zwischenwerte
+            können `NumericOverflow` ergeben. Unterlauf, Rundung, eng benachbarte
+            Werte und schlecht konditionierte Regressionen begrenzen die Genauigkeit.
+            Leere Messreihen ergeben außer bei Histogrammen und der eigenen
+            Breitenprüfung für Fenster `Empty`.
+        """
+
+from .summary include Summary
+from .stats_err include StatsErr
+from .summarize include summarize
+from .accumulator include Accumulator, OnlineSummary, accumulator
+from .push include push
+from .finish include finish
+from .merge include merge
+from .weighted include WeightedSummary, weighted
+from .variance include variance
+from .stddev include stddev
+from .compensated include mean
+from .quantile include quantile
+from .percentile include percentile
+from .median include median
+from .quartiles include Quartiles, quartiles
+from .modes include modes
+from .histogram include histogram
+from .moving_mean include moving_mean
+from .covariance include covariance
+from .correlation include correlation
+from .linear_regression include Regression, linear_regression
+from .normal include NormalDist
+from .pdf include pdf
+from .cdf include cdf
+from .inv_cdf include inv_cdf
+from .samples include samples
+from .geometric_mean include geometric_mean
+from .harmonic_mean include harmonic_mean

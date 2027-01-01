@@ -1,7 +1,0 @@
-[package]
-name = "text_format"
-
-[deps]
-io_stream = { path = "../io_stream" }
-prim_core = { path = "../prim_core" }
-text_string = { path = "../text_string" }

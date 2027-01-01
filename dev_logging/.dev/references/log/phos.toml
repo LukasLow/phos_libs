@@ -1,6 +1,0 @@
-name = "log_reference"
-
-[deps]
-dev_logging = { path = "../../.." }
-text_string = { path = "../../../../text_string" }
-time_datetime = { path = "../../../../time_datetime" }

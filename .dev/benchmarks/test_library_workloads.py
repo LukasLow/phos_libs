@@ -71,13 +71,14 @@ class WorkloadTests(unittest.TestCase):
     def test_dependency_free_package_guard(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            folder = root / "example"
-            folder.mkdir()
+            folder = root / "lib" / "example"
+            folder.mkdir(parents=True)
+            (root / "__init__.phos").write_text("include .lib:example\n")
             (folder / "__init__.phos").write_text("def example():\n    pass\n")
-            manifest = folder / "phos.toml"
-            base = '[package]\nname = "example"\n'
+            manifest = root / "phos.toml"
+            base = '[package]\nname = "phos_libs"\n'
             manifest.write_text(base)
-            self.assertEqual(set(package_identity("example", root)), {"phos.toml", "__init__.phos"})
+            self.assertEqual(set(package_identity("example", root)), {"phos.toml", "__init__.phos", "lib/example/__init__.phos"})
             for suffix in ('[deps]\nother = {path = "../other"}\n',
                            '["deps"]\nother = {path = "../other"}\n',
                            '[ deps ]\n',

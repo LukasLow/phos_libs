@@ -1,5 +1,0 @@
-import "math_numerics" as math
-from .number import Complex
-
-def finite(value Complex) -> Bool:
-    return math:is_finite(value.real) and math:is_finite(value.imaginary)

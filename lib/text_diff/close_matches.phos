@@ -1,0 +1,50 @@
+import "phos_libs":text_string as text
+import "phos_libs":data_list as list
+from .search import DiffErr, budget
+from .similarity import score
+
+type Ranked all:
+    position Int
+    value Float
+
+def close_matches(word Str, choices Slice[Str], limit Int, cutoff Float) -> Result[List[Str], DiffErr]:
+    if limit < 1 or limit > 256:
+        return Err(DiffErr.InvalidLimit)
+    if not (cutoff >= 0.0 and cutoff <= 1.0):
+        return Err(DiffErr.InvalidCutoff)
+    if text:byte_len(word) > 1048576 or len(choices) > 65536:
+        return Err(DiffErr.InputLimit)
+    if len(choices) == 0:
+        return []
+    work := budget()
+    work.reuse = true
+    remaining := 8388608
+    query := text:code_points(word)
+    best List[Ranked] := []
+    for pos in 0..len(choices):
+        if pos in 0..len(choices):
+            size := text:byte_len(choices[pos]!read)
+            remaining -= size
+            if size > 1048576 or remaining < 0:
+                return Err(DiffErr.InputLimit)
+            points := text:code_points(choices[pos]!read)
+            value := score(query, points, work!mut)?
+            if value >= cutoff:
+                place := 0
+                for entry in best:
+                    if entry.value >= value:
+                        place += 1
+                if place < limit:
+                    _ := list:insert(best!mut, place, Ranked(pos, value))
+                    if len(best) > limit:
+                        _ := best.pop()
+    result List[Str] := []
+    for entry in best:
+        index := entry.position
+        if index in 0..len(choices):
+            result.append(choices[index]!copy)
+    return result
+
+test "Stable ties with Unicode scalars":
+    found := close_matches("😀x", ["😀a", "😀x", "bx", "😀b"], 3, 0.5) || []
+    assert found == ["😀x", "😀a", "bx"]

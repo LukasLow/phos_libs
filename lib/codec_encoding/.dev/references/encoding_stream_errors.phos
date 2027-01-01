@@ -1,0 +1,51 @@
+import "phos_libs":codec_encoding as encoding
+
+def run() -> Result[None, encoding:EncodingStreamErr]:
+    empty List[U8] := []
+    one List[U8] := [165]
+    big List[U8] := [165, 165, 165, 165, 165, 165, 165, 165]
+    prefix List[U8] := [90, 103, 61, 61]
+    decoder := encoding:base64_decoder(encoding:Base64Mode.Standard, 1)?
+    print(encoding:decoder_update(decoder!mut, prefix, empty!mut))
+    print(encoding:decoder_update(decoder!mut, prefix[1..4], one!mut))
+    print(one)
+    print(encoding:decoder_finish(decoder!mut))
+    print(encoding:decoder_finish(decoder!mut))
+    print(encoding:decoder_update(decoder!mut, prefix, big!mut))
+    raw := encoding:base64_decoder(encoding:Base64Mode.StandardRaw, 1)?
+    badbits List[U8] := [90, 104]
+    print(encoding:decoder_update(raw!mut, badbits, big!mut))
+    print(encoding:decoder_finish(raw!mut))
+    print(encoding:decoder_finish(raw!mut))
+    midpad := encoding:base64_decoder(encoding:Base64Mode.Standard, 9)?
+    print(encoding:decoder_update(midpad!mut, prefix, big!mut))
+    next List[U8] := [65]
+    print(encoding:decoder_update(midpad!mut, next, big!mut))
+    shortpad := encoding:base64_decoder(encoding:Base64Mode.Standard, 9)?
+    print(encoding:decoder_update(shortpad!mut, prefix[0..3], big!mut))
+    print(encoding:decoder_finish(shortpad!mut))
+    capped := encoding:base64_decoder(encoding:Base64Mode.Standard, 0)?
+    print(encoding:decoder_update(capped!mut, prefix, big!mut))
+    encoder := encoding:base64_encoder(encoding:Base64Mode.Standard, 3)?
+    value List[U8] := [102]
+    print(encoding:encoder_update(encoder!mut, value, empty!mut))
+    print(encoding:encoder_update(encoder!mut, empty, one!mut))
+    print(one)
+    print(encoding:encoder_finish(encoder!mut, big!mut))
+    print(big)
+    print(encoding:encoder_finish(encoder!mut, big!mut))
+    illegal := encoding:base64_decoder(encoding:Base64Mode.Standard, 10)?
+    chunk List[U8] := [90, 109, 57, 118]
+    print(encoding:decoder_update(illegal!mut, chunk, big!mut))
+    invalid List[U8] := [33]
+    print(encoding:decoder_update(illegal!mut, invalid, big!mut))
+    b32 := encoding:base32_decoder(encoding:Base32Mode.Standard, 1)?
+    bad32 List[U8] := [77, 90, 61, 61, 61, 61, 61, 61]
+    print(encoding:decoder_update(b32!mut, bad32, big!mut))
+    b32raw := encoding:base32_decoder(encoding:Base32Mode.StandardRaw, 1)?
+    print(encoding:decoder_update(b32raw!mut, bad32[0..1], big!mut))
+    print(encoding:decoder_finish(b32raw!mut))
+    return None
+
+def main():
+    print(run())

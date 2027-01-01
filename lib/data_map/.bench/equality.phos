@@ -1,0 +1,42 @@
+# F3: compare stored data explicitly. Whole records contain functions.
+import "phos_libs":data_map as map
+
+def first(left Str, right Str) -> Int:
+    if left < right:
+        return -1
+    if left > right:
+        return 1
+    return 0
+
+def second(left Str, right Str) -> Int:
+    if left < right:
+        return -1
+    if left > right:
+        return 1
+    return 0
+
+def same(left Str, right Str) -> Bool:
+    return left == right
+
+def other(left Str, right Str) -> Bool:
+    return left == right
+
+def compare() -> Result[Int, Str]:
+    data Map[Str, Int] := {"src": 7, "file": 9}
+    aa := map:ordered(data, first)
+    bb := map:ordered(data, second)
+    print(aa.rows == bb.rows)
+    cc := map:hash_map(map:string_hash, same, 7, 75)?
+    dd := map:hash_map(map:string_hash, other, 7, 75)?
+    _ := map:hash_insert(cc!mut, "src", 7)?
+    _ := map:hash_insert(dd!mut, "src", 7)?
+    _ := map:hash_insert(cc!mut, "file", 9)?
+    _ := map:hash_insert(dd!mut, "file", 9)?
+    print(cc.rows == dd.rows)
+    ee := map:static_string_map(map:entries(data), same)?
+    ff := map:static_string_map(map:entries(data), other)?
+    print(ee.groups == ff.groups)
+    return 0
+
+def main():
+    print(compare())

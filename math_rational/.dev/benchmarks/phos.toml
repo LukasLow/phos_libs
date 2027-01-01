@@ -1,5 +1,0 @@
-name = "rational_bench"
-
-[deps]
-math_rational = { path = "../.." }
-prim_core = { path = "../../../prim_core" }

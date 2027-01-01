@@ -1,0 +1,83 @@
+import "phos_libs":math_numerics as math
+from .number import Complex
+from .finite import finite
+
+def compare_magnitude(left Complex, right Complex) -> Result[Int, Str]:
+    if not finite(left) or not finite(right):
+        return Err("Endliche Komponenten erforderlich")
+    high := math:fabs(left.real)
+    low := math:fabs(left.imaginary)
+    if high < low:
+        high = low
+        low = math:fabs(left.real)
+    major := math:fabs(right.real)
+    minor := math:fabs(right.imaginary)
+    if major < minor:
+        major = minor
+        minor = math:fabs(right.real)
+    # Gleiche führende Beträge direkt behandeln, auch bei MAX und min_subnormal.
+    if high == major:
+        if low == minor:
+            return 0
+        if low < minor:
+            return -1
+        return 1
+    if high > major and low >= minor:
+        return 1
+    if high < major and low <= minor:
+        return -1
+    scale := math:frexp(high)?
+    other := math:frexp(major)?
+    power := -math:max(scale.exponent, other.exponent)
+    aa := math:ldexp(high, power)?
+    bb := math:ldexp(low, power)?
+    cc := math:ldexp(major, power)?
+    dd := math:ldexp(minor, power)?
+    # Bei einer knappen Entscheidung unterscheiden sich die größeren
+    # Komponenten mindestens um eine ULP. Die größere Nebenkomponente
+    # muss also mindestens etwa 2^-28 betragen. Unter 2^-128 kann die
+    # kleinere nur noch einen exakten Gleichstand der übrigen drei
+    # Quadrate auflösen. Das vermeidet Unterlauf auch im Produktrest.
+    threshold := math:ldexp(1.0, -128)?
+    if bb < threshold:
+        bb = 0.0
+    if dd < threshold:
+        dd = 0.0
+    terms := [aa * aa, -cc * cc, bb * bb, -dd * dd, math:fma(aa, aa, -aa * aa), math:fma(-cc, cc, cc * cc), math:fma(bb, bb, -bb * bb), math:fma(-dd, dd, dd * dd)]
+    # Fehlerfreie TwoSum-Schritte halten die nicht überlappenden
+    # Summanden nach Betrag geordnet. Das letzte Vorzeichen entscheidet.
+    parts List[Float] := []
+    for value in terms:
+        carry Float := value!copy
+        updated List[Float] := []
+        for term in parts:
+            total := carry + term
+            recovered := total - carry
+            residue Float := (carry - (total - recovered)) + (term - recovered)
+            if residue != 0.0:
+                updated.append(residue)
+            carry = total
+        if carry != 0.0:
+            updated.append(carry)
+        parts = updated!take
+    last := len(parts) - 1
+    if last in 0..len(parts):
+        if parts[last] < 0.0:
+            return -1
+        return 1
+    if bb == 0.0 and low != 0.0:
+        return 1
+    if dd == 0.0 and minor != 0.0:
+        return -1
+    return 0
+
+test "Gleiche Beträge und Größenordnung":
+    diagonal := Complex(3.0, 4.0)
+    vertical := Complex(0.0, 5.0)
+    horizontal := Complex(6.0, 0.0)
+    same := compare_magnitude(diagonal, vertical) || 2
+    less := compare_magnitude(diagonal, horizontal) || 2
+    more := compare_magnitude(horizontal, vertical) || 2
+    assert same == 0
+    assert less == -1
+    assert more == 1

@@ -1,7 +1,7 @@
 # Experimental library workloads
 
 This opt-in native harness checks a fixed workload matrix against the local
-library packages. It does not install a standard library or add dependencies to
+library modules. It does not install a standard library or add dependencies to
 the compiler repository. Run with a trusted local Phos executable, its native
 Rust toolchain, and this trusted library checkout:
 
@@ -24,15 +24,15 @@ presence, and recurrence boundary values are checked separately.
 For each group, Dev and Prod each build and execute three times: a fresh Phos
 home, a second build with that retained home, and a different fresh home.
 The report records elapsed whole build command and whole executable times,
-not inner-loop throughput or a guaranteed cache hit. Package manifests and
-Phos source hashes, compiler binary hash/version, local PATH-selected Rust
+not inner-loop throughput or a guaranteed cache hit. Shared library manifest, root export and library-tree source hashes, compiler binary hash/version, local PATH-selected Rust
 compiler version/executable hash, harness hash, platform, fixture hash,
 generated consumer hashes and exact validated outcomes are recorded. The
 compiler, Rust identity, harness and package hashes are rechecked before
 publishing a report. No system cache is
-cleared. The isolated temporary consumer uses only explicitly selected local
-dependency-free package paths and an empty standard-library override. Packages
-with dependency declarations or symlinks are rejected; neither source checkout
+cleared. The isolated temporary consumer uses only the explicitly selected local
+shared dependency-free local library path (or no dependency for the iteration
+control) and an empty standard-library override. Shared library dependency
+declarations or symlinks are rejected; neither source checkout
 nor the user's existing Phos home is modified. Only trusted local code should
 be run. Source identity checks before/after are not an atomic filesystem
 snapshot or authentication of the compiler.

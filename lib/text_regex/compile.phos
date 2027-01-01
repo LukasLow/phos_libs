@@ -1,0 +1,334 @@
+from "phos_libs":prim_core import text_byte
+from "phos_libs":text_scan import utf8_ascii_digit, Position, Utf8Cursor, utf8_cursor, utf8_eof, utf8_peek, utf8_next, utf8_position
+from .regex_err import RegexErr
+from .regex_pattern import RegexPattern, group_repeat_progress
+from .escape_literal import literal_punctuation
+
+type RepeatLocation all:
+    index Int
+    position Position
+    operator U32
+
+# Scan one literal or existing ASCII shorthand class member, not the
+# range delimiter or closing bracket.
+def class_member(source Str, cursor Utf8Cursor!mut) -> Result[U32, RegexErr]:
+    position := utf8_position(cursor)
+    point U32 := utf8_next(source,cursor!mut)?
+    if point == 92:
+        if utf8_eof(source,cursor)?:
+            return Err(RegexErr.DanglingEscape(position!take))
+        escaped U32 := utf8_next(source,cursor!mut)?
+        if escaped == 92 or escaped == 46 or escaped == 91 or escaped == 93 or escaped == 45 or escaped == 94:
+            return escaped
+        if escaped == 110:
+            return 10
+        if escaped == 114:
+            return 13
+        if escaped == 116:
+            return 9
+        if escaped == 100:
+            return 1114120
+        if escaped == 119:
+            return 1114121
+        if escaped == 115:
+            return 1114122
+        if escaped == 68:
+            return 1114125
+        if escaped == 87:
+            return 1114126
+        if escaped == 83:
+            return 1114127
+        return Err(RegexErr.InvalidEscape(position!take,escaped))
+    if point == 91 or point == 94:
+        return Err(RegexErr.UnsupportedSyntax(position!take,point))
+    if point == 45 or point == 93:
+        return Err(RegexErr.InvalidClass(position!take))
+    return point
+
+# Storage markers consume no more slots than source bytes: one per bracket,
+# scalar, or range delimiter. A range uses marker, low, high in the list.
+def parse_class(source Str, cursor Utf8Cursor!mut, opening Position!take, atoms List[U32]!mut) -> Result[None, RegexErr]:
+    # A raw caret is a negation marker only immediately after the opener.
+    # Encode the two source bytes [^ as a single distinct opener token.
+    if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 94:
+        _ := utf8_next(source,cursor!mut)?
+        atoms.append(1114119)
+    else:
+        atoms.append(1114113)
+    items := 0
+    while not (utf8_eof(source,cursor)?):
+        if utf8_peek(source,cursor)? == 93:
+            position := utf8_position(cursor)
+            if items == 0:
+                return Err(RegexErr.InvalidClass(position!take))
+            _ := utf8_next(source,cursor!mut)?
+            atoms.append(1114114)
+            return None
+        lower := class_member(source,cursor!mut)?
+        if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 45:
+            dash := utf8_position(cursor)
+            _ := utf8_next(source,cursor!mut)?
+            if lower > 1114111 or utf8_eof(source,cursor)?:
+                return Err(RegexErr.InvalidClass(dash!take))
+            if utf8_peek(source,cursor)? == 93:
+                return Err(RegexErr.InvalidClass(dash!take))
+            upper := class_member(source,cursor!mut)?
+            if upper > 1114111 or upper < lower:
+                return Err(RegexErr.InvalidClass(dash!take))
+            atoms.append(1114115)
+            atoms.append(lower)
+            atoms.append(upper)
+        else:
+            atoms.append(lower)
+        items += 1
+    return Err(RegexErr.UnclosedClass(opening!take))
+
+# Only complete consuming atoms/classes or a closed noncapturing group.
+# The scanner already excludes surrogates. 1116002 is beyond all payloads.
+def last_operand(atoms List[U32]) -> U32:
+    index := len(atoms) - 1
+    if index in 0..len(atoms):
+        return atoms[index]
+    return 1116002
+
+def can_quantify(point U32) -> Bool:
+    return point <= 1114112 or point == 1114140 or point == 1114114 or point == 1114124 or (point >= 1114120 and point <= 1114122) or (point >= 1114125 and point <= 1114127)
+
+# Decimal bounds are deliberately limited to 1000. Each intermediate
+# value is at most 10009, and malformed/oversize input is a syntax error.
+def read_count(source Str, cursor Utf8Cursor!mut) -> Result[U32, RegexErr]:
+    if utf8_eof(source,cursor)?:
+        position := utf8_position(cursor)
+        return Err(RegexErr.UnsupportedSyntax(position!take,123))
+    first U32 := utf8_peek(source,cursor)?
+    if not utf8_ascii_digit(first):
+        position := utf8_position(cursor)
+        return Err(RegexErr.UnsupportedSyntax(position!take,first))
+    value U32 := 0
+    while not (utf8_eof(source,cursor)?):
+        point U32 := utf8_peek(source,cursor)?
+        if not utf8_ascii_digit(point):
+            break
+        position := utf8_position(cursor)
+        _ := utf8_next(source,cursor!mut)?
+        value = value * 10 + point - 48
+        if value > 1000:
+            return Err(RegexErr.UnsupportedSyntax(position!take,point))
+    return value
+
+# Three non-scalar postfix tokens fit even the shortest source {0}.
+# Metadata is outside the scalar/marker domain, so it cannot be mistaken
+# for another operand or a standalone literal. 1001 is open upper only.
+def parse_counted(source Str, cursor Utf8Cursor!mut, opening Position!take, group_operand Bool, atoms List[U32]!mut) -> Result[None, RegexErr]:
+    lower U32 := read_count(source,cursor!mut)?
+    upper U32 := lower
+    if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 44:
+        _ := utf8_next(source,cursor!mut)?
+        if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 125:
+            upper = 1001
+        else:
+            upper = read_count(source,cursor!mut)?
+    if upper < lower or utf8_eof(source,cursor)? or utf8_peek(source,cursor)? != 125:
+        return Err(RegexErr.UnsupportedSyntax(opening!take,123))
+    _ := utf8_next(source,cursor!mut)?
+    if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+        _ := utf8_next(source,cursor!mut)?
+        if group_operand:
+            atoms.append(1114142)
+        else:
+            atoms.append(1114135)
+    else:
+        if group_operand:
+            atoms.append(1114141)
+        else:
+            atoms.append(1114134)
+    atoms.append(1115000 + lower)
+    atoms.append(1115000 + upper)
+    return None
+
+def unsupported(point U32) -> Bool:
+    return point == 42 or point == 43 or point == 63 or point == 91 or point == 93 or point == 40 or point == 41 or point == 123 or point == 125
+
+# Flat scalar pattern with zero-width assertions. Check the byte ceiling
+# before allocating/scanning; storage remains bounded by source bytes.
+def compile(source Str, max_pattern_bytes Int) -> Result[RegexPattern, RegexErr]:
+    if max_pattern_bytes < 0 or max_pattern_bytes > 4096:
+        return Err(RegexErr.InvalidPatternLimit(max_pattern_bytes))
+    if text_byte(source,max_pattern_bytes) != None:
+        return Err(RegexErr.PatternLimit(max_pattern_bytes))
+    atoms List[U32] := []
+    branch_start := 0
+    # A nonnegative frame is the enclosing branch start with ordinary
+    # dot; -(branch_start+1) stores the same frame with inherited dot-all.
+    # This keeps the original bounded group stack, without runtime flags.
+    groups List[Int] := []
+    dot_all := false
+    # Only group repetition uses this source-location list. Each entry is
+    # marker index, byte, line, column, and original operator scalar.
+    repeat_locations List[RepeatLocation] := []
+    cursor := utf8_cursor()
+    while not (utf8_eof(source,cursor)?):
+        position := utf8_position(cursor)
+        point U32 := utf8_next(source,cursor!mut)?
+        if point == 92:
+            if utf8_eof(source,cursor)?:
+                return Err(RegexErr.DanglingEscape(position!take))
+            escaped U32 := utf8_next(source,cursor!mut)?
+            if literal_punctuation(escaped):
+                atoms.append(escaped)
+            elseif escaped == 100:
+                # The two source bytes \d use one ordinary consuming atom.
+                atoms.append(1114120)
+            elseif escaped == 119:
+                atoms.append(1114121)
+            elseif escaped == 115:
+                atoms.append(1114122)
+            elseif escaped == 68:
+                atoms.append(1114125)
+            elseif escaped == 87:
+                atoms.append(1114126)
+            elseif escaped == 83:
+                atoms.append(1114127)
+            else:
+                if escaped == 110:
+                    atoms.append(10)
+                else:
+                    if escaped == 114:
+                        atoms.append(13)
+                    else:
+                        if escaped == 116:
+                            atoms.append(9)
+                        else:
+                            return Err(RegexErr.InvalidEscape(position!take,escaped))
+        else:
+            if point == 46:
+                if dot_all:
+                    atoms.append(1114140)
+                else:
+                    atoms.append(1114112)
+            elseif point == 94:
+                atoms.append(1114116)
+            elseif point == 36:
+                atoms.append(1114117)
+            elseif point == 91:
+                _ := parse_class(source,cursor!mut,position!take,atoms!mut)?
+            elseif point == 40:
+                if utf8_eof(source,cursor)? or utf8_peek(source,cursor)? != 63:
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                _ := utf8_next(source,cursor!mut)?
+                next_dot_all := dot_all
+                if not (utf8_eof(source,cursor)?):
+                    flag U32 := utf8_peek(source,cursor)?
+                    if flag == 115:
+                        _ := utf8_next(source,cursor!mut)?
+                        next_dot_all = true
+                    elseif flag == 45:
+                        _ := utf8_next(source,cursor!mut)?
+                        if utf8_eof(source,cursor)? or utf8_peek(source,cursor)? != 115:
+                            return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                        _ := utf8_next(source,cursor!mut)?
+                        next_dot_all = false
+                # A scope must have its colon. No global, combined or
+                # other flags are accepted. Ordinary (?: inherits mode.
+                if utf8_eof(source,cursor)? or utf8_peek(source,cursor)? != 58:
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                _ := utf8_next(source,cursor!mut)?
+                if dot_all:
+                    groups.append(0 - branch_start - 1)
+                else:
+                    groups.append(branch_start)
+                dot_all = next_dot_all
+                atoms.append(1114123)
+                branch_start = len(atoms)
+            elseif point == 41:
+                if len(groups) == 0 or len(atoms) == branch_start:
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                prior := groups.pop() || 0
+                if prior < 0:
+                    dot_all = true
+                    branch_start = 0 - prior - 1
+                else:
+                    dot_all = false
+                    branch_start = prior
+                atoms.append(1114124)
+            elseif point == 63:
+                if len(atoms) == branch_start or not can_quantify(last_operand(atoms)):
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+                    _ := utf8_next(source,cursor!mut)?
+                    atoms.append(1114133)
+                else:
+                    atoms.append(1114128)
+            elseif point == 43 or point == 42:
+                operand := last_operand(atoms)
+                group_operand := operand == 1114124
+                if len(atoms) == branch_start or not can_quantify(operand):
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                if group_operand:
+                    if point == 43:
+                        repeat_locations.append(RepeatLocation(len(atoms),position!copy,43))
+                        if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+                            _ := utf8_next(source,cursor!mut)?
+                            atoms.append(1114138)
+                        else:
+                            atoms.append(1114136)
+                    else:
+                        repeat_locations.append(RepeatLocation(len(atoms),position!copy,42))
+                        if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+                            _ := utf8_next(source,cursor!mut)?
+                            atoms.append(1114139)
+                        else:
+                            atoms.append(1114137)
+                elseif point == 43:
+                    if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+                        _ := utf8_next(source,cursor!mut)?
+                        atoms.append(1114131)
+                    else:
+                        atoms.append(1114129)
+                else:
+                    if not (utf8_eof(source,cursor)?) and utf8_peek(source,cursor)? == 63:
+                        _ := utf8_next(source,cursor!mut)?
+                        atoms.append(1114132)
+                    else:
+                        atoms.append(1114130)
+            elseif point == 123:
+                operand := last_operand(atoms)
+                group_operand := operand == 1114124
+                if len(atoms) == branch_start or not can_quantify(operand):
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                if group_operand:
+                    repeat_locations.append(RepeatLocation(len(atoms),position!copy,123))
+                _ := parse_counted(source,cursor!mut,position!take,group_operand,atoms!mut)?
+            elseif point == 124:
+                if len(atoms) == branch_start or utf8_eof(source,cursor)?:
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                atoms.append(1114118)
+                branch_start = len(atoms)
+            else:
+                if unsupported(point):
+                    return Err(RegexErr.UnsupportedSyntax(position!take,point))
+                atoms.append(point)
+    if len(groups) != 0:
+        position := utf8_position(cursor)
+        return Err(RegexErr.UnsupportedSyntax(position!take,40))
+    if len(repeat_locations) != 0:
+        # Exactly one source-bounded proof pass, not one rescan per nested group.
+        work := len(atoms)
+        invalid := group_repeat_progress(atoms,work!mut,len(atoms))?
+        match invalid!take:
+            Some(index):
+                for location in repeat_locations:
+                    if location.index == index:
+                        return Err(RegexErr.UnsupportedSyntax(location.position!copy,location.operator))
+                return Err(RegexErr.InvalidPattern(index!take))
+            None:
+                return RegexPattern(atoms!take)
+    return RegexPattern(atoms!take)
+
+test "Wiederholte Gruppe ohne Fortschritt":
+    match compile("(?:a*)+", 32):
+        Err(RegexErr.UnsupportedSyntax(location, operator)):
+            assert location.byte_offset == 6
+            assert operator == 43
+        _:
+            assert false

@@ -35,7 +35,7 @@ def workloads():
     s = "BäQ" * 16
     expanded = "BabcQ" * 16
     return {
-        "bytes": Workload(("prim_byte",), f'''import "prim_byte" as byte
+        "bytes": Workload(("prim_byte",), f'''import "phos_libs":prim_byte as byte
 
 def main():
     data List[U8] := {a}
@@ -57,8 +57,8 @@ def main():
 ''', (("prefix_equal", "64"), ("prefix_early", "0"), ("prefix_late", "63"),
        ("suffix_equal", "64"), ("compare_late", "1"), ("find_absent", "None"),
        ("count_byte", "Ok(3)"), ("find_present_witness", "Some(10)"))),
-        "text": Workload(("text_string", "prim_core"), f'''import "text_string" as text
-import "prim_core" as core
+        "text": Workload(("text_string", "prim_core"), f'''import "phos_libs":text_string as text
+import "phos_libs":prim_core as core
 
 def weighted(value Str) -> Int:
     total := 0
@@ -94,8 +94,8 @@ def main():
        ("expanded_bytes_witness", "80"), ("unchanged_bytes_witness", "64"),
        ("unicode_scalars_witness", "6"), ("unicode_bytes_witness", "12"),
        ("unicode_count_witness", "Ok(1)"))),
-        "numeric": Workload(("hash_crc", "prim_core"), f'''import "hash_crc" as checksum
-import "prim_core" as core
+        "numeric": Workload(("hash_crc", "prim_core"), f'''import "phos_libs":hash_crc as checksum
+import "phos_libs":prim_core as core
 
 def recurrence(steps Int) -> U64:
     value F64 := 0.125
@@ -167,27 +167,29 @@ def run(command, cwd, env, timeout):
     return elapsed, stdout, stderr
 
 def package_identity(name, root=ROOT):
-    folder = root / name
-    if folder.is_symlink() or any(path.is_symlink() for path in folder.rglob("*")):
+    # Every selected module shares the same project manifest and root entry.
+    # Record the full library source tree, including transitive local modules.
+    folder = root / "lib"
+    entry = folder / name / "__init__.phos"
+    roots = [root / "phos.toml", root / "__init__.phos", folder]
+    if root.is_symlink() or any(path.is_symlink() for path in roots) or any(
+        path.is_symlink() for path in folder.rglob("*")
+    ):
         raise ValueError(f"{name}: symlinks are outside this workload scope")
-    manifest = (folder / "phos.toml").read_text(encoding="utf-8")
+    if not entry.is_file() or not (root / "__init__.phos").is_file():
+        raise ValueError(f"missing module root: {name}")
+    manifest = (root / "phos.toml").read_text(encoding="utf-8")
     fields = tomllib.loads(manifest)
-    if fields["package"]["name"] != name:
-        raise ValueError(f"invalid package identity: {name}")
-    # The compiler's dependency reader is line-oriented rather than a full
-    # TOML parser. Reject both parsed deps and any header it treats as deps,
-    # even inside a TOML multiline value. This driver does not resolve a
-    # transitive graph: only dependency-free packages are supported.
+    if fields["package"]["name"] != "phos_libs":
+        raise ValueError("invalid library identity")
     headers = (line.split("#", 1)[0].strip().strip("[]").strip()
                for line in manifest.splitlines() if line.strip().startswith("["))
     if "deps" in fields or any(
         header == "deps" or header.startswith("deps.") for header in headers
     ):
-        raise ValueError(f"{name}: selected packages must be dependency-free")
-    files = sorted([folder / "phos.toml", *folder.rglob("*.phos")])
-    if not (folder / "__init__.phos").is_file():
-        raise ValueError(f"missing package root: {name}")
-    return {path.relative_to(folder).as_posix(): digest(path.read_bytes()) for path in files}
+        raise ValueError("shared library must be dependency-free")
+    files = sorted([*roots[:2], *(path for path in folder.rglob("*") if path.is_file())])
+    return {path.relative_to(root).as_posix(): digest(path.read_bytes()) for path in files}
 
 def rustc_identity(root, env, timeout):
     # Match the native compiler's PATH lookup; do not install a toolchain.
@@ -224,16 +226,16 @@ def measure(compiler, names, report, timeout):
             case = cases[name]
             run([compiler, "init", name], root, env, timeout)
             app = root / name
-            for package in case.packages:
-                run([compiler, "mod", "get", ROOT / package], app, env, timeout)
+            if case.packages:
+                run([compiler, "mod", "get", ROOT], app, env, timeout)
             manifest = app / "phos.toml"
             deps = tomllib.loads(manifest.read_text(encoding="utf-8")).get("deps", {})
-            if set(deps) != set(case.packages) or any(
-                set(deps[package]) != {"path"}
-                or (app / deps[package]["path"]).resolve() != (ROOT / package).resolve()
-                for package in case.packages
+            expected_deps = {"phos_libs"} if case.packages else set()
+            if set(deps) != expected_deps or any(
+                set(dep) != {"path"} or (app / dep["path"]).resolve() != ROOT.resolve()
+                for dep in deps.values()
             ):
-                raise ValueError(f"{name}: expected only the selected local packages")
+                raise ValueError(f"{name}: expected only the shared local library when needed")
             source = app / "main.phos"
             source.write_text(case.source, encoding="utf-8")
             manifest_hash = digest(manifest.read_bytes())

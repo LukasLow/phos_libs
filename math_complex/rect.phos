@@ -1,9 +1,0 @@
-import "math_numerics" as math
-from .number import Complex
-from .checked import checked
-
-def rect(radius Float, angle Float) -> Result[Complex, Str]:
-    if radius < 0.0:
-        return Err("Negativer Radius")
-    pair := math:sincos(angle)?
-    return checked(radius * pair.cosine, radius * pair.sine)?

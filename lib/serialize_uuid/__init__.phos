@@ -1,0 +1,138 @@
+api module:
+    docs:
+        summary "UUIDs lesen und formatieren"
+        description """
+            `uuid` wandelt zwischen einer UUID in Textform und ihren 16 Bytes um.
+            `parse(value Str) -> Result[List[U8], UuidErr]` liest die Schreibweise aus
+            [RFC 9562, Abschnitt 4](https://www.rfc-editor.org/rfc/rfc9562.html#section-4).
+            `format(bytes Slice[U8]) -> Result[Str, UuidErr]` liefert eine neue
+            kleingeschriebene Zeichenkette aus genau 16 Bytes.
+
+            ```phos
+            import "phos_libs":serialize_uuid as uuid
+
+            def main():
+                data := uuid:parse("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6") || []
+                print(data)
+                print(uuid:format(data))
+                print(uuid:parse("invalid"))
+            ```
+
+            Die Ausgabe ist:
+
+            ```text
+            [248, 29, 79, 174, 125, 236, 17, 208, 167, 101, 0, 160, 201, 30, 107, 246]
+            Ok("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+            Err(InvalidTextLength(7))
+            ```
+
+            - Die Textform hat genau 36 ASCII-Bytes: Gruppen mit 8, 4, 4, 4 und 12
+              Hexadezimalziffern, getrennt durch vier Bindestriche. Groß-, Klein- und
+              gemischte Schreibweisen sind beim Lesen erlaubt.
+            - Die Bytes folgen der Reihenfolge der Textziffern (Netzwerkreihenfolge,
+              Big Endian); die Funktion interpretiert keine abweichende GUID-Byteorder.
+            - Nil (`00000000-0000-0000-0000-000000000000`), Max
+              (`ffffffff-ffff-ffff-ffff-ffffffffffff`) und alle anderen 128-Bit-Muster
+              werden unverändert erhalten. Beispielsweise sind auch die Bytes von
+              `00112233-4455-6677-8899-aabbccddeeff` exakt `00 11 22 33 44 55 66 77
+              88 99 aa bb cc dd ee ff` in dieser Reihenfolge. Die API prüft nur das
+              Textformat: keine Varianten- oder Versionsprüfung, keine automatische
+              UUID-Erzeugung und kein Nachweis von Einzigartigkeit oder Sicherheit.
+            - Andere Formen wie `urn:uuid:...`, geschweifte Klammern, kompakte
+              Hexadezimaltexte und umgebende Leerzeichen werden von der alten
+              kanonischen API nicht angenommen; explizite Formen stehen unten.
+
+            Fehler sind typisiert: `UuidErr.InvalidTextLength(actual)` meldet die
+            tatsächliche Anzahl der Textbytes. Nach der Längenprüfung liefert
+            `InvalidSeparator(offset)` bei einem fehlenden oder falsch platzierten
+            Bindestrich und `InvalidHex(offset)` bei einer ungültigen Ziffer den
+            ersten betroffenen nullbasierten Byteoffset. `InvalidByteLength(actual)`
+            meldet eine Byteanzahl ungleich 16 beim Formatieren. Eingaben werden nicht
+            verändert. Die geparsten Bytes sind eine eigene Liste; die formatierte
+            Zeichenkette ist ein eigener Wert.
+
+
+            ## Fester UUID-Wert und explizite Textformen
+
+            `Uuid(high U64, low U64)` enthält zwei vorzeichenlose 64-Bit-Wörter
+            und repräsentiert exakt alle 128 Bitmuster. `from_bytes(data Slice[U8])`
+            prüft genau 16 Bytes und liest beide Wörter Big Endian. `to_bytes(value)`
+            liefert genau 16 eigene Bytes in Netzwerkreihenfolge, unabhängig von
+            nativem Speicherlayout, Host-Endian oder GUID-Feldreihenfolge.
+            `parse_value` und `format_value` verwenden dieselbe kanonische
+            Textgrammatik wie die bisherigen List-APIs. `nil()`, `max()`,
+            `is_nil`, `is_max` und `compare(left,right)` (−1, 0, 1)
+            arbeiten auf dem Bitwert; die Reihenfolge ist ausschließlich die
+            vorzeichenlose lexikografische Bytefolge.
+
+            `version(value)` liest die vier rohen Versionsbits (0–15), auch
+            bei nicht-RFC-Varianten oder reservierten Werten. `variant(value)`
+            unterscheidet `UuidVariant.Ncs`, `Rfc9562`, `Microsoft` und
+            `Future` nach führenden Bits 0, 10, 110 bzw. 111. Nil und Max
+            bleiben vollständige Bitmuster (rohe Versionsbits 0/15,
+            Varianten Ncs/Future). Kein allgemeines Parse- oder Validierungsgate
+            prüft Version oder Variante.
+
+            Die zusätzlichen Parser `parse_compact` (32 Hexziffern),
+            `parse_urn` (45 Bytes, genau urn:uuid: plus kanonische UUID,
+            ASCII-groß-/kleinschreibungsunabhängiger Präfix) und `parse_braced`
+            (38 Bytes, genau { plus kanonische UUID plus }) liefern feste Werte.
+            Die zugehörigen `format_compact`, `format_urn` und `format_braced`
+            geben ihre jeweilige Form kleingeschrieben aus. Keine implizite
+            Form-Erkennung, keine Leerzeichenannahme oder Prozentdekodierung.
+            `UuidTextErr` enthält den unveränderten `UuidErr` und zusätzlich
+            `InvalidPrefix(offset)` bzw. `InvalidWrapper(offset)`. Nach
+            Längen-/Wrapperprüfung melden Hex-/Separatorfehler absolute
+            nullbasierte Byteoffsets im gesamten Eingabetext, nicht nur in
+            der inneren UUID. Die alte kanonische API bleibt strikt.
+
+            ## Reine Konstruktoren aus gelieferten Bytes/Zeitwerten
+
+            ```phos
+            import "phos_libs":serialize_uuid as uuid
+
+            def main():
+                v4 := uuid:v4_from_bytes([145,145,8,247,82,209,51,32,91,172,248,71,219,65,72,168]) || uuid:nil()
+                v7 := uuid:v7_from_bytes(1645557742000,[204,195,88,196,220,12,12,7,57,143]) || uuid:nil()
+                print(uuid:format_value(v4),uuid:version(v4),uuid:variant(v4))
+                print(uuid:format_value(v7),uuid:v7_timestamp(v7))
+                print(uuid:format_urn(v7))
+                print(uuid:v7_from_bytes(-1,[0,0,0,0,0,0,0,0,0,0]))
+            ```
+
+            Der v4-Wert ist `919108f7-52d1-4320-9bac-f847db4148a8` mit
+            Version 4/Rfc9562. Der v7-Wert ist
+            `017f22e2-79b0-7cc3-98c4-dc0c0c07398f`, Zeitwert
+            1645557742000, mit entsprechendem urn:uuid:-Präfix. Negative
+            Zeit wird als `Err(InvalidTimestamp(-1))` zurückgewiesen.
+
+            `v4_from_bytes(data)` verlangt genau 16 gelieferte Bytes, setzt
+            die vier Versionsbits auf 4 sowie die zwei Variantenbits auf 10
+            und erhält die restlichen 122 Bits. `v7_from_bytes(unix_ms Int,data)`
+            verlangt genau zehn gelieferte Bytes für Oktette 6–15; setzt
+            die 48 höchstwertigen Bits auf die gelieferten Unix-Millisekunden
+            (0 bis 281474976710655), Version 7 und Variante 10. Die übrigen
+            74 Bits der zehn Bytes bleiben erhalten. `v7_timestamp(value)`
+            liefert die eingebetteten 48 Bits nur für Version 7 und RFC-Variante.
+            `UuidBuildErr` enthält `UuidErr`, `InvalidTimestamp(millis)` und
+            `NotV7`. Alle übrigen Bits sind unverändert, Eingaben werden
+            nicht mutiert.
+
+            Die Layouts und Masken entsprechen [RFC 9562 §4.1–4.2,
+            §5.4/§5.7 und Beispielvektoren A.3/A.6](https://www.rfc-editor.org/rfc/rfc9562.html).
+            Diese APIs erzeugen keine Zufallsbytes, lesen keine Uhr und
+            garantieren keine Einzigartigkeit oder Monotonie. Gleicher
+            Zeitwert und gleiche Bytes liefern denselben Wert; gleiche
+            Zeitwerte mit verschiedenen Randbits haben wertabhängige Ordnung.
+            Bei rückwärts laufenden gelieferten Zeiten wird keine Korrektur
+            durchgeführt. Größere 48-Bit-Zeitwerte ergeben bei v7 lexikografisch
+            größere Werte. System-Generatoren, Entropie-/UTC-Provider und
+            Monotoniezustand bleiben getrennte, nicht freigegebene Schritte.
+        """
+
+from .uuid_err include UuidErr
+from .parse include parse
+from .format include format
+from .uuid_value include Uuid, UuidVariant, from_bytes, to_bytes, parse_value, format_value, nil, max, is_nil, is_max, compare, version, variant
+from .supplied_uuid include UuidBuildErr, v4_from_bytes, v7_from_bytes, v7_timestamp
+from .text_forms include UuidTextErr, parse_compact, parse_urn, parse_braced, format_compact, format_urn, format_braced

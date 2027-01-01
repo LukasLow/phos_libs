@@ -16,7 +16,7 @@ root = ROOT
 packages = load_packages()
 selected = selected_packages(packages)
 sources = [(name, source) for name, path in selected.items()
-           for source in sorted((root / path / ".dev/tests").glob("*.rs"))]
+           for source in sorted((root / path / ".tests").glob("*.rs"))]
 if not sources and selected != packages:
     print("No native regression files for the selected packages.")
     raise SystemExit(0)
@@ -28,9 +28,7 @@ with tempfile.TemporaryDirectory(prefix="phos-tests-") as directory:
     stage(work, ["codec_encoding", "markup_template"])
     manifest = ['name = "regression"', '[deps]']
     modules = ['#[path = "cli-project.rs"] mod cli_project;']
-    for name, path in packages.items():
-        package = (root / path).resolve()
-        manifest.append(f'{name} = {{ path = {json.dumps(package.as_posix(), ensure_ascii=False)} }}')
+    manifest.append(f'phos_libs = {{ path = {json.dumps(root.as_posix(), ensure_ascii=False)} }}')
     for name, source in sources:
         module = name + "_" + source.stem.replace("-", "_")
         modules.append(f'#[path = {json.dumps(source.as_posix(), ensure_ascii=False)}] mod {module};')
