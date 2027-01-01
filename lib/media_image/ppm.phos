@@ -1,0 +1,38 @@
+from .rgb import RgbImage, Rgb, validate, new_image, set_pixel
+
+# Rust supplies only the standard decimal header conversion and the final
+# bounded byte allocation; the pixel layout and validity are checked in Phos.
+def!rs encode_ppm(image RgbImage) -> Result[List[U8], Str]:
+    validate(image)?
+    result := rs(image) -> Result[List[U8], Str] {
+        let header = format!("P6\n{} {}\n255\n", image.width, image.height);
+        let mut output = Vec::new();
+        output.try_reserve_exact(header.len() + image.data.len())
+            .map_err(|_| "Bildspeicher nicht verfügbar".to_string())?;
+        output.extend_from_slice(header.as_bytes());
+        output.extend_from_slice(&image.data);
+        Ok(output)
+    }
+    return result?
+
+def exercise_ppm() -> Result[Bool, Str]:
+    image := new_image(2, 1, Rgb(1, 2, 3))?
+    set_pixel(image!mut, 1, 0, Rgb(255, 128, 0))?
+    bytes := encode_ppm(image)?
+    expected List[U8] := [80, 54, 10, 50, 32, 49, 10, 50, 53, 53, 10, 1, 2, 3, 255, 128, 0]
+    return bytes == expected
+
+test "Binäres PPM mit exaktem Kopf und Pixelbytes":
+    passed := exercise_ppm() || false
+    assert passed
+
+def reject_bad_storage() -> Result[Bool, Str]:
+    image := new_image(1, 1, Rgb(1, 2, 3))?
+    image.width = 2
+    empty List[U8] := []
+    result := encode_ppm(image) || empty!take
+    return len(result) == 0
+
+test "PPM lehnt beschädigte Bildabmessungen ab":
+    passed := reject_bad_storage() || false
+    assert passed

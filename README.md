@@ -75,6 +75,7 @@ Weitere Module verwenden denselben Eintrag in `[deps]`.
 | [math_numerics](lib/math_numerics/__init__.phos) | Mathematik, Rundung und Trigonometrie |
 | [math_random](lib/math_random/__init__.phos) | Reproduzierbare Zufallsfolgen für Simulationen |
 | [math_rational](lib/math_rational/__init__.phos) | Bruchrechnung |
+| [media_image](lib/media_image/__init__.phos) | Begrenzte RGB8-Rasterbilder und PPM-Ausgabe |
 | [net_ip](lib/net_ip/__init__.phos) | IPv4- und IPv6-Adressen |
 | [net_iprange](lib/net_iprange/__init__.phos) | Netzpräfixe und IP-Bereiche |
 | [os_env](lib/os_env/__init__.phos) | Prozessumgebung und Systempfade |

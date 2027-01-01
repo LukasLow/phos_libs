@@ -1,0 +1,108 @@
+# Original deterministic illustration, not an astrophysical simulation.
+import "phos_libs":media_image as image
+from "phos_libs":media_image import Rgb, RgbImage
+
+def abs_int(value Int) -> Int:
+    if value < 0:
+        return -value
+    return value
+
+# Only the final already-bounded channel is converted natively.
+def!rs channel(value Int) -> U8:
+    if value < 0:
+        return 0
+    if value > 255:
+        return 255
+    return rs(value) -> U8 { value as u8 }
+
+def glow(distance Int, scale Int, height Int) -> Int:
+    return height * scale // (distance + scale)
+
+def shade(column Int, row Int, width Int, height Int) -> Rgb:
+    dx := column - width // 2
+    dy := row - height // 2
+    radius := dx * dx + dy * dy
+    along := 2 * dx - 3 * dy
+    cross := 3 * dx + 2 * dy
+    distance := abs_int(along)
+    haze := glow(radius, 18000, 25)
+    red := 2 + haze // 3
+    green := 4 + haze // 2
+    blue := 13 + haze
+
+    # Deterministic faint stars; sparse bright points in the foreground.
+    noise := (column * 73 + row * 193 + column * row * 37 + (column * column + row * row) * 17) % 9973
+    if noise < 19:
+        brightness := 50 + noise * 9
+        red += brightness
+        green += brightness
+        blue += brightness
+
+    # Opposite blue and violet lighthouse beams, widening away from the pole.
+    beam_width := 9 + distance // 26
+    plume_width := beam_width * 4
+    spine := glow(cross * cross, beam_width * beam_width, 260) * 1700 // (distance + 1700)
+    plume := glow(cross * cross, plume_width * plume_width, 120) * 900 // (distance + 900)
+    if along >= 0:
+        red += spine // 2 + plume // 5
+        green += spine + plume // 2
+        blue += spine + plume
+    else:
+        red += spine + plume // 2
+        green += spine // 2 + plume // 5
+        blue += spine + plume
+
+    # Projected luminous rings and stylized magnetic loops.
+    rings := cross * cross + 12 * along * along
+    ring_inner := glow(abs_int(rings - 42000), 2800, 100)
+    ring_outer := glow(abs_int(rings - 125000), 4200, 65)
+    loops := 4 * cross * cross + along * along
+    field := glow(abs_int(loops - 275000), 6000, 75) + glow(abs_int(loops - 620000), 9000, 55) + glow(abs_int(loops - 1100000), 12000, 38)
+    red += ring_inner + ring_outer // 2 + field // 2
+    green += ring_inner // 2 + ring_outer // 3 + field
+    blue += ring_inner + ring_outer + field * 2
+
+    # A compact white-hot neutron star and extended warm surface glow.
+    corona := glow(radius, 900, 200)
+    red += corona
+    green += corona
+    blue += corona
+    if radius < 625:
+        surface := 220 + (noise % 24)
+        red = surface + 23
+        green = surface + 12
+        blue = surface + 28
+    if radius < 144:
+        red = 255
+        green = 255
+        blue = 255
+    return Rgb(channel(red), channel(green), channel(blue))
+
+def render(width Int, height Int) -> Result[RgbImage, Str]:
+    pixels List[U8] := []
+    for row in 0..height:
+        for column in 0..width:
+            color := shade(column, row, width, height)
+            pixels.append(color.red)
+            pixels.append(color.green)
+            pixels.append(color.blue)
+    return image:from_rgb_bytes(width, height, pixels!take)?
+
+# Intentionally separate native output, only the explicitly named local file.
+def!rs store(path Str, data List[U8]) -> Result[None, Str]:
+    result := rs(path, data) -> Result[None, Str] {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+            .map_err(|error| error.to_string())?;
+        file.write_all(&data).map_err(|error| error.to_string())
+    }
+    return result?
+
+def produce() -> Result[None, Str]:
+    raster := render(960, 640)?
+    bytes := image:encode_ppm(raster)?
+    store("pulsar.ppm", bytes)?
+    return None
+
+def main():
+    print(produce())

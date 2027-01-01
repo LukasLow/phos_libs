@@ -27,6 +27,7 @@ include .lib:math_complex
 include .lib:math_numerics
 include .lib:math_random
 include .lib:math_rational
+include .lib:media_image
 include .lib:net_ip
 include .lib:net_iprange
 include .lib:os_env
